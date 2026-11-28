@@ -55,12 +55,19 @@ test('sidebar tools are opt-in, work in both placements and persist', async () =
       shell.webContents.session.flushStorageData();
     });
     await win.reload({ waitUntil: 'load' });
-    await expect(win.locator('#tabstrip')).toHaveClass(/rail-open/);
-    try { await expect(win.getByLabel('Local notes')).toHaveValue('A persistent local note'); }
-    catch (error) {
+    try {
+      await expect(win.locator('#tabstrip')).toHaveClass(/rail-open/);
+      await expect(win.getByLabel('Local notes')).toHaveValue('A persistent local note');
+    } catch (error) {
       const restored = await win.evaluate(() => ({
+        url: location.href,
+        ready: document.readyState,
+        bridge: Boolean(window.dexerion),
+        rail: localStorage.getItem('dexerion.tabSidebar.v1'),
         placements: localStorage.getItem('dexerion.sidebarTools.v1'),
-        mounted: Boolean(window.DexSidebarTools),
+        railModule: Boolean(window.DexTabRail),
+        toolsModule: Boolean(window.DexSidebarTools),
+        controls: Array.from(document.querySelectorAll('[data-rail-pref]'), el => [el.dataset.railPref, el.value]),
         panels: [...document.querySelectorAll('.sidebar-tool-panel')].map(el => el.getAttribute('aria-label')),
       }));
       console.error('Sidebar tool reload:', JSON.stringify({ errors, restored }));
