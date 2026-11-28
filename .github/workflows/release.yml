@@ -1,19 +1,30 @@
-name: Build installers and publish release
+name: Build installers and optionally publish
 
-# Deliberately manual-only: pushes, tags, and pull requests do not release.
+# Packaging PRs produce test artifacts. Only explicit manual opt-in can publish.
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/packaging/**'
+      - 'code/build/electron-builder.json'
+      - 'code/build/installer/**'
+      - 'code/build/e2e/app.js'
   workflow_dispatch:
     inputs:
       version:
         description: 'Version, e.g. 1.2.3, v1.0.0_buildtest, or 1.2.3-beta.1'
         required: true
         type: string
+      publish:
+        description: 'Publish a GitHub Release and create its tag (off for verification builds)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: manual-release-${{ inputs.version }}
+  group: installers-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
@@ -26,11 +37,12 @@ jobs:
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate version and reject existing tags
+      - name: Validate version and check release availability when publishing
         id: version
         shell: bash
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
+          REQUESTED_VERSION: ${{ github.event_name == 'pull_request' && '1.0.0-ci' || inputs.version }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
           GH_TOKEN: ${{ github.token }}
         run: |
           requested="${REQUESTED_VERSION#v}"
@@ -55,16 +67,18 @@ jobs:
             prerelease=true
           fi
           tag="v$requested"
-          # ls-remote errors must fail validation, not look like an unused tag.
-          tags="$(git ls-remote --tags origin "refs/tags/$tag")"
-          if [[ -n "$tags" ]]; then
-            echo "::error::Tag $tag already exists. Choose a new version."
-            exit 1
-          fi
-          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
-          if grep -Fxq "$tag" <<< "$releases"; then
-            echo "::error::Release $tag already exists. Choose a new version."
-            exit 1
+          if [[ "$PUBLISH" == true ]]; then
+            # ls-remote errors must fail validation, not look like an unused tag.
+            tags="$(git ls-remote --tags origin "refs/tags/$tag")"
+            if [[ -n "$tags" ]]; then
+              echo "::error::Tag $tag already exists. Choose a new version."
+              exit 1
+            fi
+            releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+            if grep -Fxq "$tag" <<< "$releases"; then
+              echo "::error::Release $tag already exists. Choose a new version."
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -164,9 +178,59 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Inventory packages
+        run: node ../../.github/packaging/inventory.cjs dist
+      - name: Install and smoke-test the Ubuntu package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install --yes --no-install-recommends xvfb xauth ./dist/*.deb
+          test -x "$(command -v dexerion)"
+          desktop=/usr/share/applications/dexerion.desktop
+          test -r "$desktop"
+          grep -Eq '^Exec=.*[/ ]?dexerion"?( |$)' "$desktop"
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js
+      - name: Install and smoke-test the Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $PWD 'dist/Main_Exe_Dexerion.exe'
+          $installDir = Join-Path $env:RUNNER_TEMP 'Dexerion Smoke'
+          # NSIS requires its unquoted /D argument to be the last argument.
+          $setup = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)" }
+          $env:DEX_E2E_PACKAGED_EXECUTABLE = Join-Path $installDir 'Dexerion.exe'
+          if (!(Test-Path -LiteralPath $env:DEX_E2E_PACKAGED_EXECUTABLE)) { throw 'Installed Dexerion executable not found' }
+          npx --no-install playwright test e2e/tab-sidebar.spec.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  debian:
+    name: Smoke-test the Debian 12 package
+    needs: build
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-linux-x64
+          path: linux-packages
+      - name: Install the package and desktop test prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation ./linux-packages/*.deb
+          test -x "$(command -v dexerion)"
+      - name: Launch the installed app and exercise the sidebar
+        working-directory: code/build
+        run: |
+          npm ci --no-audit --no-fund
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js
+
   release:
     name: Publish GitHub Release
-    needs: [validate, build]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [validate, build, debian]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

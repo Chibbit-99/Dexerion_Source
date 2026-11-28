@@ -1,32 +1,37 @@
 # Installer download
 
-The Windows installer is hosted as a GitHub Release asset because it (124.8 MiB)
+The original upstream Windows installer is hosted as a GitHub Release asset because it (124.8 MiB)
 exceeds GitHub's 100 MiB limit for files stored directly in Git.
 
 - **Download:** [Main_Exe_Dexerion.exe](https://github.com/DarrelX4739/Dexerion_Source/releases/download/v1.0.0/Main_Exe_Dexerion.exe)
 - **Expected hashes:** [`installer/FINAL_HASHES.txt`](installer/FINAL_HASHES.txt)
 
 The original installer file remains on the local machine; only this link and the
-hash file are stored in the repository.
+hash file are stored in the repository. This historical download does not include the changes on Dexerion’s current branch.
 
-## Build and publish a new release (manual only)
+## Build and verify installers without publishing
 
-The **Build installers and publish release** GitHub Actions workflow builds from
-this repository's existing Electron application and Windows NSIS configuration.
-It does not run on pushes, pull requests, or tag creation.
+Open **Actions → Build installers and optionally publish → Run workflow**,
+select the branch to test, and enter a version such as `1.2.3`. Leave
+**Publish a GitHub Release and create its tag** unchecked. Packaging pull
+requests also run in this mode automatically. Neither path creates a tag or
+release. Download the Windows NSIS installer and Linux `.deb`/AppImage from
+the run’s **Artifacts** section; they expire after seven days. The build job
+summary records each file’s size and SHA-256 checksum.
 
-1. Merge `.github/workflows/release.yml` into the default branch so GitHub displays
-   the **Run workflow** button.
-2. Open **Actions → Build installers and publish release → Run workflow**.
-3. Select the branch containing the code to release and enter a new version such
-   as `1.2.3` (or `v1.2.3`). Test versions such as `v1.0.0_buildtest` and
-   `1.2.3-beta.1` are also supported. Existing tags/releases are rejected.
-4. Run the workflow. After both platform builds succeed, it creates and publishes
-   a GitHub Release tagged `v1.2.3` at the selected run's source commit, containing:
-   - `Main_Exe_Dexerion.exe` — Windows x64 NSIS installer, with the existing branding.
-   - `Dexerion-1.2.3-x64.AppImage` — Linux x64 AppImage.
-   - `Dexerion-1.2.3-x64.deb` — Linux x64 Debian package.
-   - `SHA256SUMS.txt` — SHA-256 checksums for all three packages.
+The CI smoke test installs the Windows NSIS and Linux `.deb` packages and
+runs the sidebar test against the installed application using a throwaway
+profile. The Linux jobs use Xvfb, so normal desktop integration, KDE/Wayland
+behavior, AppImage launch, update, and uninstall are separate checks.
+
+## Publish a release (manual opt-in)
+
+When the packages are ready for distribution, run the workflow from the
+release branch, enter an unused version, and explicitly enable the publish
+option. Only a manual run with this option and successful package checks
+creates and publishes a GitHub Release. The release is tagged at the selected
+source commit and contains the Windows NSIS installer, both Linux packages,
+and `SHA256SUMS.txt`.
 
 ### Test versions and prereleases
 
@@ -53,7 +58,7 @@ The package version is embedded in the built application using a temporary CI
 configuration; no source files, package manifests, lockfiles, or existing builder
 settings are committed or modified by the workflow. Build artifacts are also kept
 on the workflow run for seven days. Release assets remain on the GitHub Release.
-The existing `v1.0.0` download and historical hash file above are not updated.
+The upstream `v1.0.0` download and historical hash file above are not updated.
 
 Publishing uses the automatic `GITHUB_TOKEN`; no personal access token or signing
 secret is required. The release job requests `contents: write` (repository or

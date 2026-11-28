@@ -1,10 +1,9 @@
 'use strict';
 // Launches the real Dexerion app for e2e tests.
 //
-// Every run gets a throwaway --user-data-dir (never the real profile) and the
-// DEX_AI_TEST flag, which is the only way the NIM base can be redirected to
-// the local mock. The shell window is returned first because it owns the
-// trusted bridge the tests use to seed keys and open the sidebar.
+// Every run gets a throwaway --user-data-dir (never the real profile).
+// Source runs enable local mock configuration; installed runs use the
+// packaged app and its own dependencies. The first window is the shell.
 
 const fs = require('fs');
 const os = require('os');
@@ -15,17 +14,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function launchOnce(options) {
   const buildDir = path.join(__dirname, '..');
+  const packaged = process.env.DEX_E2E_PACKAGED_EXECUTABLE;
+  if (packaged && !path.isAbsolute(packaged)) throw new Error('Set an absolute path to the installed Dexerion executable');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-e2e-'));
   const buildModules = path.join(buildDir, 'node_modules');
   const env = {
     ...process.env,
     // Source lives in ../code while dependencies live in build/node_modules.
     // Keep that search path here so the clean distributable needs no junction.
-    NODE_PATH: process.env.NODE_PATH
-      ? buildModules + path.delimiter + process.env.NODE_PATH
-      : buildModules,
-    DEX_AI_TEST: '1',
-    ...(options.aiBase ? { DEX_AI_BASE: options.aiBase } : {}),
+    ...(!packaged ? {
+      NODE_PATH: process.env.NODE_PATH ? buildModules + path.delimiter + process.env.NODE_PATH : buildModules,
+      DEX_AI_TEST: '1',
+      ...(options.aiBase ? { DEX_AI_BASE: options.aiBase } : {}),
+    } : {}),
     ...(options.env || {}),
   };
   let app = null;
@@ -34,13 +35,13 @@ async function launchOnce(options) {
     // and on a busy machine the handshake alone has been seen to exceed a
     // minute (measured app-side cold start is 12-15 s; the rest is contention).
     app = await electron.launch({
-      executablePath: require('electron'),
+      executablePath: packaged || require('electron'),
       cwd: buildDir,
       // Throwaway-profile E2E only. Compositor timing inside a sandboxed
       // iframe was flaky with a real GPU, so the default harness forces
       // software compositing. Power benchmarks pass gpu:'adaptive' to launch
       // the shipped Adaptive GPU policy instead; it is not a user setting.
-      args: ['.', '--user-data-dir=' + profile,
+      args: [...(packaged ? [] : ['.']), '--user-data-dir=' + profile,
         ...(options.gpu === 'adaptive' ? [] : ['--gpu=off'])],
       env,
       timeout: Number(process.env.E2E_LAUNCH_TIMEOUT_MS) || 120000,
