@@ -92,7 +92,6 @@ test('installed registration leaves UserChoice intact and still handles first an
     const origin = 'http://127.0.0.1:' + server.address().port;
     const first = '/first?q=a%20b&src=windows';
     const second = '/second';
-    const third = '/third?other=2';
     run = await launchDexerion({ attempts: 1, args: [origin + first] });
     const { app, win, profile } = run;
     const invoke = channel => win.evaluate(name => window.dexerion.invoke(name), channel);
@@ -126,24 +125,27 @@ test('installed registration leaves UserChoice intact and still handles first an
       });
       return { userData: app.getPath('userData'), cwd: process.cwd() };
     }, localFile);
-    const secondaryExit = await sendSecondInstance(primaryPaths.userData, [origin + second, localFile, origin + third]);
-    // A secondary process's numeric exit code is not the delivery API.
-    // Diagnose it, but verify the original process actually got the argv.
-    console.log('Secondary process status:', JSON.stringify(secondaryExit));
+    // Windows' registered "%1" invokes the exe once per target. Electron
+    // rejects surplus arguments after a URL before handing control to JS.
+    const secondaryExits = [];
+    for (const target of [origin + second, localFile]) {
+      secondaryExits.push(await sendSecondInstance(primaryPaths.userData, [target]));
+    }
+    console.log('Secondary process status:', JSON.stringify(secondaryExits));
     try {
       await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flatMap(handoff => handoff.urls)))
-        .toEqual([origin + second, localFile, origin + third]);
+        .toEqual([origin + second, localFile]);
     } finally {
       const handoffs = await app.evaluate(({ app }) => app.dexNativeTestHandoffs);
       console.log('Native handoff paths:', JSON.stringify({ primary: { requestedProfile: profile, ...primaryPaths },
         secondaryRequested: { profile: primaryPaths.userData, cwd: path.dirname(executable) },
         callbacks: handoffs.length, handoffs }));
     }
-    expect(Number.isInteger(secondaryExit.code)).toBe(true);
-    await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
-    await expect.poll(active).toBe(origin + third);
+    expect(secondaryExits.every(status => Number.isInteger(status.code))).toBe(true);
+    await expect.poll(() => seen.has(second)).toBe(true);
+    await expect.poll(active).toBe(localUrl);
     const original = await invoke('dex:get-state');
-    expect(original.tabs.map(tab => tab.url)).toEqual(expect.arrayContaining([origin + second, localUrl, origin + third]));
+    expect(original.tabs.map(tab => tab.url)).toEqual(expect.arrayContaining([origin + second, localUrl]));
     await expect.poll(() => app.evaluate(({ webContents }, url) => webContents.getAllWebContents()
       .find(wc => !wc.isDestroyed() && wc.getURL() === url)?.getTitle(), localUrl)).toBe('Local HTML launch fixture');
     expect(await readValues(choices)).toEqual(before);
