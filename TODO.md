@@ -85,6 +85,7 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Per-site web notification controls. Do not override unrelated permissions just to install a notification rule. Electron 44.4.5 offers session-wide Boolean permission hooks without a delegate-to-default result and has distinct native clipboard, geolocation and MIDI behavior. Private Windows already deny permission requests; leave them untouched.
 - [x] Add an opt-in Now Playing sidebar tool, inline or via an icon. It switches to or mutes/unmutes audible tabs in the current normal window and does not monitor audio when hidden. Verified in [sidebar desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999794) and installed tests on Windows, Ubuntu and Debian.
 - [ ] Evaluate native play/pause and richer media controls if they can be added without polling hidden tabs or injecting player scripts.
+- [ ] Audit normal-account download history visibility separately: Downloads history is shared between normal accounts even when their file-type routing rules differ. Private windows still deny downloads.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
 
 

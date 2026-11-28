@@ -13,6 +13,7 @@ const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
 const readerStyle = require('./reader-appearance');
+const downloadRouting = require('./download-routing');
 const autoplay = require('./autoplay');
 const pinnedTabs = require('./pinned-tabs');
 const workspaceTabs = require('./workspaces');
@@ -571,6 +572,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // shared default session.
   const accountCache = new Map(); // id -> { bookmarks, history, topSites, closedTabs, logins }
   const accountPopupBlocks = new Map(); // lazy, separate from general profile writes
+  const accountDownloadRules = new Map(); // loaded on first download or Settings visit
+  const choosingDownloadFolder = new Set();
   const accountSessions = new Map(); // id -> session
   const accountTimers = new Map();
   const AVATAR_COLORS = ['#35c4ff', '#8b7bff', '#3ddc84', '#ffb020', '#ff6b9d', '#ff7a7a'];
@@ -614,7 +617,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       // every internal page in this account is an unknown scheme to Chromium,
       // which hands the URL to Windows instead of opening the page.
       installInternalProtocol(s);
-      setupDownloadHandling(s);
+      setupDownloadHandling(s, id);
       installBlockGuard(s);
       extensions.addSession(id, s).catch(() => {});
     }
@@ -3373,36 +3376,30 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (!dir) continue;
       try {
         fs.mkdirSync(dir, { recursive: true });
-        if (fs.statSync(dir).isDirectory()) return dir;
+        const usable = downloadRouting.nativeDirectory(path.resolve(dir));
+        if (usable) return usable;
       } catch {}
     }
     return configured || os.homedir();
   }
 
-  function uniqueSavePath(dir, fileName) {
-    // Chrome-style uniquification: never hand two downloads the same path.
-    // Re-saving a common name used to overwrite / interrupt the transfer.
-    let base = path.basename(String(fileName || '').trim() || 'download');
-    base = base.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').slice(0, 180) || 'download';
-    const ext = path.extname(base);
-    const stem = path.basename(base, ext) || 'download';
-    const taken = new Set(
-      S.downloads.filter(d => d && d.active && d.path).map(d => d.path)
-    );
-    let candidate = path.join(dir, base);
-    let n = 0;
-    while ((fs.existsSync(candidate) || taken.has(candidate)) && n < 1000) {
-      n += 1;
-      candidate = path.join(dir, `${stem} (${n})${ext}`);
+  function downloadRuleFor(accountId) {
+    if (!getAccountMeta(accountId)) return null;
+    if (!accountDownloadRules.has(accountId)) {
+      accountDownloadRules.set(accountId, downloadRouting.storedRule(profile.loadAccountDownloadRule(accountId)));
     }
-    return candidate;
+    return accountDownloadRules.get(accountId);
   }
 
-  function setupDownloadHandling(targetSes) {
+  function setupDownloadHandling(targetSes, accountId = 'default') {
     const s = targetSes || ses;
     s.on('will-download', (e, item, initiatingWebContents) => {
-      const dir = resolveDownloadDir();
-      const savePath = uniqueSavePath(dir, item.getFilename());
+      const name = downloadRouting.safeDownloadName(item.getFilename());
+      const routed = downloadRouting.routedDirectory(downloadRuleFor(accountId), name);
+      const running = S.downloads.filter(d => d && d.path && downloadItems.has(d.id)).map(d => d.path);
+      const savePath = (routed && downloadRouting.uniqueSavePath(routed, name, running))
+        || downloadRouting.uniqueSavePath(resolveDownloadDir(), name, running);
+      if (!savePath) { e.preventDefault(); return; }
       const fileName = path.basename(savePath);
       item.setSavePath(savePath);
       const rec = {
@@ -6248,6 +6245,43 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
 
   // settings
+  ipcMain.handle('dex:download-rule', (e) => {
+    const { accountId } = parityPage(e, 'settings');
+    return downloadRuleFor(accountId);
+  });
+  ipcMain.handle('dex:download-rule-remove', (e) => {
+    const { accountId } = parityPage(e, 'settings');
+    if (choosingDownloadFolder.has(accountId)) throw new Error('Finish choosing a folder first.');
+    if (!profile.saveAccountDownloadRule(accountId, null)) throw new Error('Could not remove the download rule.');
+    accountDownloadRules.set(accountId, null);
+    return null;
+  });
+  ipcMain.handle('dex:download-rule-choose', async (e, input) => {
+    const st = parityPage(e, 'settings');
+    const accountId = st.accountId;
+    const extension = downloadRouting.extensionRule(input);
+    if (!extension) throw new Error('Enter one file extension, such as pdf.');
+    if (choosingDownloadFolder.has(accountId)) throw new Error('A folder picker is already open.');
+    choosingDownloadFolder.add(accountId);
+    try {
+      const current = downloadRuleFor(accountId);
+      const result = await dialog.showOpenDialog(st.win, {
+        title: 'Choose a download folder for .' + extension,
+        defaultPath: (current && downloadRouting.routedDirectory(current, 'file.' + current.extension)) || app.getPath('downloads'),
+        properties: ['openDirectory'],
+      });
+      if (result.canceled || result.filePaths.length !== 1) return null;
+      if (parityPage(e, 'settings') !== st || st.accountId !== accountId || !getAccountMeta(accountId)) throw new Error('Settings changed while the folder picker was open.');
+      const folder = downloadRouting.nativeDirectory(result.filePaths[0]);
+      if (!folder) throw new Error('Choose an existing, writable folder.');
+      const rule = { extension, folder };
+      if (!profile.saveAccountDownloadRule(accountId, rule)) throw new Error('Could not save the download rule.');
+      accountDownloadRules.set(accountId, rule);
+      return rule;
+    } finally {
+      choosingDownloadFolder.delete(accountId);
+    }
+  });
   ipcMain.handle('dex:settings', (e) => { needChrome(e); return { ...S.settings, engines: SEARCH_ENGINES }; });
   // inspector (Chromium DevTools in Dexerion's own frame)
   ipcMain.handle('dex:inspector-toggle', (e, tabId) => {
@@ -6607,6 +6641,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     accountCache.delete(id);
     accountPopupBlocks.delete(id);
     accountReaderAppearance.delete(id);
+    accountDownloadRules.delete(id);
     for (const [key, article] of readerPages) if (article.accountId === id) readerPages.delete(key);
     try { fs.rmSync(profile.accountDir(id), { recursive: true, force: true }); } catch {}
     try { fs.unlinkSync(path.join(profile.dir, 'avatar-' + id + '.png')); } catch {}

@@ -225,6 +225,22 @@ class ProfileStore {
     } catch { return false; }
   }
 
+  loadAccountDownloadRule(id) {
+    try {
+      const file = path.join(this.accountDir(id), 'download-rule.json');
+      return fs.statSync(file).size <= 32 * 1024 ? readJson(file) : null;
+    } catch { return null; }
+  }
+
+  saveAccountDownloadRule(id, rule) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'download-rule.json'), rule);
+      return true;
+    } catch { return false; }
+  }
+
   saveAccountLogins(id, logins) {
     try {
       const dir = this.accountDir(id);
