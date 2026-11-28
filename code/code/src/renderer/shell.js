@@ -158,11 +158,25 @@ function render(s) {
     lastTabKey = key;
     buildTabs(s);
   }
+  updateTabFailure(s.tabFailure);
   updateChromeRest(s);
   updateTimer(s);
   updateTasks(s);
   updateInspector(s);
   updateMemBar(s);
+}
+
+function updateTabFailure(failure) {
+  const bar = $('#tab-failure');
+  if (!bar) return;
+  bar.hidden = !failure;
+  if (!failure) return;
+  const message = failure.kind === 'renderer' ? 'This tab stopped unexpectedly.' :
+    failure.kind === 'certificate' ? 'Dexerion could not establish a secure connection.' :
+    'This page could not load.';
+  const label = $('#tab-failure-message');
+  if (label.textContent !== message) label.textContent = message;
+  $('#tab-retry').hidden = !failure.canRetry;
 }
 
 // Memory notice (Memory Saver): the current tab is over the budget. Allow and
@@ -740,9 +754,11 @@ function reportChrome() {
   const sb = document.getElementById('store-banner');
   const lb = document.getElementById('loginbar');
   const mbar = document.getElementById('membar');
+  const failure = document.getElementById('tab-failure');
   const ts = document.getElementById('tabstrip');
   const extra = (!sb.hidden ? sb.offsetHeight + 12 : 0) + (!lb.hidden ? lb.offsetHeight + 12 : 0)
-    + (!mbar || mbar.hidden ? 0 : mbar.offsetHeight + 12);
+    + (!mbar || mbar.hidden ? 0 : mbar.offsetHeight + 12)
+    + (!failure || failure.hidden ? 0 : failure.offsetHeight + 12);
   const h = $('#window-titlebar').offsetHeight + tb.offsetHeight
     + (bb.style.display === 'none' ? 0 : bb.offsetHeight) + extra;
   if (h >= 40 && h <= 600 && h !== lastChromeH) {
@@ -850,6 +866,8 @@ if (!addressSuggestions) {
 }
 
 // nav + chrome buttons
+$('#tab-retry').onclick = () => window.dexerion.invoke('dex:nav', S?.active, 'reload').catch(() => {});
+window.addEventListener('resize', () => { if (!$('#tab-failure').hidden) reportChrome(); });
 document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
   const mode = b.dataset.mode;
   if (b.dataset.nav === 'reload' && mode === 'stop') return window.dexerion.invoke('dex:nav', S.active, 'stop');

@@ -942,7 +942,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       lastAudioWin = id;
       markInteraction();
     });
-    win.on('blur', () => { markWindowEvent(); closeSuggest(id); closeOptionsMenu(state); });
+    win.on('blur', () => {
+      markWindowEvent();
+      closeOptionsMenu(state);
+      // Windows may deliver blur and the corresponding activation together
+      // during native child view creation. Check the top-level state before
+      // closing the focused input's list, without losing real app-switch blur.
+      setImmediate(() => {
+        if (!win.isDestroyed() && !win.isFocused()) closeSuggest(id);
+      });
+    });
     win.on('minimize', () => { closeSuggest(id); closeOptionsMenu(state); markWindowEvent(); try { setWindowViewsVisible(id, false); } catch {} });
     win.on('restore', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
     win.on('show', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
@@ -1496,7 +1505,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       delete cur.pendingUrl;
       cur.loading = true;
       try { cur.view.webContents.loadURL(u).catch(() => {}); } catch {}
-    } else if (cur && needLoad && cur.view) {
+    } else if (cur && needLoad && cur.view && !cur.failure) {
       cur.loading = true;
       try { cur.view.webContents.loadURL(cur.url).catch(() => {}); } catch {}
     }
@@ -2686,6 +2695,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
 
+  function retryTarget(raw, allowInternal = false) {
+    const web = parity.webUrl(raw);
+    if (web) return web.href;
+    if (!allowInternal || typeof raw !== 'string' || raw.length > 8192) return null;
+    if (raw === 'about:blank' || /^dexerion:\/\//i.test(raw)) return raw;
+    return null;
+  }
+
   function wireTabEvents(winId, tabId, wc) {
     const leaveOmnibox = () => {
       const st = windows.get(winId);
@@ -2702,7 +2719,6 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (mouse?.type === 'mouseDown') leaveOmnibox();
       if (mouse?.type === 'mouseDown' || mouse?.type === 'mouseWheel') closeShellSuggestions();
     });
-    wc.on('focus', closeShellSuggestions);
     wc.on('before-input-event', (ev, input) => {
       if (!input) return;
       const st = windows.get(winId);
@@ -2765,35 +2781,81 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       clearTimeout(loadTimer);
       loadTimer = setTimeout(() => tabPatch(winId, tabId, { loading: false }), 30000);
     };
+    let navigation = 0, requestedUrl;
+    const currentTab = () => {
+      const st = windows.get(winId);
+      const tab = st?.tabs.get(tabId);
+      return tab?.view?.webContents === wc ? tab : null;
+    };
+    function markFailure(kind, target) {
+      const tab = currentTab();
+      if (!tab) return;
+      clearTimeout(loadTimer);
+      tabPatch(winId, tabId, { failure: { kind, target }, loading: false });
+    }
+    wc.on('did-start-navigation', (event, oldUrl, oldInPlace, oldMainFrame) => {
+      const url = event.url ?? oldUrl;
+      if (!(event.isMainFrame ?? oldMainFrame) || (event.isSameDocument ?? oldInPlace)) return;
+      if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
+      navigation += 1;
+      requestedUrl = url;
+      if (currentTab()?.failure) tabPatch(winId, tabId, { failure: null });
+    });
+    wc.on('did-redirect-navigation', (event, url, _inPlace, mainFrame) => {
+      if (event.isMainFrame ?? mainFrame) requestedUrl = event.url ?? url;
+    });
     wc.on('did-start-loading', () => { tabPatch(winId, tabId, { loading: true }); armWatchdog(); });
-    wc.on('did-stop-loading', () => { clearTimeout(loadTimer); tabPatch(winId, tabId, { loading: false, url: wc.getURL() }); });
+    wc.on('did-stop-loading', () => {
+      clearTimeout(loadTimer);
+      const hasFailure = Boolean(currentTab()?.failure);
+      tabPatch(winId, tabId, hasFailure ? { loading: false } : { loading: false, url: wc.getURL() });
+    });
     wc.on('page-title-updated', (e, title) => { tabPatch(winId, tabId, { title }); });
     wc.on('page-favicon-updated', (e, favs) => {
       tabPatch(winId, tabId, { favicon: favs && favs.length ? favs[0] : undefined });
     });
-    wc.on('did-fail-load', (e, code, desc, failedUrl, isMainFrame) => {
+    wc.on('render-process-gone', (_event, details) => {
+      const tab = currentTab();
+      if (!tab || wc.isDestroyed() || details.reason === 'clean-exit') return;
+      // Do not infer that this was a network failure (or auto-reload a tab).
+      // Capture a safe retry address without surfacing process details.
+      const target = retryTarget(tabNet(tab)?.target || wc.getURL() || tab.url, true);
+      clearNet(tab);
+      navigation += 1;
+      const st = windows.get(winId);
+      if (st?.htmlFullscreenTab === tabId) exitHtmlFullscreen(winId);
+      markFailure('renderer', target);
+    });
+    wc.on('did-fail-load', (_event, code, _description, failedUrl, isMainFrame) => {
+      // Ignore subframe failures, displaced navigations and downloads
+      // (ERR_ABORTED). None is a failed tab navigation.
+      if (!isMainFrame || code === -3 || !currentTab()) return;
+      const target = failedUrl || wc.getURL();
+      const safeTarget = retryTarget(target);
+      const requested = retryTarget(requestedUrl);
+      if (safeTarget && requested && safeTarget.split('#')[0] !== requested.split('#')[0]) return;
       clearTimeout(loadTimer);
       tabPatch(winId, tabId, { loading: false });
-      // Safety net for the block guard: if a main-frame navigation was blocked
-      // (ERR_BLOCKED_BY_CLIENT) rather than redirected, still show the block page.
-      try {
-        if (isMainFrame && pomoBlocked(failedUrl || wc.getURL())) {
-          const target = failedUrl || wc.getURL();
-          wc.loadURL(blockedUrl(target, pomodoro.blockInfo(target))).catch(() => {});
-          return;   // the block guard owns this failure, not the network
-        }
-      } catch {}
-      // Offline handling: only when the failure really is the connection. The
-      // verdict is pure; the ambiguous cases additionally need a second signal.
-      try {
-        const target = failedUrl || wc.getURL();
-        const verdict = offlineVerdict(code, { isMainFrame, url: target, online: net.isOnline() });
-        if (verdict === 'offline') startWaiting(winId, tabId, target);
-        else if (verdict === 'maybe') {
-          connectivityOk().then((ok) => { if (!ok) startWaiting(winId, tabId, target); }).catch(() => {});
-        }
-      } catch {}
-      void code; void desc;
+      // Pomodoro restriction and existing connecting/offline UX take priority.
+      if (pomoBlocked(target)) {
+        wc.loadURL(blockedUrl(target, pomodoro.blockInfo(target))).catch(() => {});
+        return;
+      }
+      if (code === -20) return; // an extension deliberately blocked the page
+      const seen = navigation;
+      const fail = () => {
+        if (!safeTarget || navigation !== seen || !currentTab()) return;
+        markFailure(code <= -200 && code > -300 ? 'certificate' : 'navigation', safeTarget);
+      };
+      const verdict = offlineVerdict(code, { isMainFrame, url: target, online: net.isOnline() });
+      if (verdict === 'offline') startWaiting(winId, tabId, target);
+      else if (verdict === 'maybe') {
+        connectivityOk().then((ok) => {
+          if (navigation !== seen || !currentTab()) return;
+          if (ok) fail();
+          else startWaiting(winId, tabId, target);
+        }).catch(fail);
+      } else fail();
     });
     wc.on('did-navigate', (e, url) => {
       // The user went somewhere themselves: stop waiting on the old target.
@@ -2801,12 +2863,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const navTab = navSt && navSt.tabs.get(tabId);
       const net = tabNet(navTab);
       if (net && net.state === 'waiting' && !/^dexerion:\/\/(connecting|offline)/i.test(url)) clearNet(navTab);
+      if (currentTab()?.failure) return; // Chromium may commit its fallback frame
       // Drop the previous page's favicon immediately so it never lingers.
       tabPatch(winId, tabId, { url, favicon: undefined });
       if (shouldRecord(url)) addHistory(winId, { url, title: wc.getTitle() });
       trackTopSite(winId, url);
     });
     wc.on('did-finish-load', () => {
+      if (currentTab()?.failure) return;
       const url = wc.getURL();
       tabPatch(winId, tabId, { url, title: wc.getTitle(), loading: false });
       // A real page loaded, so the connection works: the next failure gets a
@@ -3353,6 +3417,12 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return {
       winId, active,
       memNotice: st.memNotice ? { ...st.memNotice } : null,
+      tabFailure: (() => {
+        const failure = st.tabs.get(active)?.failure;
+        // Never expose the failed URL, request body, or Chromium's detail to
+        // the chrome panel. The retry address stays with the tab in main.
+        return failure ? { kind: failure.kind, canRetry: Boolean(failure.target) } : null;
+      })(),
       account: accountPublic(st.accountId),
       accounts: listAccounts().map(a => accountPublic(a.id)),
       defaultAccountId: S.defaultAccountId || 'default',
@@ -4196,6 +4266,13 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (wasSleeping) wakeTab(st.id, t.id);
     if (!t.view) return;
     const wc = t.view.webContents;
+    if ((action === 'reload' || action === 'hard-reload') && t.failure) {
+      // Only an explicit click/shortcut retries, using a new GET request.
+      // Reloading the failed history entry could replay a form submission.
+      if (t.id !== st.active || !t.failure.target) return false;
+      wc.loadURL(t.failure.target).catch(() => {});
+      return true;
+    }
     if (action === 'back' && !wasSleeping && wc.navigationHistory.canGoBack()) wc.goBack();
     if (action === 'forward' && !wasSleeping && wc.navigationHistory.canGoForward()) wc.goForward();
     if (action === 'reload') (wasSleeping ? wc.loadURL(t.url).catch(() => {}) : wc.reload());
@@ -4290,7 +4367,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function repositionSuggest(st) {
     const request = suggestRequests.get(st.id);
     const overlay = st.suggestView;
-    if (!request || !request.anchor || !overlay?.ready || !overlay.view || overlay.view.webContents.isDestroyed()) return;
+    if (!request?.anchor || overlay?.painted !== request.id || overlay.view.webContents.isDestroyed()) return;
     if (st.htmlFullscreen || st.searchOpen) { closeSuggest(st.id); return; }
     const { width: winW, height: winH } = st.win.getContentBounds();
     const a = request.anchor;
@@ -4301,22 +4378,41 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // panel scrolls internally if work-area constraints leave fewer rows.
     const height = Math.max(0, Math.min(36 * request.items.length + 12, winH - y));
     if (height < 48 || width < 90) {
-      if (overlay.attached) {
-        st.win.contentView.removeChildView(overlay.view);
-        overlay.attached = false;
-      }
+      hideSuggestView(st, overlay);
       return;
     }
-    overlay.view.setBounds({ x, y, width, height });
-    st.win.contentView.addChildView(overlay.view);
+    const content = st.win.contentView;
+    // Re-adding an already topmost view can kick native focus back to the page
+    // during a Windows resize or when Chromium emits a late layout callback.
+    if (content.children.at(-1) !== overlay.view) content.addChildView(overlay.view);
+    const bounds = overlay.view.getBounds();
+    if (bounds.x !== x || bounds.y !== y || bounds.width !== width || bounds.height !== height) {
+      overlay.view.setBounds({ x, y, width, height });
+    }
+    if (!overlay.attached) {
+      overlay.view.setVisible(true);
+      overlay.published = 0;
+    }
     overlay.attached = true;
+    if (overlay.published !== overlay.paintedRevision) {
+      overlay.published = overlay.paintedRevision;
+      // Keep screen-reader state in sync with the matching visible list.
+      try { request.owner.send('dex:suggest-data', suggestPacket(request)); } catch {}
+    }
+  }
+  function hideSuggestView(st, overlay) {
+    if (!overlay.attached) return;
+    overlay.attached = false;
+    try { overlay.view.setVisible(false); } catch {}
+    try { st.win.contentView.removeChildView(overlay.view); } catch {}
   }
   function disposeSuggestView(st) {
     const overlay = st.suggestView;
     if (!overlay) return;
     st.suggestView = null;
     clearTimeout(overlay.idle);
-    if (overlay.attached) { try { st.win.contentView.removeChildView(overlay.view); } catch {} }
+    clearTimeout(overlay.startup);
+    hideSuggestView(st, overlay);
     try { overlay.view.webContents.close(); } catch {}
   }
   function closeSuggest(winId) {
@@ -4328,10 +4424,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const st = windows.get(winId);
     const overlay = st?.suggestView;
     if (!overlay) return;
-    if (overlay.attached) {
-      try { st.win.contentView.removeChildView(overlay.view); } catch {}
-      overlay.attached = false;
-    }
+    hideSuggestView(st, overlay);
     // Reuse across fast edits; don't hold on to a dormant renderer.
     clearTimeout(overlay.idle);
     overlay.idle = setTimeout(() => {
@@ -4346,14 +4439,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
   function paintSuggest(st, request) {
     const packet = suggestPacket(request);
-    try { request.owner.send('dex:suggest-data', packet); } catch {}
-    const overlay = st.suggestView;
-    if (request.anchor && overlay?.ready) {
-      try {
-        overlay.view.webContents.send('dex:suggest-data', packet);
-        repositionSuggest(st);
-      } catch {}
+    if (!request.anchor) {
+      try { request.owner.send('dex:suggest-data', packet); } catch {}
+      return;
     }
+    const overlay = st.suggestView;
+    if (!overlay?.ready) return;
+    try {
+      overlay.view.webContents.send('dex:suggest-data', { ...packet, revision: ++overlay.revision });
+    } catch {}
   }
   function ensureSuggestView(st) {
     if (st.suggestView && !st.suggestView.view.webContents.isDestroyed()) {
@@ -4366,21 +4460,54 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         contextIsolation: true, nodeIntegration: false, sandbox: true,
       },
     });
-    const overlay = st.suggestView = { view, ready: false, attached: false, idle: null };
+    const overlay = st.suggestView = { view, ready: false, attached: false, painted: 0, revision: 0, paintedRevision: 0, published: 0, idle: null, startup: null };
     const wc = view.webContents;
     view.setBackgroundColor((S.settings.theme || 'dark') === 'light' ? '#ffffff' : '#202020');
+    view.setVisible(false);
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', (event) => event.preventDefault());
-    wc.once('did-finish-load', () => {
+    const fail = () => {
       if (st.suggestView !== overlay) return;
-      overlay.ready = true;
       const request = suggestRequests.get(st.id);
-      if (request?.anchor) paintSuggest(st, request);
-    });
-    wc.loadFile(path.join(__dirname, '../renderer/suggest.html')).catch(() => {
-      if (st.suggestView === overlay) disposeSuggestView(st);
-    });
+      disposeSuggestView(st);
+      if (!request?.anchor) return;
+      // A cold renderer can disappear or load without its resource script.
+      // Recreate once while the same request is live, then dismiss cleanly.
+      if (!request.restarted) { request.restarted = true; ensureSuggestView(st); }
+      else closeSuggest(st.id);
+    };
+    wc.on('render-process-gone', fail);
+    overlay.startup = setTimeout(fail, 3000);
+    wc.loadFile(path.join(__dirname, '../renderer/suggest.html')).catch(fail);
   }
+  function suggestOverlaySender(e) {
+    if (e.senderFrame !== e.sender.mainFrame) return null;
+    for (const st of windows.values()) {
+      if (st.suggestView?.view.webContents === e.sender) return st;
+    }
+    return null;
+  }
+  ipcMain.handle('dex:suggest-overlay-ready', e => {
+    const st = suggestOverlaySender(e);
+    if (!st) return false;
+    const overlay = st.suggestView;
+    if (overlay.ready) return true;
+    overlay.ready = true;
+    const request = suggestRequests.get(st.id);
+    if (request?.anchor) paintSuggest(st, request);
+    return true;
+  });
+  ipcMain.handle('dex:suggest-overlay-painted', (e, id, revision) => {
+    const st = suggestOverlaySender(e);
+    const request = st && suggestRequests.get(st.id);
+    if (!request?.anchor || request.id !== id || revision !== st.suggestView.revision) return false;
+    const overlay = st.suggestView;
+    overlay.painted = id;
+    overlay.paintedRevision = revision;
+    clearTimeout(overlay.startup);
+    repositionSuggest(st);
+    return overlay.attached;
+  });
   ipcMain.handle('dex:suggest-show', (e, rawQuery, opts = {}) => {
     const k = suggestOwner(e);
     if (!k || (k.shell && !validSuggestAnchor(opts?.anchor))) return false;
