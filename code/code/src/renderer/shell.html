@@ -4,10 +4,30 @@
 <meta charset="utf-8">
 <title>Dexerion</title>
 <link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="tab-rail.css">
 <link rel="stylesheet" href="../../assets/ai-artifacts.css">
 </head>
 <body>
-<div id="tabstrip"><div id="tabs"><button id="newtab-btn" title="New tab (Ctrl+T)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+<div id="tabstrip" class="rail-collapsed" aria-label="Tab sidebar">
+  <div id="rail-head">
+    <span id="rail-label">Tabs</span>
+    <button type="button" id="rail-settings-btn" aria-label="Tab sidebar settings" aria-expanded="false" aria-controls="rail-settings" title="Tab sidebar settings">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/></svg>
+    </button>
+    <button type="button" id="rail-pin" aria-label="Keep tab sidebar expanded" aria-pressed="false" title="Keep tab sidebar expanded">
+      <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 5v14m4-9 2 2-2 2"/></svg>
+    </button>
+  </div>
+  <section id="rail-settings" aria-label="Tab sidebar settings" hidden>
+    <label>Sidebar mode <select data-rail-pref="railMode"><option value="auto">Auto-expand</option><option value="expanded">Always expanded</option><option value="compact">Compact</option></select></label>
+    <label>Expanded width (px) <input type="number" min="176" max="300" data-rail-pref="railWidth"></label>
+    <label>Open delay (ms) <input type="number" min="0" max="900" data-rail-pref="railHoverDelay"></label>
+    <label>Close delay (ms) <input type="number" min="0" max="1500" data-rail-pref="railCloseDelay"></label>
+    <label class="rail-check"><input type="checkbox" data-rail-pref="railShowTimer"> Show focus timer</label>
+    <label class="rail-check"><input type="checkbox" data-rail-pref="railShowTasks"> Show tasks</label>
+    <p id="rail-settings-status" role="status" hidden></p>
+  </section>
+  <div id="tabs"><button id="newtab-btn" title="New tab (Ctrl+T)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
 <div id="rail-timer" aria-label="Focus timer">
   <div class="rt-phase" id="rt-phase">Ready</div>
   <div class="rt-time" id="rt-time">25:00</div>
@@ -489,6 +509,7 @@
 </div>
 <script src="lofi-player.js"></script>
 <script src="lofi-songs.js"></script>
+<script src="tab-rail.js"></script>
 <script src="shell.js"></script>
 <script src="../../assets/ai-markdown.js"></script>
 <script src="../../assets/ai-artifacts.js"></script>

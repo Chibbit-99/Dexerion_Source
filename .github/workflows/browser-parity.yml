@@ -13,8 +13,13 @@ permissions:
   contents: read
 
 jobs:
-  linux-browser:
-    runs-on: ubuntu-24.04
+  browser:
+    name: Browser parity on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
       run:
@@ -28,5 +33,9 @@ jobs:
           cache-dependency-path: code/build/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-adaptive-power.js
-      - name: Exercise the desktop browser
+      - name: Exercise the desktop browser on Ubuntu
+        if: runner.os == 'Linux'
         run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js
+      - name: Exercise the desktop browser on Windows
+        if: runner.os == 'Windows'
+        run: npx playwright test e2e/browser-parity.spec.js
