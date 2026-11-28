@@ -12,7 +12,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [ ] Verify keyboard and drag behavior, rapid pointer crossings, touch, and narrow windows manually on Windows, Ubuntu and Debian.
 - [ ] Continue the scTerra-inspired UI pass for navigation, menus, library and Settings. Use clean hierarchy and familiar placement, while retaining Dexerion’s accent, type, icons and branding.
 - [x] Install and launch the actual Windows NSIS installer and `.deb` on Ubuntu 24.04 and Debian 12. The sidebar smoke test passed on all three in the [artifact-only installer run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46100607206).
-- [ ] Verify normal desktop launch and default-browser integration (including KDE/Wayland), AppImage launch, upgrade, uninstall, and profile preservation.
+- [x] Verify that the Ubuntu package declares HTTP/HTTPS handling and opens local HTTP links through the installed desktop entry during startup and while already running. See the [packaging run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46105358179).
+- [ ] Verify OS default-app selection and URL delivery in real GNOME and KDE/Wayland sessions and Windows, AppImage launch, upgrade, uninstall, and profile preservation.
 - [ ] Measure cold start, idle RAM, RAM with 1 and 10 tabs, and packaged disk size against the previous build on both platforms. Add measured regression limits.
 - [ ] Check High DPI, light/dark, low screen resolutions, and native dialogs on both platforms.
 
