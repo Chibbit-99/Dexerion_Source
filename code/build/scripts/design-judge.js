@@ -136,7 +136,10 @@ function contrast(a, b) {
     const menuShot = path.join(SHOT_DIR, 'shell-menu.png');
     const menuPng = await app.evaluate(async ({ webContents }) => {
       const wc = webContents.getAllWebContents().find(wc => wc.getURL().includes('/options-menu.html'));
-      return (await wc.capturePage()).toPNG().toString('base64');
+      const debug = wc.debugger;
+      debug.attach('1.3');
+      try { return (await debug.sendCommand('Page.captureScreenshot', { format: 'png' })).data; }
+      finally { if (debug.isAttached()) debug.detach(); }
     });
     fs.writeFileSync(menuShot, Buffer.from(menuPng, 'base64'));
     await win.click('#menu-btn');
