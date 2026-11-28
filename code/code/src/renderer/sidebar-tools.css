@@ -44,3 +44,9 @@ body.vertical #tabstrip .sidebar-tool-panel :is(#rail-timer,#rail-tasks) {
 #sidebar-tool-settings p { margin:6px 0; color:var(--fg2); }
 #sidebar-tool-options { display:grid; gap:4px; }
 #sidebar-tool-options label { display:grid; grid-template-columns:1fr minmax(76px,.9fr); align-items:center; }
+/* These controls are interactive even when the rest of the rail can drag the window. */
+#rail-head, #rail-settings, #sidebar-tool-inline, #sidebar-tool-dock {
+  -webkit-app-region:no-drag;
+}
+/* Tool placement now controls the Tasks body, not the legacy rail toggle. */
+body.vertical #tabstrip .sidebar-tool-panel #rail-tasks #tasks-body { display:flex; }

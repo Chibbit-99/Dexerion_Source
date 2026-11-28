@@ -1,6 +1,6 @@
 # Dexerion browser parity
 
-Reference: [scTerra 1.0.1 source and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/bae7729c7f060c055af361f0bb1098680f1518ab). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
+Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/v1.0.2). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
 
 ## This change
 
@@ -18,6 +18,8 @@ Reference: [scTerra 1.0.1 source and acceptance tests](https://github.com/sc-sim
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
 Lightweight design: no new packages, bundled data, background processes, persistent services, or additional browser views. The palette searches tab metadata only, so it does not wake sleeping tabs. Reader extracts a bounded text snapshot on request and uses Dexerion's existing vendored Readability. Snapshots are kept only in memory (up to 25), and restore uses the original URL when it is still available. Tracking uses a small built-in list, not a comprehensive ad-blocking engine. No RAM, startup, or installer-size improvement is claimed without measurement.
+
+scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it to the available layout. Dexerion independently extends that idea to multiple tools and defaults the tool dock to empty.
 
 ## Remaining gaps
 

@@ -30,7 +30,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [x] Pin individual tabs, save them across restarts, and preserve lazy background loading.
 - [ ] Workspaces, split view, multi-select and better tab session/restore behavior.
 - [ ] Nested bookmark folders, bookmark-all, duplicate cleanup and direct browser-profile import.
-- [ ] Site settings for popups, autoplay, notifications, storage and other permissions.
+- [ ] Site settings for popups, notifications, storage, and autoplay exceptions as in [scTerra 1.0.2](https://github.com/sc-simpledev/scBrowser/releases/tag/v1.0.2).
+- [ ] Evaluate scTerra’s Now Playing controls as an optional sidebar tool; keep the dock empty by default.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
 
 Use existing dependencies and avoid waking hidden tabs unnecessarily. Keep PRs small and verify the exact commit on both platforms before merging code changes.
