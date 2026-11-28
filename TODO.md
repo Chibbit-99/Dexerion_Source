@@ -22,7 +22,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 ## Next after the bug fixes
 
 - [x] Offer to save or update after a qualifying one-page sign-in, require consent, and use OS-protected storage within the active profile. Autofill only a single exact-origin match; do not autofill old entries using the legacy format. Verified in [desktop tests](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765333) and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765319) on Windows, Ubuntu and Debian, including refusal without a protected Linux keyring.
-- [ ] Extend scTerra password parity to identifier-first sign-ins, sites that sign in without a new document, and choosing among multiple saved logins. Do not infer success from a submit event.
+- [ ] Verify the chrome-only chooser for multiple protected, exact-origin saved logins on Windows, Ubuntu, and Debian, including installed packages and private profile isolation. The selection fills but never submits or overwrites fields.
+- [ ] Extend scTerra password parity to identifier-first sign-ins and sites that sign in without a new document. Do not infer success from a submit event.
 
 ## UI and platform compatibility
 

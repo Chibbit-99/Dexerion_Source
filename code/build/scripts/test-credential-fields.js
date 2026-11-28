@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const { loginFields, hasSameOriginAction, fillEmpty } = require('../../code/src/preload/credential-fields');
+const { loginFields, hasSameOriginAction, canChooseLogin, fillEmpty } = require('../../code/src/preload/credential-fields');
 const create = markup => new JSDOM(markup, { url: 'https://example.test/signin' }).window.document;
 const hint = { username: 'hello@example.test', password: 'demo only' };
 
@@ -51,4 +51,33 @@ test('a username event that changes form destination does not fill the password'
   fields.username.addEventListener('input', () => { fields.form.action = 'https://other.test/'; });
   assert.equal(fillEmpty(fields, hint), false);
   assert.equal(fields.password.value, '');
+});
+
+test('an ambiguous login chooser is limited to rendered same-frame POST forms', () => {
+  const doc = create('<form method="post"><input type="email"><input type="password"><button>Send</button></form>');
+  const f = loginFields(doc);
+  const button = doc.querySelector('button');
+  for (const field of [f.username, f.password]) field.getBoundingClientRect = () => ({ width: 100, height: 20 });
+  const check = () => canChooseLogin(f, doc.location.href);
+  assert.equal(check(), true);
+  for (const [el, attr, value] of [
+    [f.form, 'method', 'get'], [button, 'formmethod', 'get'], [button, 'formtarget', '_blank'],
+    [button, 'formaction', 'https://example.test:8443/signin'], [f.username, 'style', 'opacity: 0'],
+  ]) {
+    const old = el.getAttribute(attr);
+    el.setAttribute(attr, value);
+    assert.equal(check(), false, attr);
+    if (old === null) el.removeAttribute(attr); else el.setAttribute(attr, old);
+  }
+  f.password.getBoundingClientRect = () => ({ width: 0, height: 0 });
+  assert.equal(check(), false);
+});
+
+test('ambiguous fill rechecks the exact form after inserting the username', () => {
+  const doc = create('<form method="post"><input type="email"><input type="password"></form>');
+  const f = loginFields(doc);
+  for (const field of [f.username, f.password]) field.getBoundingClientRect = () => ({ width: 100, height: 20 });
+  f.username.addEventListener('input', () => { f.form.method = 'get'; });
+  assert.equal(fillEmpty(f, hint, () => canChooseLogin(f, doc.location.href)), false);
+  assert.equal(f.password.value, '');
 });

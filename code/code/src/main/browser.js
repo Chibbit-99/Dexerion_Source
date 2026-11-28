@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { credentialOrigin, createCredentialVault } = require('./credential-vault');
+const { credentialOrigin, createCredentialVault, matchingLoginChoices } = require('./credential-vault');
 const { beginCredentialSubmission, advanceCredentialSubmission, eligibleCredentialDocument } = require('./credential-navigation');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
@@ -275,11 +275,17 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
   const windows = new Map(); // winId -> { win, tabs: Map, order: [], active }
+  const nowPlaying = require('./now-playing').createNowPlaying(
+    (st, rows) => { if (!st.win.isDestroyed()) st.win.webContents.send('dex:now-playing-state', rows); },
+    (st, tabId) => activateTab(st.id, tabId),
+  );
   const credentialVault = createCredentialVault(safeStorage);
   const credentialSubmissions = new WeakMap(); // real normal tab WebContents
   const credentialPrompts = new Map(); // window id -> one explicit consent
+  const credentialChoices = new Map(); // window id -> one exact frame/form intent
   const credentialSubmissionMs = 30000;
   const credentialPromptMs = 60000;
+  const credentialChoiceMs = 30000;
   let winSeq = 0, tabSeq = 0;
 
   // ---------- adaptive power management ----------
@@ -1006,6 +1012,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     win.on('show', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
     win.on('close', () => { try { persistAll(); } catch {} });
     win.on('closed', () => {
+      clearCredentialChoice(state, null, false);
+      nowPlaying.setVisible(state, false);
       closeOptionsMenu(state);
       // Child views die with the window; drop the overlay record so a stale
       // entry can never resolve a sender to a dead window.
@@ -1050,6 +1058,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       windows.delete(id);
     });
     win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if ((_event.isMainFrame ?? mainFrame) && !(_event.isSameDocument ?? inPlace)) nowPlaying.setVisible(state, false);
       if (!mainFrame || inPlace) return;
       closeOptionsMenu(state);
       if (state.commandPaletteOpen) {
@@ -1514,6 +1523,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!background) activateTab(winId, tabId);
     layout(winId);
     pushState(winId);
+    if (background) nowPlaying.sync(st);
     return tabId;
   }
 
@@ -1559,6 +1569,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       cur.loading = true;
       try { cur.view.webContents.loadURL(cur.url).catch(() => {}); } catch {}
     }
+    nowPlaying.sync(st);
     pushState(winId);
   }
 
@@ -1573,6 +1584,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     view.setVisible(false);
     layout(winId);
     pushState(winId);
+    nowPlaying.sync(st);
     return t;
   }
 
@@ -1779,6 +1791,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (st.active) activateTab(winId, st.active);
     if (st.order.length === 0) newTab(winId, 'dexerion://newtab', false);
     else pushState(winId);
+    nowPlaying.sync(st);
     persistSoon();
   }
 
@@ -1950,6 +1963,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function enterHtmlFullscreen(winId, tabId) {
     const st = windows.get(winId); if (!st || st.win.isDestroyed()) return;
     if (st.htmlFullscreen && st.htmlFullscreenTab === tabId) return;
+    clearCredentialChoice(st);
     if (!st.htmlFullscreen) {
       // One snapshot per fullscreen run: a window that was maximised comes
       // back maximised, a window with normal bounds comes back to them.
@@ -2863,7 +2877,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
     wc.on('did-start-navigation', (event, oldUrl, oldInPlace, oldMainFrame) => {
       const url = event.url ?? oldUrl;
-      if (!(event.isMainFrame ?? oldMainFrame) || (event.isSameDocument ?? oldInPlace)) return;
+      if (!(event.isMainFrame ?? oldMainFrame)) return;
+      clearCredentialChoice(windows.get(winId), wc);
+      if (event.isSameDocument ?? oldInPlace) return;
+      nowPlaying.forgetDocument(wc);
       clearCredentialPrompt(windows.get(winId), wc);
       advanceTabCredential(wc, 'start', url);
       if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
@@ -2874,6 +2891,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (tab && (!tab.loading || tab.failure || tab.stalledNavigation)) {
         tabPatch(winId, tabId, { loading: true, failure: null, stalledNavigation: false });
       }
+      nowPlaying.sync(windows.get(winId));
       // A replacement navigation may begin while WebContents is already
       // loading, in which case did-start-loading need not fire again.
       armWatchdog();
@@ -2911,6 +2929,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const st = windows.get(winId);
       if (st?.htmlFullscreenTab === tabId) exitHtmlFullscreen(winId);
       markFailure('renderer', target);
+      nowPlaying.sync(st);
     });
     wc.on('did-fail-load', (_event, code, _description, failedUrl, isMainFrame) => {
       // Ignore subframe failures, displaced navigations and downloads
@@ -2992,6 +3011,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       // A fragment or SPA route changes the current address without loading
       // a new document. An iframe's own route must never become the tab URL.
       if (isMainFrame) {
+        clearCredentialChoice(windows.get(winId), wc);
         tabPatch(winId, tabId, { url });
         installGoogleDetect(wc, url || wc.getURL());
       }
@@ -3064,6 +3084,24 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function clearTabCredentials(st, wc) {
     clearCredentialSubmission(wc);
     clearCredentialPrompt(st, wc);
+    clearCredentialChoice(st, wc);
+  }
+  function clearCredentialChoice(st, wc, notifyFrame = true) {
+    const pending = st && credentialChoices.get(st.id);
+    if (!pending || (wc && wc !== pending.wc)) return;
+    clearTimeout(pending.timer);
+    credentialChoices.delete(st.id);
+    try { if (!st.win.isDestroyed()) st.win.webContents.send('dex:login-choice-dismiss', pending.token); } catch {}
+    if (notifyFrame) try { pending.frame.send('dex:credential-choice-close', pending.intent); } catch {}
+  }
+  function isCurrentChoice(st, pending) {
+    try {
+      return Boolean(pending && pending.expiry > Date.now() && pending.profileId === st.accountId &&
+        !st.preview && !st.private && !st.htmlFullscreen && getAccountMeta(st.accountId) &&
+        st.tabs.get(st.active)?.view?.webContents === pending.wc && !pending.wc.isDestroyed() &&
+        !pending.wc.isLoadingMainFrame() && pending.wc.mainFrame === pending.frame &&
+        pending.frame.url === pending.href && credentialOrigin(pending.href) === pending.origin);
+    } catch { return false; }
   }
   function frameOf(e) {
     try {
@@ -3879,6 +3917,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return st;
   }
 
+  function nowPlayingSender(e) {
+    const k = chromeSender(e);
+    if (!k.shell || e.senderFrame !== e.sender.mainFrame) throw new Error('denied');
+    return k.st;
+  }
+  ipcMain.handle('dex:now-playing-watch', (e, visible) => {
+    if (typeof visible !== 'boolean') return false;
+    nowPlaying.setVisible(nowPlayingSender(e), visible);
+    return true;
+  });
+  ipcMain.handle('dex:now-playing-action', (e, id, action) =>
+    nowPlaying.action(nowPlayingSender(e), id, action));
   ipcMain.handle('dex:sidebar-settings', async (e, patch = null) => {
     const st = parityPage(e, 'settings');
     const { defaults } = require('../renderer/tab-rail');
@@ -6145,8 +6195,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return accountPublic(id);
   });
   ipcMain.handle('dex:account-switch', (e, id) => {
-    needChrome(e);
+    const { st: prior } = needChrome(e);
     if (!getAccountMeta(id)) throw new Error('unknown account');
+    clearCredentialChoice(prior);
     const wid = newWindow(undefined, id);
     const st = windows.get(wid);
     if (st) st.win.focus();
@@ -6191,6 +6242,67 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const record = matches[0];
     const password = credentialVault.open({ ...k, username: record.username }, record.secret);
     return password ? { username: record.username, password } : null;
+  });
+  ipcMain.on('dex:credential-choices', (e, input) => {
+    const k = credentialSender(e);
+    const intent = input?.intent;
+    if (!k || typeof intent !== 'string' || !/^[a-f0-9-]{36}$/.test(intent)) return;
+    clearCredentialChoice(k.st);
+    const records = matchingLoginChoices(profileLogins(k.profileId), k.origin);
+    if (!records.length || !credentialVault.available()) {
+      try { k.frame.send('dex:credential-choice-close', intent); } catch {}
+      return;
+    }
+    const pending = { ...k, href: k.frame.url, token: crypto.randomUUID(), intent, records, selected: null,
+      expiry: Date.now() + credentialChoiceMs };
+    if (!isCurrentChoice(k.st, pending)) {
+      try { k.frame.send('dex:credential-choice-close', intent); } catch {}
+      return;
+    }
+    pending.timer = setTimeout(() => clearCredentialChoice(k.st, k.wc), credentialChoiceMs);
+    pending.timer.unref();
+    credentialChoices.set(k.st.id, pending);
+    try {
+      if (input.keyboard === true) k.st.win.webContents.focus();
+      k.st.win.webContents.send('dex:login-choice', { token: pending.token, host: new URL(k.origin).host,
+        usernames: records.map(record => record.username), keyboard: input.keyboard === true });
+    } catch { clearCredentialChoice(k.st, k.wc); }
+  });
+  ipcMain.handle('dex:login-choice-pick', (e, input) => {
+    const frame = frameOf(e);
+    const { st, shell: fromShell } = chromeSender(e);
+    if (!frame || !fromShell || !frame.url.startsWith('file:')) throw new Error('denied');
+    const pending = credentialChoices.get(st.id);
+    if (!pending || pending.token !== input?.token || pending.selected !== null) return false;
+    if (!isCurrentChoice(st, pending) || input.index === null) {
+      clearCredentialChoice(st, pending.wc);
+      return false;
+    }
+    if (!Number.isInteger(input.index) || !pending.records[input.index]) return false;
+    pending.selected = pending.records[input.index];
+    try { pending.frame.send('dex:credential-choice-check', pending.intent); }
+    catch { clearCredentialChoice(st, pending.wc); return false; }
+    return true;
+  });
+  ipcMain.on('dex:credential-choice-cancel', (e, intent) => {
+    const k = credentialSender(e);
+    const pending = k && credentialChoices.get(k.st.id);
+    if (pending && pending.intent === intent && pending.frame === k.frame) clearCredentialChoice(k.st, k.wc);
+  });
+  ipcMain.on('dex:credential-choice-ready', (e, intent) => {
+    const k = credentialSender(e);
+    const pending = k && credentialChoices.get(k.st.id);
+    if (!pending?.selected || pending.intent !== intent || pending.frame !== k.frame || pending.wc !== k.wc ||
+        k.profileId !== pending.profileId || !isCurrentChoice(k.st, pending)) return;
+    clearCredentialChoice(k.st, k.wc, false); // single-use; preload still waits for this intent
+    const record = pending.selected;
+    const matches = profileLogins(k.profileId).filter(item => item?.origin === k.origin && item.username === record.username);
+    const password = matches.length === 1 && matches[0] === record
+      ? credentialVault.open({ ...k, username: record.username }, record.secret) : null;
+    try {
+      if (password) k.frame.send('dex:credential-choice-fill', intent, { username: record.username, password });
+      else k.frame.send('dex:credential-choice-close', intent);
+    } catch {}
   });
   ipcMain.on('dex:credential-submission', (e, input) => {
     const k = credentialSender(e);
@@ -6247,6 +6359,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     logins.push({ origin: pending.origin, username: pending.username, secret, updatedAt: Date.now() });
     if (!profile.saveAccountLogins(st.accountId, logins)) return { ok: false, reason: 'disk' };
     accData(st.accountId).logins = logins;
+    for (const w of windows.values()) if (w.accountId === st.accountId) clearCredentialChoice(w);
     return { ok: true };
   });
   ipcMain.handle('dex:logins', e => {
@@ -6261,6 +6374,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const logins = profileLogins(st.accountId).filter(l => !(l?.origin === origin && l.username === username));
     if (!profile.saveAccountLogins(st.accountId, logins)) return false;
     A.logins = logins;
+    for (const w of windows.values()) if (w.accountId === st.accountId) clearCredentialChoice(w);
     return true;
   });
 

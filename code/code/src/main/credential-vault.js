@@ -26,6 +26,22 @@ function scopeKey({ profileId, origin, username } = {}) {
   return [profileId, origin, username];
 }
 
+// This is metadata only: no vault operations are performed to construct an
+// offer. An ambiguous or stale record is never chosen by array order.
+function matchingLoginChoices(records, origin) {
+  const matches = new Map();
+  for (const record of records) {
+    if (record?.origin !== origin || record.secret?.format !== FORMAT ||
+        typeof record.username !== 'string' || record.username.length > MAX_USERNAME) continue;
+    if (matches.has(record.username)) matches.set(record.username, null);
+    else matches.set(record.username, record);
+  }
+  // Cap data shared with chrome; typing an exact username still resolves a
+  // match using the ordinary autofill path when this list has too many rows.
+  const options = [...matches.values()].filter(Boolean);
+  return options.length >= 2 && options.length <= 50 ? options : [];
+}
+
 function createCredentialVault(safeStorage, platform = process.platform) {
   function available() {
     try {
@@ -57,4 +73,4 @@ function createCredentialVault(safeStorage, platform = process.platform) {
   return { available, seal, open };
 }
 
-module.exports = { credentialOrigin, createCredentialVault };
+module.exports = { credentialOrigin, createCredentialVault, matchingLoginChoices };
