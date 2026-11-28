@@ -46,8 +46,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [x] Recheck dispatch timing with Workspaces on both runners. [The phase results](code/docs/optimisation/RESOURCE-BENCHMARK.md#check-after-workspaces) confirm the wait shifted before CLI dispatch, not after it.
 - [ ] Measure bounded startup improvements without regressing external-link, session restore, or onboarding behavior.
 - [x] Batch the Windows registration without changing defaults. [Paired startup results](code/docs/optimisation/RESOURCE-BENCHMARK.md#same-runtime-windows-registration-comparison) account for all 16 prior registry values and both Windows launch paths.
-- [ ] Recheck the Windows registration change on the combined build with split view and two-step credential support, using the same-runtime benchmark and installed-package matrix.
-- [ ] Diagnose repeatable warm startup slowdown, verify installed footprint and longer idle under a controlled workload, and set regression limits only once variation is known.
+- [x] Recheck Windows registration on the combined build with split view and two-step credentials. [PR #61](https://github.com/Chibbit-99/Dexerion_Source/pull/61) preserved first and later URL/file handling and defaults. [Paired Windows measurement](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138925158) and [all three installers](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138925152) passed.
+- [ ] Evaluate opening external links earlier without sacrificing session-restore correctness. Verify installed footprint and longer idle under a controlled workload, and set regression limits only once variation is known.
 - [ ] Check High DPI, light/dark, low screen resolutions, and native dialogs on both platforms.
 
 ## First-run onboarding
