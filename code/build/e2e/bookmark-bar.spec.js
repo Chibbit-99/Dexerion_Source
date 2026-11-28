@@ -243,8 +243,10 @@ test('Netscape HTML transfer preserves nested folders, direct toolbar links, and
     expect(shape(organized).folders).toContainEqual(['other', 'Café › Shelf']);
 
     const toolbar = run.win.locator('#bookmarkbar');
-    await expect(toolbar.getByRole('link', { name: 'Direct toolbar link' })).toBeVisible();
-    await expect(toolbar.getByRole('link', { name: 'Nested toolbar link' })).toHaveCount(0);
+    // Existing direct shortcuts are click-driven anchors without href/link
+    // semantics. The folder shortcut below has an actual internal href.
+    await expect(toolbar.getByText('Direct toolbar link', { exact: true })).toBeVisible();
+    await expect(toolbar.getByText('Nested toolbar link', { exact: true })).toHaveCount(0);
     const barFolder = organized.tabFolders.find(f => f.name === 'Projects & Research' && f.root === 'bar');
     await toolbar.getByRole('link', { name: 'Projects & Research' }).click();
     await expect.poll(() => library('document.activeElement?.closest("details")?.dataset.folder')).toBe(barFolder.id);
