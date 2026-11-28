@@ -41,6 +41,7 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Verify OS default-app selection and URL delivery in real GNOME and KDE/Wayland sessions and Windows, AppImage launch, upgrade, uninstall, and profile preservation.
 - [x] Record a paired Windows and Ubuntu baseline for fresh-profile startup, 1- and 10-tab memory, package/unpacked bytes, and profile growth. See [benchmark results](code/docs/optimisation/RESOURCE-BENCHMARK.md#first-measured-baseline).
 - [x] Add mixed local tabs, a short idle checkpoint, warm profile restart and tab readiness to the Windows/Ubuntu resource benchmark. See the [mixed-tab results](code/docs/optimisation/RESOURCE-BENCHMARK.md#mixed-tab-runs-with-idle-and-warm-restarts).
+- [ ] Measure the slower warmed external-link launch by boot phase on Windows and Ubuntu; use the same instrumented benchmark on both revisions before changing production startup behavior.
 - [ ] Diagnose repeatable warm startup slowdown, verify installed footprint and longer idle under a controlled workload, and set regression limits only once variation is known.
 - [ ] Check High DPI, light/dark, low screen resolutions, and native dialogs on both platforms.
 

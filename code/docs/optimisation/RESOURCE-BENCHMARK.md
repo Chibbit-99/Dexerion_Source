@@ -109,3 +109,29 @@ or evidence of what made startup slower. Prioritize diagnosing warm startup;
 repeat with more pairs and compare milestones inside startup before changing
 runtime settings or setting a regression budget. Noise in the activation
 check does not justify a tab-switch speed claim.
+
+### Startup phase probe
+
+The same resource workflow now instruments only its two disposable package
+checkouts, before building with `--publish never`. Shipped builds have no
+probe code. Schema 3 adds per-run milestones and separate fresh/warm phase
+medians to the downloadable artifact. Report files hold only timings, are
+written after the measurement, and are removed before counting profile bytes.
+
+- **Harness start → main entry → Electron ready:** separates launch/early
+  module work from browser bootstrap. The initial interval still includes
+  harness process-launch overhead, not a bare Chromium cold start.
+- **Ready → profile, browser and extensions:** separates the pre-profile
+  work (including packaged Windows registration), profile read, browser
+  construction and extension restoration.
+- **Session restore → shell DOM and load → restored tabs:** distinguishes
+  renderer startup from executable startup and tab/view reconstruction.
+- **First CLI URL dispatch → loopback request:** isolates the tail after
+  `loadURL` begins. `restoredTabsToUrlDispatch` is deliberately signed:
+  the older browser can dispatch the URL before the shell finishes restoring.
+
+Probe timestamps use each Node process's monotonic performance clock mapped
+to an epoch. Compare the signed ordering and phase differences on the same
+runner, not single-digit milliseconds across machines, and do not treat the
+first request or shell load event as visible paint. This is a diagnosis for
+external-link startup, not a measurement of a launch from the app icon.

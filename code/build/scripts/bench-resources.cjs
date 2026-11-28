@@ -7,7 +7,10 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { _electron: electron } = require('@playwright/test');
+const { REPORT: STARTUP_REPORT, startupBreakdown } = require('./instrument-resource-startup.cjs');
 const windows = process.platform === 'win32';
+const phaseProbe = process.env.DEX_RESOURCE_STARTUP_PHASES === '1';
+const epochNow = () => performance.timeOrigin + performance.now();
 const IDLE_MS = 20000;
 const SETTLE_MS = 2500;
 const ORDER = [['baseline','candidate'],['candidate','baseline'],['baseline','candidate']];
@@ -83,8 +86,16 @@ async function run(executable, server, trial, requests) {
     server.address().port + '/' + trial + '/' + i);
   let app;
   const launch = url => electron.launch({ executablePath: executable,
-    args: ['--user-data-dir=' + profile, url], timeout: 120000 });
-  const launchStarted = performance.now();
+    args: ['--user-data-dir=' + profile, url], timeout: 120000,
+    ...(phaseProbe ? { env: { ...process.env, DEX_RESOURCE_STARTUP_TARGET: url } } : {}),
+  });
+  const collectPhases = (start, request) => {
+    const file = path.join(profile, STARTUP_REPORT);
+    const breakdown = startupBreakdown(JSON.parse(fs.readFileSync(file, 'utf8')), start, request);
+    fs.unlinkSync(file);
+    return breakdown;
+  };
+  const launchStarted = epochNow();
   try {
     app = await launch(urls[0]);
     let shell;
@@ -109,7 +120,8 @@ async function run(executable, server, trial, requests) {
     }
     await waitLoaded(urls[0]);
     assert.ok(requests.has('/' + trial + '/0'), 'initial URL should load on launch');
-    const startupMs = requests.get('/' + trial + '/0') - launchStarted;
+    const firstRequest = requests.get('/' + trial + '/0');
+    const startupMs = firstRequest - launchStarted;
     // Startup hooks in older/newer builds can add a startup tab after the
     // requested URL commits, or route the same URL into two tab IDs. Wait
     // for a one-tab state and recheck after settling based on stable IDs.
@@ -149,19 +161,23 @@ async function run(executable, server, trial, requests) {
     const switchMs = Math.round(performance.now() - switchStarted);
     await app.close();
     app = null;
+    const freshStartupPhases = phaseProbe ? collectPhases(launchStarted, firstRequest) : null;
     const profileBytes = totalFileBytes(profile);
     // Warm app/profile restart with the same scenario but a new URL to
     // measure a fresh request, not a visit satisfied from Chromium's cache.
     const warmUrl = new URL(urls[0]);
     warmUrl.pathname += '/warm';
-    const warmStarted = performance.now();
+    const warmStarted = epochNow();
     app = await launch(warmUrl.href);
     await waitLoaded(warmUrl.href);
     assert.ok(requests.has(warmUrl.pathname), 'warm launch URL should be requested');
-    const warmStartupMs = Math.round(requests.get(warmUrl.pathname) - warmStarted);
+    const warmRequest = requests.get(warmUrl.pathname);
+    const warmStartupMs = Math.round(warmRequest - warmStarted);
     await app.close();
     app = null;
+    const warmStartupPhases = phaseProbe ? collectPhases(warmStarted, warmRequest) : null;
     return { startupMs: Math.round(startupMs), warmStartupMs, recentTabSwitchMs: switchMs,
+      ...(phaseProbe ? { freshStartupPhases, warmStartupPhases } : {}),
       oneTab, tenTabs, tenTabsIdle, profileBytes };
   } finally {
     try { if (app) await app.close(); }
@@ -170,7 +186,7 @@ async function run(executable, server, trial, requests) {
 }
 
 async function main() {
-  const data = { schema: 2, platform: process.platform, kernel: os.release(), memoryMetric: windows ? 'working-set' : 'PSS',
+  const data = { schema: phaseProbe ? 3 : 2, platform: process.platform, kernel: os.release(), memoryMetric: windows ? 'working-set' : 'PSS',
     workload: { name: 'mixed fixture tabs', idleMs: IDLE_MS, settleMs: SETTLE_MS, order: ORDER },
     baseline: describe('baseline'), candidate: describe('candidate') };
   const requests = new Map();
@@ -178,7 +194,7 @@ async function main() {
     const { pathname } = new URL(req.url, 'http://localhost');
     const route = pathname.match(/^\/(\d+)\/(\d)(?:\/warm)?$/);
     if (route) {
-      if (!requests.has(pathname)) requests.set(pathname, performance.now());
+      if (!requests.has(pathname)) requests.set(pathname, epochNow());
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(fixturePage(Number(route[2]), Number(route[1])));
     } else if (pathname === '/asset.css' || pathname === '/asset.svg') {
@@ -211,6 +227,15 @@ async function main() {
       profileBytes: r => r.profileBytes,
     }).map(([key, pick]) => [key, median(runs.map(pick))]));
     data.medians = { baseline: summary(data.baseline.runs), candidate: summary(data.candidate.runs) };
+    if (phaseProbe) {
+      const phaseMedians = (runs, key) => Object.fromEntries(
+        Object.keys(runs[0][key].intervalsMs).map(name => [name, median(runs.map(r => r[key].intervalsMs[name]))]));
+      data.startupPhaseMedians = Object.fromEntries(['baseline', 'candidate'].map(label => [label, {
+        fresh: phaseMedians(data[label].runs, 'freshStartupPhases'),
+        warm: phaseMedians(data[label].runs, 'warmStartupPhases'),
+      }]));
+      console.log('startup phase medians', JSON.stringify(data.startupPhaseMedians));
+    }
     console.log('medians', JSON.stringify(data.medians));
   } finally {
     server.closeAllConnections();
