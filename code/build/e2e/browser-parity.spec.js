@@ -35,7 +35,7 @@ async function withArticle(check) {
     await expect.poll(() => pageEval(url, 'document.title')).toBe('Mountain field notes');
     await check({ app, win, url, pageEval, sendMenu, invoke, activeUrl });
   } finally {
-    if (run) { await run.app.close(); fs.rmSync(run.profile, { recursive: true, force: true }); }
+    if (run) { await run.app.close(); fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
     await new Promise(resolve => fixture.close(resolve));
   }
 }
@@ -135,4 +135,76 @@ test('Privacy preferences are saved and denied to web pages', () =>
     await expect.poll(() => pageEval('dexerion://privacy', 'document.querySelector("#status").textContent')).toContain('Privacy settings saved');
     expect(await pageEval('dexerion://privacy', 'window.dexerion.invoke("dex:privacy-settings")')).toMatchObject({ trackingMode: 'strict', httpsOnly: true });
     expect(await pageEval(url, 'Promise.resolve().then(() => window.dexerion.invoke("dex:privacy-settings")).then(() => false, () => true)')).toBe(true);
+  }));
+
+test('Bookmark all tabs saves unique pages from only the invoking window and account', () =>
+  withArticle(async ({ app, win, url, pageEval, invoke, activeUrl }) => {
+    const origin = new URL(url).origin;
+    // The current window contains duplicate, already saved, closed and internal
+    // entries. Only new HTTP(S) URLs should be added.
+    const saved = origin + '/saved';
+    const closed = await invoke('dex:new-tab', origin + '/closed', true);
+    await invoke('dex:close-tab', closed);
+    await invoke('dex:new-tab', 'about:blank', true);
+    await invoke('dex:new-tab', url, true);
+    await invoke('dex:bookmark-add', { title: 'Existing bookmark', url: saved, favicon: 'data:image/png;base64,fixture' });
+    await invoke('dex:new-tab', saved, true);
+    const second = origin + '/second';
+    await invoke('dex:new-tab', second, false);
+    await expect.poll(activeUrl).toBe(second);
+    await expect.poll(() => pageEval(second, 'document.title')).toBe('Mountain field notes');
+
+    async function openWindow(action, argument) {
+      const targetId = await invoke(action, argument);
+      let ready;
+      await expect.poll(async () => {
+        for (const page of app.windows()) {
+          if (!page.url().includes('shell.html')) continue;
+          const call = (channel, ...args) => page.evaluate(([name, data]) => window.dexerion.invoke(name, ...data), [channel, args]);
+          const state = await call('dex:get-state').catch(() => null);
+          if (state?.winId === targetId && state.active) { ready = call; return true; }
+        }
+        return false;
+      }).toBe(true);
+      return ready;
+    }
+
+    const sameAccount = await openWindow('dex:new-window', origin + '/unchecked-window');
+    const created = await invoke('dex:account-create', { name: 'Other account' });
+    const separateAccount = await openWindow('dex:account-switch', created.id);
+    const separatePage = origin + '/unchecked-account';
+    await separateAccount('dex:new-tab', separatePage, false);
+    await separateAccount('dex:bookmark-add', { title: 'Separate bookmark', url: separatePage, favicon: 'data:image/png;base64,fixture' });
+
+    const expected = [url, second, saved].sort();
+    const initialTabCount = (await invoke('dex:get-state')).tabs.length;
+    expect(await pageEval(second, 'window.dexerion.invoke("dex:browser-command", "bookmark-all-tabs").then(()=>false,()=>true)')).toBe(true);
+    const firstWindow = await app.browserWindow(win);
+    await firstWindow.evaluate(window => window.focus());
+    await firstWindow.dispose();
+    await app.evaluate(({ webContents }, target) => {
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === target);
+      wc.focus();
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'D', modifiers: ['control', 'shift'] });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'D', modifiers: ['control', 'shift'] });
+    }, second);
+    const status = win.locator('#browser-command-status');
+    await expect(status).toHaveText(/Saved 2 tabs to .*Tabs, .*1 already saved/);
+    const state = await invoke('dex:get-state');
+    expect(state.tabs).toHaveLength(initialTabCount);
+    expect(state.bookmarks.tabFolders).toHaveLength(1);
+    expect(state.bookmarks.roots.other.map(b => b.url).sort()).toEqual(expected);
+    expect(state.bookmarks.roots.other.filter(b => b.tabFolderId === state.bookmarks.tabFolders[0].id).map(b => b.url)).toEqual([url, second]);
+    expect((await sameAccount('dex:get-state')).bookmarks).toEqual(state.bookmarks);
+    expect((await separateAccount('dex:get-state')).bookmarks.roots.other.map(b => b.url)).toEqual([separatePage]);
+
+    // A repeat through the visible menu must not create an empty folder.
+    await new Promise(resolve => setTimeout(resolve, 375)); // duplicate accelerator guard
+    await win.locator('#menu-btn').click();
+    await win.locator('#dmenu [data-m="bookmark-all-tabs"]').click();
+    await expect(status).toHaveText(/already bookmarked/);
+    expect((await invoke('dex:get-state')).bookmarks.tabFolders).toHaveLength(1);
+    await invoke('dex:new-tab', 'dexerion://bookmarks', false);
+    await expect.poll(() => pageEval('dexerion://bookmarks', 'document.querySelector("#tab-folders summary")?.textContent')).toContain('2 bookmarks');
+    expect(await pageEval('dexerion://bookmarks', 'document.querySelectorAll("#tab-folders .bookmark-link").length')).toBe(2);
   }));

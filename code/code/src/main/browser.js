@@ -2675,7 +2675,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         const mod = process.platform === 'darwin' ? input.meta : input.control;
         const key = input.key.toLowerCase();
         const command = !input.alt && (mod
-          ? (input.shift ? ({ e: 'tab-search', '+': 'zoom-in' })[key] : ({
+          ? (input.shift ? ({ d: 'bookmark-all-tabs', e: 'tab-search', '+': 'zoom-in' })[key] : ({
             f: 'find-page', k: 'command-palette', p: 'print', s: 'save-page',
             '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset',
           })[key])
@@ -3696,6 +3696,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
 
   ipcMain.handle('dex:browser-command', async (e, action) => {
     const st = parityShell(e);
+    if (action === 'bookmark-all-tabs') return bookmarkAllTabs(st);
     if (action === 'fullscreen') {
       if (st.htmlFullscreen) exitHtmlFullscreen(st.id);
       else st.win.setFullScreen(!st.win.isFullScreen());
@@ -3952,6 +3953,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!tab) return false;
     const menu = Menu.buildFromTemplate([
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', click: () => setTabPinned(st, id, !tab.pinned) },
+      { label: 'Bookmark all tabs', accelerator: 'CmdOrCtrl+Shift+D', click: () => {
+        if (!st.win.isDestroyed()) st.win.webContents.send('dex:menu', 'bookmark-all-tabs');
+      } },
       { type: 'separator' },
       { label: 'Close tab', click: () => closeTab(st.id, id) },
       { label: 'Close other tabs', enabled: pinnedTabs.closeOtherIds(st, id).length > 0,
@@ -5376,6 +5380,35 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
 
+  function publishBookmarks(accountId) {
+    pushStateForAccount(accountId);
+    for (const st of windows.values()) {
+      if (st.accountId !== accountId) continue;
+      for (const tab of st.tabs.values()) {
+        if (!/^dexerion:\/\/bookmarks(?:[/?#]|$)/.test(tab.url)) continue;
+        const wc = tab.view?.webContents;
+        if (wc && !wc.isDestroyed()) wc.send('dex:bookmarks-changed');
+      }
+    }
+  }
+
+  function bookmarkAllTabs(st) {
+    if (st.preview) return { ok: false, error: 'Preview tabs cannot be bookmarked.' };
+    const data = accData(st.accountId);
+    const tabs = st.order.map(id => st.tabs.get(id)).filter(Boolean)
+      .map(tab => ({ url: restorableTabUrl(tab.url), title: tab.title }));
+    const result = parity.bookmarkWindowTabs(data.bookmarks, tabs);
+    if (!result.added) return { ok: true, message: result.already
+      ? 'All open web pages in this window are already bookmarked.' : 'No web pages in this window to bookmark.' };
+    if (!profile.saveAccountBookmarks(st.accountId, result.bookmarks)) {
+      return { ok: false, error: 'Could not save the tabs to bookmarks.' };
+    }
+    data.bookmarks = result.bookmarks;
+    publishBookmarks(st.accountId);
+    const skipped = result.already ? ` · ${result.already} already saved` : '';
+    return { ok: true, message: `Saved ${result.added} ${result.added === 1 ? 'tab' : 'tabs'} to “${result.name}”${skipped}.` };
+  }
+
   ipcMain.handle('dex:bookmark-transfer', async (e, action) => {
     const st = parityPage(e, 'bookmarks');
     const data = accData(st.accountId);
@@ -5384,7 +5417,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         title: 'Export bookmarks', defaultPath: 'dexerion-bookmarks.html', filters: [{ name: 'HTML', extensions: ['html'] }],
       });
       if (canceled) return null;
-      await fs.promises.writeFile(filePath, parity.exportBookmarkHtml(data.bookmarks.roots), 'utf8');
+      await fs.promises.writeFile(filePath, parity.exportBookmarkHtml(data.bookmarks.roots, data.bookmarks.tabFolders), 'utf8');
       return { exported: true };
     }
     if (action !== 'import') throw new Error('Invalid bookmark action.');
@@ -5417,7 +5450,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       roots.other = prev;
       throw new Error('Could not save the imported bookmarks.');
     }
-    pushStateForAccount(st.accountId);
+    publishBookmarks(st.accountId);
     return { added: entries.length };
   });
   ipcMain.handle('dex:bookmark-add', (e, bm) => {
@@ -5429,7 +5462,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       { id: 'b' + Date.now(), title: bm.title, url: bm.url, at: Date.now() },
       /^data:image\//i.test(hint) ? { favicon: hint } : {}
     ));
-    saveAcc(st.accountId); pushStateForAccount(st.accountId);
+    saveAcc(st.accountId); publishBookmarks(st.accountId);
     if (!/^data:image\//i.test(hint)) resolveBookmarkFavicon(st.accountId, bm.url, hint, true);
     return true;
   });
@@ -5443,22 +5476,29 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     for (const b of Object.values(A.bookmarks.roots).flat()) {
       if (!b || !b.url) continue;
       if (b.favicon) out[b.url] = String(b.favicon);
-      else if (/^https?:\/\//i.test(b.url)) resolveBookmarkFavicon(st.accountId, b.url, '');
+      else if (!b.tabFolderId && /^https?:\/\//i.test(b.url)) resolveBookmarkFavicon(st.accountId, b.url, '');
     }
     return out;
   });
   ipcMain.handle('dex:bookmark-remove', (e, url) => {
     const { st, A } = Aof(e);
     for (const k of Object.keys(A.bookmarks.roots)) A.bookmarks.roots[k] = A.bookmarks.roots[k].filter(b => b.url !== url);
-    saveAcc(st.accountId); pushStateForAccount(st.accountId); return true;
+    parity.pruneBookmarkFolders(A.bookmarks);
+    saveAcc(st.accountId); publishBookmarks(st.accountId); return true;
   });
   ipcMain.handle('dex:bookmark-move', (e, id, folder) => {
     const { st, A } = Aof(e);
     for (const k of Object.keys(A.bookmarks.roots)) {
       const i = A.bookmarks.roots[k].findIndex(b => b.id === id);
-      if (i >= 0) { const [b] = A.bookmarks.roots[k].splice(i, 1); A.bookmarks.roots[folder === 'bar' ? 'bar' : 'other'].push(b); }
+      if (i >= 0) {
+        const [b] = A.bookmarks.roots[k].splice(i, 1);
+        delete b.tabFolderId;
+        A.bookmarks.roots[folder === 'bar' ? 'bar' : 'other'].push(b);
+        break;
+      }
     }
-    saveAcc(st.accountId); pushStateForAccount(st.accountId); return true;
+    parity.pruneBookmarkFolders(A.bookmarks);
+    saveAcc(st.accountId); publishBookmarks(st.accountId); return true;
   });
   ipcMain.handle('dex:is-bookmarked', (e, url) => {
     const { A } = Aof(e);

@@ -113,13 +113,65 @@ function importBookmarkHtml(input, existing, now = Date.now()) {
   return out;
 }
 
-function exportBookmarkHtml(roots) {
-  const folder = (name, rows) => `<DT><H3>${name}</H3>\n<DL><p>\n` + rows.flatMap(row => {
-    const url = webUrl(row?.url);
-    return url ? [`<DT><A HREF="${escapeHtml(url.href)}">${escapeHtml(row.title || url.hostname)}</A>`] : [];
-  }).join('\n') + '\n</DL><p>';
-  return '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n' +
-    folder('Bookmarks bar', roots.bar || []) + '\n' + folder('Other bookmarks', roots.other || []) + '\n</DL><p>\n';
+// Capture a window's tab metadata without loading its sleeping or restored tabs.
+function bookmarkWindowTabs(bookmarks, tabs, now = Date.now()) {
+  const seen = new Set(Object.values(bookmarks.roots).flat().map(row => webUrl(row?.url)?.href).filter(Boolean));
+  const open = new Set();
+  const entries = [];
+  for (const tab of tabs) {
+    const url = webUrl(tab?.url);
+    if (!url || open.has(url.href)) continue;
+    open.add(url.href);
+    if (seen.has(url.href)) continue;
+    const title = typeof tab.title === 'string' ? tab.title.trim().slice(0, 500) : '';
+    entries.push({ id: randomUUID(), title: title || url.hostname, url: url.href, at: now });
+  }
+  const already = open.size - entries.length;
+  if (!entries.length) return { added: 0, already };
+  const tabFolders = Array.isArray(bookmarks.tabFolders) ? bookmarks.tabFolders : [];
+  const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(now);
+  const used = new Set(tabFolders.map(folder => folder?.name));
+  const base = 'Tabs, ' + day;
+  let name = base;
+  for (let suffix = 2; used.has(name); suffix++) name = base + ' (' + suffix + ')';
+  const folder = { id: randomUUID(), name };
+  return {
+    added: entries.length, already, name,
+    bookmarks: {
+      ...bookmarks,
+      tabFolders: [folder, ...tabFolders],
+      roots: { ...bookmarks.roots, other: [...entries.map(entry => ({ ...entry, tabFolderId: folder.id })), ...bookmarks.roots.other] },
+    },
+  };
 }
 
-module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, exportBookmarkHtml, webUrl, escapeHtml, readerDocument, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };
+function pruneBookmarkFolders(bookmarks) {
+  if (!Array.isArray(bookmarks.tabFolders) || !bookmarks.tabFolders.length) return;
+  const used = new Set(bookmarks.roots.other.map(entry => entry?.tabFolderId).filter(Boolean));
+  bookmarks.tabFolders = bookmarks.tabFolders.filter(folder => used.has(folder?.id));
+}
+
+function exportBookmarkHtml(roots, tabFolders = []) {
+  const folder = (name, rows) => `<DT><H3>${escapeHtml(name)}</H3>\n<DL><p>\n` + rows.join('\n') + '\n</DL><p>';
+  const links = rows => rows.flatMap(row => {
+    const url = webUrl(row?.url);
+    return url ? [`<DT><A HREF="${escapeHtml(url.href)}">${escapeHtml(row.title || url.hostname)}</A>`] : [];
+  });
+  const groups = new Map(Array.isArray(tabFolders) ? tabFolders.filter(item => item?.id).map(item => [item.id, []]) : []);
+  const other = [];
+  for (const row of roots.other || []) {
+    const group = groups.get(row?.tabFolderId);
+    if (group) group.push(row);
+    else other.push(row);
+  }
+  const nested = [];
+  if (Array.isArray(tabFolders)) for (const item of tabFolders) {
+    const rows = groups.get(item?.id);
+    if (rows?.length) nested.push(folder(item.name || 'Saved tabs', links(rows)));
+  }
+  return '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n' +
+    folder('Bookmarks bar', links(roots.bar || [])) + '\n' +
+    folder('Other bookmarks', [...links(other), ...nested]) + '\n</DL><p>\n';
+}
+
+module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, exportBookmarkHtml, bookmarkWindowTabs, pruneBookmarkFolders, webUrl, escapeHtml, readerDocument, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };

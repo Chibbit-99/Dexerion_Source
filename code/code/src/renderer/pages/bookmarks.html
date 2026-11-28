@@ -2,12 +2,18 @@
 <link rel="stylesheet" href="dexerion://assets/page-theme.css">
 <style>
 #bar,#other{min-height:0}
+#tab-folders:empty{display:none}
+.bookmark-folder{margin-block:0 1rem}
+.bookmark-folder summary{cursor:pointer;color:var(--pfg);font-weight:600;padding:.5rem 0}
+.bookmark-folder summary small{font-weight:400;margin-inline-start:.4rem}
+.dx-item .bookmark-link{font:inherit;color:inherit;text-align:start;background:none;border:0;padding:0;cursor:pointer}
+.dx-item .bookmark-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 </style>
 </head><body><div class="dx-page">
 <div class="dx-head">
   <div class="eyebrow">Library</div>
   <h1>Bookmarks</h1>
-  <p>Bookmarks in the bar appear under the toolbar. Everything else lives here until you pin it.</p>
+  <p>Bookmark this page or save all web tabs in the current window with Ctrl+Shift+D (⌘⇧D on macOS).</p>
 </div>
 
 <div>
@@ -19,6 +25,7 @@
 <div class="dx-list" id="bar"></div>
 
 <div class="dx-section"><h2>Other bookmarks</h2></div>
+<div id="tab-folders"></div>
 <div class="dx-list" id="other"></div>
 </div>
 <script src="dexerion://assets/page-theme.js"></script>
@@ -38,19 +45,46 @@ for (const action of ['import','export']) {
   };
 }
 
+let loadVersion=0;
 async function load(){
+  const version=++loadVersion;
   // A failed load must not look like two empty lists: DexPage.guard shows
   // what went wrong and offers a retry.
   const s=await window.DexPage.guard(()=>window.dexerion.invoke('dex:get-state'),()=>load());
-  if(!s)return;
-  put('bar',s.bookmarks.roots.bar,'bar');
-  put('other',s.bookmarks.roots.other,'other');
+  if(!s||version!==loadVersion)return;
+  const {roots,tabFolders}=s.bookmarks;
+  put(document.getElementById('bar'),roots.bar,'bar');
+  const folderBox=document.getElementById('tab-folders');
+  const folded=new Set(Array.from(folderBox.querySelectorAll('details:not([open])'),d=>d.dataset.folder));
+  const folders=Array.isArray(tabFolders)?tabFolders.filter(f=>f?.id):[];
+  const groups=new Map(folders.map(f=>[f.id,[]]));
+  const other=[];
+  for(const bookmark of roots.other){
+    const group=groups.get(bookmark.tabFolderId);
+    if(group)group.push(bookmark);else other.push(bookmark);
+  }
+  folderBox.replaceChildren();
+  for(const folder of folders){
+    const group=groups.get(folder.id);
+    if(!group.length)continue;
+    const details=document.createElement('details');details.className='bookmark-folder';
+    details.dataset.folder=folder.id;details.open=!folded.has(folder.id);
+    const summary=document.createElement('summary');
+    summary.textContent=folder.name||'Saved tabs';
+    const count=document.createElement('small');count.textContent=group.length+' '+(group.length===1?'bookmark':'bookmarks');
+    summary.appendChild(count);
+    const list=document.createElement('div');list.className='dx-list';
+    put(list,group,'other');
+    details.append(summary,list);
+    folderBox.appendChild(details);
+  }
+  put(document.getElementById('other'),other,'other',!folderBox.childElementCount);
 }
 
-function put(el,list,folder){
-  const box=document.getElementById(el);
-  box.innerHTML='';
+function put(box,list,folder,showEmpty=true){
+  box.replaceChildren();
   if(!list.length){
+    if(!showEmpty)return;
     const d=document.createElement('div');d.className='dx-empty';
     d.innerHTML='<b></b><span></span>';
     d.querySelector('b').textContent=folder==='bar'?'Nothing pinned yet':'Nothing saved here yet';
@@ -68,7 +102,7 @@ function put(el,list,folder){
     fav.style.setProperty('--h',hueOf(host));
     fav.textContent=(host[0]||'◆').toUpperCase();
 
-    const main=document.createElement('div');main.className='main';
+    const main=document.createElement('button');main.type='button';main.className='main bookmark-link';
     const t=document.createElement('b');t.textContent=b.title||host;
     const sm=document.createElement('small');sm.textContent=host;
     main.append(t,sm);
@@ -87,5 +121,6 @@ function put(el,list,folder){
     box.appendChild(row);
   }
 }
+window.dexerion.on?.('dex:bookmarks-changed',()=>load());
 load();
 </script></body></html>
