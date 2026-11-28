@@ -475,12 +475,18 @@ async function runSelfTest() {
       const sNew = browser._accounts.sesFor(aid);
       const okIsolated = sDef !== sNew;
       const L = browser._logins;
-      const secret = L.encryptSecret('s3cr3t-pw');
-      const okCrypto = L.decryptSecret(secret) === 's3cr3t-pw' && browser._accounts.accData('default').logins !== browser._accounts.accData(aid).logins;
-      browser._accounts.accData(aid).logins.push({ origin: 'https://example.com', username: 'tester', secret, updatedAt: Date.now() });
-      const mine = L.loginsFor(aid, 'https://example.com');
-      const leaked = L.loginsFor('default', 'https://example.com').some(l => l.username === 'tester');
-      const okStore = mine.length === 1 && mine[0].username === 'tester' && !leaked;
+      const scope = { profileId: aid, origin: 'https://example.com', username: 'tester' };
+      const secret = L.vault.seal(scope, 'fixture-password');
+      const okCrypto = L.vault.available()
+        ? Boolean(secret && L.vault.open(scope, secret) === 'fixture-password' &&
+            !L.vault.open({ ...scope, profileId: 'default' }, secret))
+        : secret === null;
+      const fixture = [{ origin: scope.origin, username: scope.username, secret, updatedAt: Date.now() }];
+      const stored = !secret || profile.saveAccountLogins(aid, fixture);
+      if (secret && stored) browser._accounts.accData(aid).logins = fixture;
+      const mine = L.profileLogins(aid);
+      const leaked = L.profileLogins('default').some(l => l.username === 'tester');
+      const okStore = stored && mine.length === (secret ? 1 : 0) && !leaked;
       // Google link: email stored, fresh partition reports signed-out.
       const meta = profile.data.accounts.find(a => a.id === aid);
       if (meta) meta.googleEmail = 'tester@gmail.com';

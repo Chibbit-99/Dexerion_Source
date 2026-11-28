@@ -1,0 +1,89 @@
+'use strict';
+
+// This runs in an isolated top-level preload, not in page script. Never
+// inspect child frames or accept CSS selectors supplied by the website.
+function visibleInput(input) {
+  const view = input.ownerDocument.defaultView;
+  if (!input.isConnected || input.disabled || input.readOnly ||
+      input.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  for (let el = input; el && el !== input.ownerDocument.documentElement; el = el.parentElement) {
+    const css = view.getComputedStyle(el);
+    if (css.display === 'none' || css.visibility === 'hidden' || css.visibility === 'collapse') return false;
+  }
+  return true;
+}
+
+function token(input, value) {
+  return String(input.autocomplete || '').toLowerCase().split(/\s+/).includes(value);
+}
+
+function loginFields(doc, preferred = null) {
+  const entries = [...doc.querySelectorAll('input[type="password"]')].slice(0, 20);
+  const active = entries.filter(visibleInput);
+  const inspectedForm = preferred?.tagName === 'FORM' ? preferred : preferred?.form;
+  const scope = inspectedForm || (active.length === 1 ? active[0].form : null);
+  // Automatically treat only one current-password input as a login. Avoid
+  // overwriting new-password, confirmation, or password-reset fields.
+  const candidates = scope ? active.filter(input => input.form === scope) : active;
+  if (candidates.length !== 1) return null;
+  const password = candidates[0];
+  if (token(password, 'new-password') || token(password, 'one-time-code')) return null;
+  if (inspectedForm && password.form !== inspectedForm) return null;
+
+  // Explicit username/email candidates only; do not fill search, payment,
+  // or arbitrary text controls near a password manager prompt.
+  const inputs = scope ? Array.from(scope.elements) : [...doc.querySelectorAll('input')];
+  const ids = inputs.filter(el => el.tagName === 'INPUT' && el !== password &&
+    ['text', 'email', 'tel'].includes(el.type) && visibleInput(el));
+  const username = ids.find(el => token(el, 'username')) ||
+    ids.find(el => (el.type === 'email' || token(el, 'email')) && !token(el, 'one-time-code')) ||
+    ids.find(el => /(?:^|[-_])(?:user(?:name)?|login|email)(?:$|[-_])/i.test(el.name || el.id)) || null;
+  return { form: password.form, password, username };
+}
+
+function hasSameOriginAction(fields, url, submitter = null) {
+  try {
+    const here = new URL(url);
+    const doc = fields.password.ownerDocument;
+    const resolveFrom = doc.baseURI || here.href;
+    const matches = action => {
+      const dest = action ? new URL(action, resolveFrom) : here;
+      return dest.origin === here.origin && !dest.username && !dest.password;
+    };
+    if (submitter?.hasAttribute('formaction')) return matches(submitter.getAttribute('formaction'));
+    if (!matches(fields.form?.getAttribute('action'))) return false;
+    if (submitter || !fields.form) return true;
+    // Autofill happens before a submit button has been chosen. An associated
+    // submitter can even sit outside the form and override its destination.
+    const alternatives = doc.querySelectorAll('[formaction]');
+    if (alternatives.length > 40) return false;
+    return [...alternatives].every(el => el.disabled || el.form !== fields.form ||
+      !(['BUTTON', 'INPUT'].includes(el.tagName) && ['submit', 'image'].includes(el.type)) ||
+      matches(el.getAttribute('formaction')));
+  } catch { return false; }
+}
+
+function fillEmpty(fields, record) {
+  if (!fields || !record || typeof record.password !== 'string' ||
+      typeof record.username !== 'string' || !record.password || fields.password.value) return false;
+  if (fields.username && fields.username.value && fields.username.value !== record.username) return false;
+  const change = (input, value) => {
+    const view = input.ownerDocument.defaultView;
+    const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')?.set;
+    if (!setter || !input.isConnected || input.value) return;
+    setter.call(input, value);
+    input.dispatchEvent(new view.Event('input', { bubbles: true, composed: true }));
+    input.dispatchEvent(new view.Event('change', { bubbles: true }));
+  };
+  if (fields.username && record.username && !fields.username.value) change(fields.username, record.username);
+  // The first event may have replaced/changed the form. Re-check origin
+  // and active inputs before inserting a secret, rather than forcing focus.
+  if (!visibleInput(fields.password) ||
+      !hasSameOriginAction(fields, fields.password.ownerDocument.location.href)) return false;
+  if (fields.username && (!fields.username.isConnected ||
+      (fields.username.value && fields.username.value !== record.username))) return false;
+  change(fields.password, record.password);
+  return fields.password.value === record.password;
+}
+
+module.exports = { loginFields, hasSameOriginAction, fillEmpty };

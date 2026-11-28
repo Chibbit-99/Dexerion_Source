@@ -5,6 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { credentialOrigin, createCredentialVault } = require('./credential-vault');
+const { beginCredentialSubmission, advanceCredentialSubmission, eligibleCredentialDocument } = require('./credential-navigation');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
@@ -272,6 +274,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
   const windows = new Map(); // winId -> { win, tabs: Map, order: [], active }
+  const credentialVault = createCredentialVault(safeStorage);
+  const credentialSubmissions = new WeakMap(); // real normal tab WebContents
+  const credentialPrompts = new Map(); // window id -> one explicit consent
+  const credentialSubmissionMs = 30000;
+  const credentialPromptMs = 60000;
   let winSeq = 0, tabSeq = 0;
 
   // ---------- adaptive power management ----------
@@ -1481,6 +1488,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       exitHtmlFullscreen(winId);
     }
     if (st.active !== tabId) {
+      clearTabCredentials(st, st.tabs.get(st.active)?.view?.webContents);
       closeSuggest(winId);
       closeOptionsMenu(st);
       try { st.tabs.get(st.active)?.view?.webContents.stopFindInPage('clearSelection'); } catch {}
@@ -2800,7 +2808,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }, 30000);
       loadTimer.unref();
     };
-    wc.once('destroyed', clearWatchdog);
+    wc.once('destroyed', () => {
+      clearWatchdog();
+      clearTabCredentials(windows.get(winId), wc);
+    });
     function markFailure(kind, target) {
       const tab = currentTab();
       if (!tab) return;
@@ -2811,6 +2822,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     wc.on('did-start-navigation', (event, oldUrl, oldInPlace, oldMainFrame) => {
       const url = event.url ?? oldUrl;
       if (!(event.isMainFrame ?? oldMainFrame) || (event.isSameDocument ?? oldInPlace)) return;
+      clearCredentialPrompt(windows.get(winId), wc);
+      advanceTabCredential(wc, 'start', url);
       if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
       navigation += 1;
       requestedUrl = url;
@@ -2826,6 +2839,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     wc.on('did-redirect-navigation', (event, url, _inPlace, mainFrame) => {
       if (event.isMainFrame ?? mainFrame) {
         requestedUrl = event.url ?? url;
+        advanceTabCredential(wc, 'redirect', requestedUrl);
         awaitingDocument = /^https?:\/\//i.test(requestedUrl || '');
       }
     });
@@ -2844,6 +2858,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       tabPatch(winId, tabId, { favicon: favs && favs.length ? favs[0] : undefined });
     });
     wc.on('render-process-gone', (_event, details) => {
+      clearTabCredentials(windows.get(winId), wc);
       const tab = currentTab();
       if (!tab || wc.isDestroyed() || details.reason === 'clean-exit') return;
       // Do not infer that this was a network failure (or auto-reload a tab).
@@ -2858,6 +2873,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     wc.on('did-fail-load', (_event, code, _description, failedUrl, isMainFrame) => {
       // Ignore subframe failures, displaced navigations and downloads
       // (ERR_ABORTED). None is a failed tab navigation.
+      if (isMainFrame && code !== -3) clearTabCredentials(windows.get(winId), wc);
       if (!isMainFrame || code === -3 || !currentTab()) return;
       const target = failedUrl || wc.getURL();
       const safeTarget = retryTarget(target);
@@ -2887,7 +2903,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         }).catch(fail);
       } else fail();
     });
-    wc.on('did-navigate', (e, url) => {
+    wc.on('did-navigate', (_event, url, status) => {
+      advanceTabCredential(wc, 'commit', url, status);
       awaitingDocument = false;
       // The user went somewhere themselves: stop waiting on the old target.
       const navSt = windows.get(winId);
@@ -2927,13 +2944,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         const st = windows.get(winId);
         if (st) st.win.webContents.send('dex:store-detected', { tabId, url });
       }
-      installCredentialHelper(winId, tabId, wc, url);
+      installGoogleDetect(wc, url);
     });
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       // A fragment or SPA route changes the current address without loading
       // a new document. An iframe's own route must never become the tab URL.
-      if (isMainFrame) tabPatch(winId, tabId, { url });
-      installCredentialHelper(winId, tabId, wc, url || wc.getURL());
+      if (isMainFrame) {
+        tabPatch(winId, tabId, { url });
+        installGoogleDetect(wc, url || wc.getURL());
+      }
     });
     // Accent selection: re-apply per document (the sheet lives with the loaded
     // page) and per subframe, which insertCSS cannot reach.
@@ -2985,125 +3004,50 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     saveAcc(st ? st.accountId : 'default');
   }
 
-  // ---------- password manager ----------
-  // Credentials are stored per account, encrypted at rest with safeStorage
-  // (OS keychain) where available. Pages can only ever receive logins for
-  // their own origin — the main process enforces the match.
-  function encryptSecret(plain) {
+  // ---------- profile-scoped password manager ----------
+  function clearCredentialSubmission(wc) {
+    clearTimeout(credentialSubmissions.get(wc)?.timer);
+    credentialSubmissions.delete(wc);
+  }
+  function clearCredentialPrompt(st, wc, notify = true) {
+    if (!st) return;
+    const pending = credentialPrompts.get(st.id);
+    if (!pending || (wc && pending.wc !== wc)) return;
+    clearTimeout(pending.timer);
+    credentialPrompts.delete(st.id);
+    if (notify) {
+      try { st.win.webContents.send('dex:login-dismiss', pending.token); } catch {}
+    }
+  }
+  function clearTabCredentials(st, wc) {
+    clearCredentialSubmission(wc);
+    clearCredentialPrompt(st, wc);
+  }
+  function frameOf(e) {
     try {
-      if (safeStorage.isEncryptionAvailable()) {
-        return { enc: true, data: safeStorage.encryptString(String(plain)).toString('base64') };
-      }
-    } catch {}
-    return { enc: false, data: Buffer.from(String(plain)).toString('base64') };
+      const frame = e.senderFrame;
+      return frame && !e.sender.isDestroyed() && frame === e.sender.mainFrame ? frame : null;
+    } catch { return null; }
   }
-  function decryptSecret(rec) {
-    try {
-      if (rec && rec.enc) return safeStorage.decryptString(Buffer.from(rec.data, 'base64'));
-      if (rec) return Buffer.from(rec.data, 'base64').toString('utf8');
-    } catch {}
-    return '';
+  function credentialSender(e) {
+    const frame = frameOf(e);
+    if (!frame) return null;
+    const origin = credentialOrigin(frame.url);
+    if (!origin) return null;
+    const k = chromeSender(e);
+    if (!k.st || !k.tab || k.internal || k.shell || k.st.active !== k.tab ||
+        k.st.preview || k.st.private || !getAccountMeta(k.st.accountId)) return null;
+    return { st: k.st, frame, wc: e.sender, origin, profileId: k.st.accountId };
   }
-  function senderOrigin(e) {
-    try { return new URL(e.sender.getURL()).origin; } catch { return ''; }
+  function profileLogins(id) {
+    const records = accData(id).logins;
+    return Array.isArray(records) ? records : [];
   }
-  function loginsFor(accountId, origin) {
-    return accData(accountId).logins
-      .filter(l => l.origin === origin)
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  }
-  const pendingLogins = new Map(); // winId -> { origin, username, password }
-
-  const CRED_HELPER = `(function(){
-    if (window.__dexCred) return; window.__dexCred = true;
-    // Identifier-first sign-ins (Onshape, Google…): step 1 asks for the
-    // email with NO password field on the page yet. idField() finds that
-    // standalone email/username input (conservative selectors only — never
-    // generic text/search boxes) so the saved email fills on step 1, and
-    // the password fills when step 2 renders (the observer re-runs fill).
-    function idField(scope) {
-      const q = (s) => { try { return scope.querySelector(s); } catch { return null; } };
-      return q('input[type=email]') ||
-        q('input[autocomplete*=email i]') ||
-        q('input[autocomplete*=username i]') ||
-        q('input[name*=email i]:not([type=password])') ||
-        q('input[name*=user i]:not([type=password])') ||
-        q('input[name*=login i]:not([type=password])') ||
-        q('input[id*=email i]') ||
-        q('input[id*=user i]:not([type=password])') ||
-        q('input[placeholder*=email i]') ||
-        null;
+  function advanceTabCredential(wc, event, url, status) {
+    const candidate = credentialSubmissions.get(wc);
+    if (candidate && !advanceCredentialSubmission(candidate, event, url, status)) {
+      clearCredentialSubmission(wc);
     }
-    function fields() {
-      const pw = document.querySelector('input[type=password]');
-      if (pw && pw.isConnected) {
-        const form = pw.form;
-        const scope = form || document;
-        const user = idField(scope) ||
-          scope.querySelector('input[type=tel]') ||
-          scope.querySelector('input[type=text]:not([type=password])');
-        return { pw, user };
-      }
-      const u = idField(document);
-      if (u && u.isConnected) return { pw: null, user: u };
-      return null;
-    }
-    function setVal(el, v) {
-      el.focus();
-      el.value = v;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-      el.blur();
-    }
-    async function fill() {
-      try {
-        const f = fields(); if (!f) return;
-        if (f.user && f.user.value && f.pw && f.pw.value) return; // nothing to do
-        const origin = location.origin;
-        const creds = await window.dexerion.invoke('dex:login-query', { origin });
-        if (!creds || !creds.length) return;
-        const c = creds[0];
-        if (f.user && !f.user.value && c.username) setVal(f.user, c.username || '');
-        if (f.pw && !f.pw.value && c.password) setVal(f.pw, c.password);
-      } catch {}
-    }
-    function watch() {
-      const f = fields(); if (!f) return;
-      const form = (f.pw && f.pw.form) || (f.user && f.user.form) || document;
-      if (form.__dexWatched) return; form.__dexWatched = true;
-      const submit = () => {
-        try {
-          const ff = fields(); if (!ff || !ff.pw || !ff.pw.value) return;
-          window.dexerion.invoke('dex:login-capture', {
-            origin: location.origin,
-            username: (ff.user && ff.user.value) || '',
-            password: ff.pw.value,
-          }).catch(() => {});
-        } catch {}
-      };
-      if (f.pw) {
-        if (f.pw.form) f.pw.form.addEventListener('submit', submit);
-        f.pw.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') submit(); });
-        const btn = (f.pw.form && f.pw.form.querySelector('[type=submit],button:not([type])')) || null;
-        if (btn) btn.addEventListener('click', () => setTimeout(submit, 300));
-        f.pw.addEventListener('focus', () => setTimeout(fill, 50));
-      }
-      // Refill when the user focuses the fields (covers flows that render
-      // or clear the form after load, e.g. Google's two-step sign-in).
-      if (f.user) f.user.addEventListener('focus', () => setTimeout(fill, 50));
-    }
-    fill();
-    watch();
-    new MutationObserver(() => { fill(); watch(); }).observe(document.documentElement, { childList: true, subtree: true });
-  })();`;
-
-  function installCredentialHelper(winId, tabId, wc, url) {
-    try {
-      if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) return;
-      if (wc.isDestroyed()) return;
-      wc.executeJavaScript(CRED_HELPER).catch(() => {});
-      installGoogleDetect(wc, url);
-    } catch {}
   }
 
   // ---------- downloads ----------
@@ -6176,45 +6120,86 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
 
   // ---------- password manager IPC ----------
-  ipcMain.handle('dex:login-query', (e, { origin } = {}) => {
-    const k = chromeSender(e);
-    if (!k.st) throw new Error('denied');
-    const so = senderOrigin(e);
-    if (!so || so !== origin) throw new Error('denied'); // own origin only
-    return loginsFor(k.st.accountId, origin).map(l => ({ username: l.username, password: decryptSecret(l.secret) }));
+  ipcMain.handle('dex:credential-suggest', (e, input) => {
+    const k = credentialSender(e);
+    const username = input?.username;
+    if (!k || typeof username !== 'string' || username.length > 512 || !credentialVault.available()) return null;
+    const matches = profileLogins(k.profileId).filter(l => l?.origin === k.origin &&
+      (!username || l.username === username));
+    if (matches.length !== 1) return null; // no arbitrary choice among logins
+    const record = matches[0];
+    const password = credentialVault.open({ ...k, username: record.username }, record.secret);
+    return password ? { username: record.username, password } : null;
   });
-  ipcMain.handle('dex:login-capture', (e, { origin, username, password } = {}) => {
-    const k = chromeSender(e);
-    if (!k.st || k.shell || k.internal) return false; // real web tab pages only
-    const so = senderOrigin(e);
-    if (!so || so !== origin || !password) return false;
-    pendingLogins.set(k.st.id, { origin, username: String(username || '').slice(0, 200), password: String(password).slice(0, 2000) });
+  ipcMain.on('dex:credential-submission', (e, input) => {
+    const k = credentialSender(e);
+    if (!k) return;
+    clearTabCredentials(k.st, k.wc);
+    const record = beginCredentialSubmission(k.origin, input);
+    if (!record) return;
+    record.profileId = k.profileId;
+    record.expiry = Date.now() + credentialSubmissionMs;
+    record.timer = setTimeout(() => clearCredentialSubmission(k.wc), credentialSubmissionMs);
+    record.timer.unref();
+    credentialSubmissions.set(k.wc, record);
+  });
+  ipcMain.on('dex:credential-document-ready', (e, state) => {
+    const k = credentialSender(e);
+    if (!k) return;
+    const record = credentialSubmissions.get(k.wc);
+    if (!record || record.phase !== 'document') return;
+    clearCredentialSubmission(k.wc);
+    if (record.expiry <= Date.now() || record.profileId !== k.profileId ||
+        !eligibleCredentialDocument(record, k.frame.url, state)) return;
+    const match = profileLogins(k.profileId).find(l => l?.origin === k.origin && l.username === record.username);
+    const previous = credentialVault.open(record, match?.secret);
+    if (previous === record.password) return;
+    clearCredentialPrompt(k.st);
+    const token = crypto.randomUUID();
+    const pending = { token, wc: k.wc, frame: k.frame, profileId: k.profileId, origin: k.origin,
+      username: record.username, password: record.password, expiry: Date.now() + credentialPromptMs };
+    pending.timer = setTimeout(() => clearCredentialPrompt(k.st, k.wc), credentialPromptMs);
+    pending.timer.unref();
+    credentialPrompts.set(k.st.id, pending);
     try {
-      const u = new URL(origin);
-      k.st.win.webContents.send('dex:login-prompt', { host: u.host, username: String(username || '') });
-    } catch {}
-    return true;
+      k.st.win.webContents.send('dex:login-prompt', {
+        token, host: new URL(k.origin).host, username: record.username, update: Boolean(match),
+      });
+    } catch { clearCredentialPrompt(k.st, k.wc, false); }
   });
-  ipcMain.handle('dex:login-save', (e, save) => {
-    const { st } = needChrome(e);
-    const p = pendingLogins.get(st.id);
-    pendingLogins.delete(st.id);
-    if (!save || !p) return false;
-    const A = accData(st.accountId);
-    const i = A.logins.findIndex(l => l.origin === p.origin && l.username === p.username);
-    const rec = { origin: p.origin, username: p.username, secret: encryptSecret(p.password), updatedAt: Date.now() };
-    if (i >= 0) A.logins[i] = rec; else A.logins.push(rec);
-    saveAcc(st.accountId);
-    return true;
+  ipcMain.handle('dex:login-save', (e, input) => {
+    const frame = frameOf(e);
+    const { st, shell: fromShell } = chromeSender(e);
+    if (!frame || !fromShell || !frame.url.startsWith('file:')) throw new Error('denied');
+    const pending = credentialPrompts.get(st.id);
+    if (!pending || input?.token !== pending.token) return { ok: false, reason: 'expired' };
+    clearCredentialPrompt(st, pending.wc, false);
+    if (input?.save !== true) return { ok: false, reason: 'dismissed' };
+    if (pending.expiry <= Date.now() || pending.profileId !== st.accountId || st.preview || st.private ||
+        !getAccountMeta(st.accountId) || st.tabs.get(st.active)?.view?.webContents !== pending.wc ||
+        pending.wc.isDestroyed() || pending.wc.mainFrame !== pending.frame ||
+        credentialOrigin(pending.frame.url) !== pending.origin) return { ok: false, reason: 'expired' };
+    const secret = credentialVault.seal(pending, pending.password);
+    if (!secret) return { ok: false, reason: 'vault' };
+    const logins = profileLogins(st.accountId).filter(l =>
+      !(l?.origin === pending.origin && l.username === pending.username));
+    logins.push({ origin: pending.origin, username: pending.username, secret, updatedAt: Date.now() });
+    if (!profile.saveAccountLogins(st.accountId, logins)) return { ok: false, reason: 'disk' };
+    accData(st.accountId).logins = logins;
+    return { ok: true };
   });
-  ipcMain.handle('dex:logins', (e) => {
-    const { A } = Aof(e);
-    return A.logins.map(l => ({ origin: l.origin, username: l.username, updatedAt: l.updatedAt }));
+  ipcMain.handle('dex:logins', e => {
+    const { st } = Aof(e);
+    return profileLogins(st.accountId).filter(l => l && typeof l.origin === 'string').map(l => ({
+      origin: l.origin, username: l.username, updatedAt: l.updatedAt,
+      legacy: l.secret?.format !== 'dex-os-credential-v1',
+    }));
   });
   ipcMain.handle('dex:login-delete', (e, { origin, username } = {}) => {
     const { st, A } = Aof(e);
-    A.logins = A.logins.filter(l => !(l.origin === origin && l.username === username));
-    saveAcc(st.accountId);
+    const logins = profileLogins(st.accountId).filter(l => !(l?.origin === origin && l.username === username));
+    if (!profile.saveAccountLogins(st.accountId, logins)) return false;
+    A.logins = logins;
     return true;
   });
 
@@ -6255,8 +6240,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   })();`;
   function installGoogleDetect(wc, url) {
     try {
-      const host = new URL(url).hostname;
-      if (!host.endsWith('.google.com')) return;
+      const { hostname, protocol } = new URL(url);
+      if (!['http:', 'https:'].includes(protocol) || !hostname.endsWith('.google.com')) return;
       if (wc.isDestroyed()) return;
       wc.executeJavaScript(GOOGLE_DETECT).catch(() => {});
     } catch {}
@@ -10819,7 +10804,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       },
     },
     _accounts: { listAccounts, accData, saveAcc, sesFor, getAccountMeta, createAccount, googleStatus },
-    _logins: { encryptSecret, decryptSecret, loginsFor },
+    _logins: { vault: credentialVault, profileLogins },
     _power: { state: powerState, apply: applyPowerPlan, markInteraction, markWindowEvent, setWindowViewsVisible },
   };
 }
