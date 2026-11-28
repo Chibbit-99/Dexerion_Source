@@ -51,7 +51,10 @@ jobs:
   debian:
     name: Browser parity on Debian 12
     runs-on: ubuntu-24.04
-    container: node:24-bookworm
+    container:
+      image: node:24-bookworm
+      # Electron's multi-window cases can exceed Docker's 64 MiB default.
+      options: --shm-size=256m
     timeout-minutes: 12
     defaults:
       run:
@@ -67,4 +70,5 @@ jobs:
       - name: Exercise the desktop browser on Debian
         run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js
       - name: Exercise the window chrome with a desktop window manager
+        if: success() || failure()
         run: xvfb-run -a sh -c 'openbox & npx playwright test e2e/window-chrome.spec.js'

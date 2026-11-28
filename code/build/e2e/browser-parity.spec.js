@@ -285,30 +285,43 @@ test('live tab remains rendered while the options menu is open, and after tab sw
     const original = (await invoke('dex:get-state')).active;
     const other = await invoke('dex:new-tab', otherUrl, true);
     const toggle = win.locator('#menu-btn');
-    const snapshot = (target, capture = false) => app.evaluate(async ({ BrowserWindow }, [url, capture]) => {
+    const snapshot = (target, capture = false) => app.evaluate(async ({ BrowserWindow, nativeImage }, [url, capture]) => {
       const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
       const children = owner.contentView.children;
       const page = children.find(view => view.webContents?.getURL() === url);
       const overlay = children.find(view => view.webContents?.getURL().includes('/options-menu.html'));
-      let pixel;
+      let pixel, captureError;
       if (page?.getVisible() && capture) {
-        // This reads pixels from the actual Chromium tab surface, not the
-        // shell's background or a mock of the View class.
-        const image = await page.webContents.capturePage({ x: 10, y: 10, width: 6, height: 6 });
-        pixel = [...image.toBitmap().subarray(0, 4)];
+        // Electron capturePage() can throw UnknownVizError on Linux child
+        // views. CDP reads the Chromium tab surface directly instead.
+        const debug = page.webContents.debugger;
+        let detach = false;
+        try {
+          if (!debug.isAttached()) { debug.attach('1.3'); detach = true; }
+          const { data } = await debug.sendCommand('Page.captureScreenshot', {
+            format: 'png', clip: { x: 10, y: 10, width: 6, height: 6, scale: 1 },
+          });
+          pixel = [...nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap().subarray(0, 4)];
+        } catch (error) {
+          // A tab can be visible but not yet painted on the first poll.
+          captureError = error.message;
+        } finally {
+          if (detach && debug.isAttached()) debug.detach();
+        }
       }
       return {
         attached: Boolean(page), visible: Boolean(page?.getVisible()), page: page?.getBounds(),
         overlay: overlay?.getBounds(), overlayVisible: Boolean(overlay?.getVisible()),
-        layerAbove: Boolean(page && overlay && children.indexOf(overlay) > children.indexOf(page)), pixel,
+        layerAbove: Boolean(page && overlay && children.indexOf(overlay) > children.indexOf(page)), pixel, captureError,
       };
     }, [target, capture]);
     const color = async (target, expected) => {
-      const pixel = (await snapshot(target, true)).pixel;
-      if (!pixel || pixel.length !== 4 || pixel[3] < 250) return false;
+      const { pixel, captureError } = await snapshot(target, true);
+      if (!pixel || pixel.length !== 4 || pixel[3] < 250) return captureError || 'No opaque pixels';
       const low = Math.min(pixel[0], pixel[2]), high = Math.max(pixel[0], pixel[2]);
-      return expected === 'green' ? pixel[1] > 150 && high < 130 :
+      const matches = expected === 'green' ? pixel[1] > 150 && high < 130 :
         pixel[1] < 130 && low < 130 && high > 170;
+      return matches || 'Unexpected tab pixel: ' + pixel.join(',');
     };
     const paintsGreen = () => color(url, 'green');
     const paintsRed = () => color(otherUrl, 'red');

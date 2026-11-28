@@ -66,7 +66,8 @@ function buildAppMenu({ browser }) {
           if (win.isMaximized()) win.unmaximize();
           else win.maximize();
         } },
-        { label: 'Close Window', role: 'close' },
+        // The close role binds Ctrl+W, which belongs to Close Tab here.
+        { label: 'Close Window', click: (_item, win) => win?.close() },
       ],
     });
   }
