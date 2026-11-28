@@ -977,11 +977,6 @@ $('#rm-sound').onclick = () => {
   const cur = S && S.pomodoro && S.pomodoro.sound;
   window.dexerion.invoke('dex:pomo-configure', { sound: cur === 'off' ? 'white' : 'off' }).catch(() => {});
 };
-const tabRail = window.DexTabRail.mount(document, window, reportChrome);
-window.DexSidebarToolSettings = window.DexSidebarTools.mount(document, window, tabRail, {
-  timer() { if (S) updateTimer(S); },
-  tasks() { queueMicrotask(() => renderTasks()); },
-});
 // save-password prompt from the password manager
 window.dexerion.on('dex:login-prompt', ({ host, username }) => {
   const bar = $('#loginbar');
@@ -1515,3 +1510,34 @@ function tkRailMode(mode) {
   }
 })();
 tasksRefresh();
+
+
+// Keep optional chrome modules out of the shell's critical initialization
+// path. A local script can be unavailable on a renderer reload; retry its
+// known packaged asset once without preventing navigation or other handlers.
+function restoreSidebarModule(globalName, filename) {
+  if (window[globalName]) return Promise.resolve(window[globalName]);
+  return new Promise(resolve => {
+    const script = document.createElement('script');
+    script.src = './' + filename + '?sidebar-reload=1';
+    function finish() {
+      script.remove();
+      resolve(window[globalName] || null);
+    }
+    script.addEventListener('load', finish, { once: true });
+    script.addEventListener('error', finish, { once: true });
+    document.head.append(script);
+  });
+}
+async function initializeSidebar() {
+  const railModule = window.DexTabRail || await restoreSidebarModule('DexTabRail', 'tab-rail.js');
+  if (!railModule) throw new Error('Tab sidebar controls could not be reloaded.');
+  const tabRail = railModule.mount(document, window, reportChrome);
+  const toolsModule = window.DexSidebarTools || await restoreSidebarModule('DexSidebarTools', 'sidebar-tools.js');
+  if (!toolsModule) throw new Error('Sidebar tools could not be reloaded.');
+  window.DexSidebarToolSettings = toolsModule.mount(document, window, tabRail, {
+    timer() { if (S) updateTimer(S); },
+    tasks() { renderTasks(); },
+  });
+}
+initializeSidebar().catch(error => console.warn('[dexerion]', error.message));
