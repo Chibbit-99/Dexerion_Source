@@ -12,6 +12,7 @@ body.vertical #tabstrip.rail-collapsed #rail-settings-btn { display:grid; }
   border:1px solid var(--hair); border-radius:var(--r-xs); font-size:15px;
   color:var(--fg2); background:var(--field); cursor:pointer;
 }
+#sidebar-tool-icons svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round; stroke-linecap:round; }
 #sidebar-tool-icons button:hover, #sidebar-tool-icons button[aria-expanded="true"], #sidebar-tool-close:hover {
   color:var(--fg); background:var(--hover); border-color:var(--accent);
 }

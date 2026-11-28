@@ -2,12 +2,16 @@
 
 (function expose(root) {
   const catalog = Object.freeze([
-    ['timer', 'Focus timer', '◷'], ['tasks', 'Tasks', '☷'],
-    ['notes', 'Quick notes', '✎'], ['calculator', 'Calculator', '＋'],
-    ['units', 'Unit converter', '⇄'], ['stopwatch', 'Stopwatch', '⏱'],
-    ['clock', 'World clock', '◎'], ['random', 'Dice and coin', '⚄'],
-    ['text', 'Text tools', 'Aa'],
-  ].map(([id, title, icon]) => Object.freeze({ id, title, icon })));
+    ['timer', 'Focus timer', 'M12 3v3m-3-3h6m4 4 1-1M12 10v4l2 1m-2 7a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z'],
+    ['tasks', 'Tasks', 'm3 7 2 2 3-4m-5 9 2 2 3-4m3-5h10m-10 7h10m-10 7h10'],
+    ['notes', 'Quick notes', 'M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h4'],
+    ['calculator', 'Calculator', 'M6 3h12v18H6zM9 7h6m-6 4h1m4 0h1m-6 3h1m4 0h1m-6 3h1m4 0h1'],
+    ['units', 'Unit converter', 'M3 8h17l-4-4m4 4-4 4m5 4H4l4-4m-4 4 4 4'],
+    ['stopwatch', 'Stopwatch', 'M9 3h6m-3 0v3m7 1 2-2m-9 5v4m8 0a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z'],
+    ['clock', 'World clock', 'M3 12h18m-9-9c2 2 3 5 3 9s-1 7-3 9c-2-2-3-5-3-9s1-7 3-9Zm9 9a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'],
+    ['random', 'Dice and coin', 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 4h.01M12 12h.01M16 16h.01'],
+    ['text', 'Text tools', 'M3 5h18M12 5v14m-4 0h8'],
+  ].map(([id, title, iconPath]) => Object.freeze({ id, title, iconPath })));
   const storeKey = 'dexerion.sidebarTools.v1';
   const notesKey = 'dexerion.sidebarTools.notes.v1';
   const unitTypes = {
@@ -242,7 +246,12 @@
       if (icons.dataset.items !== iconKey) {
         icons.dataset.items = iconKey;
         icons.replaceChildren(...iconIds.map(id => {
-          const item = catalog.find(row => row.id === id), b = make('button', item.icon);
+          const item = catalog.find(row => row.id === id), b = make('button');
+          const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('aria-hidden', 'true');
+          const path = doc.createElementNS(svg.namespaceURI, 'path');
+          path.setAttribute('d', item.iconPath); svg.append(path); b.append(svg);
           b.type = 'button'; b.dataset.toolId = id; b.title = item.title;
           b.setAttribute('aria-label', 'Open ' + item.title);
           b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'sidebar-tool-popup');
