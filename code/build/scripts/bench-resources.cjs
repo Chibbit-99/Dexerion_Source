@@ -61,7 +61,12 @@ async function run(executable, server, trial, requests) {
   try {
     app = await electron.launch({ executablePath: executable,
       args: ['--user-data-dir=' + profile, urls[0]], timeout: 120000 });
-    const shell = await app.firstWindow();
+    let shell;
+    for (let i = 0; i < 100 && !shell; i++) {
+      shell = app.windows().find(page => /^file:.*\/shell\.html(?:[?#]|$)/.test(page.url()));
+      if (!shell) await delay(100);
+    }
+    assert.ok(shell, 'Dexerion shell window failed to load');
     const invoke = (name, ...values) => shell.evaluate(([n, a]) => window.dexerion.invoke(n, ...a), [name, values]);
     async function waitLoaded(url) {
       for (let n = 0; n < 100; n++) {
