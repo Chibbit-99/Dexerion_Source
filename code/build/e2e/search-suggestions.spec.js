@@ -51,10 +51,10 @@ test('Search suggestions stay in-window and support keyboard, pointer, and dismi
     await expect.poll(activeUrl).toBe(from);
     // State changes before the loopback document commits. Wait for the
     // native view to finish its initial focus transition before typing.
-    await expect.poll(() => app.evaluate(({ webContents }, target => {
+    await expect.poll(() => app.evaluate(({ webContents }, target) => {
       const wc = webContents.getAllWebContents().find(w => w.getURL() === target);
       return wc?.executeJavaScript('document.readyState + ":" + document.title') ?? null;
-    }), from)).toBe('complete:Local test page');
+    }, from)).toBe('complete:Local test page');
     await invoke('dex:bookmark-add', { title: 'Dex-fixture entry', url: to });
     const address = win.locator('#omnibox');
     await address.click();
