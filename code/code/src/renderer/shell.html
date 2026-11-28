@@ -489,12 +489,23 @@
 <dialog id="workspace-dialog" aria-labelledby="workspace-title">
   <header><h2 id="workspace-title">Workspaces</h2><button id="workspace-close" type="button" aria-label="Close workspaces">×</button></header>
   <p>Group tabs in this window. Pinned tabs stay visible in every workspace.</p>
-  <div id="workspace-list" aria-label="Switch workspace"></div>
-  <form id="workspace-create">
-    <label for="workspace-input">New workspace</label>
-    <div><input id="workspace-input" type="text" autocomplete="off" maxlength="40" required><button type="submit">Create</button></div>
-    <p id="workspace-error" role="status" hidden></p>
+  <div id="workspace-picker">
+    <div id="workspace-list" aria-label="Switch workspace"></div>
+    <form id="workspace-create">
+      <label for="workspace-input">New workspace</label>
+      <div><input id="workspace-input" type="text" autocomplete="off" maxlength="40" required><button type="submit">Create</button></div>
+    </form>
+  </div>
+  <form id="workspace-edit" hidden>
+    <label for="workspace-edit-name">Workspace name</label>
+    <div><input id="workspace-edit-name" type="text" autocomplete="off" maxlength="40" required><button type="submit">Save name</button></div>
+    <footer><button type="button" id="workspace-edit-back">Back</button><button type="button" id="workspace-remove-open">Remove workspace…</button></footer>
   </form>
+  <section id="workspace-remove" hidden aria-label="Confirm workspace removal">
+    <p id="workspace-remove-note" tabindex="-1"></p>
+    <footer><button type="button" id="workspace-remove-cancel">Keep workspace</button><button type="button" id="workspace-remove-confirm">Remove workspace</button></footer>
+  </section>
+  <p id="workspace-error" role="status" hidden></p>
 </dialog>
 <dialog id="command-dialog" aria-labelledby="command-label">
   <label id="command-label" for="command-query">Command palette</label>

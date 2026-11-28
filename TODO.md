@@ -62,7 +62,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Add reusable isolated containers and verify that their sessions do not mix with normal or private sessions.
 - [x] Pin individual tabs, save them across restarts, and preserve lazy background loading.
 - [x] Name and switch workspaces, move ordinary tabs via the tab menu, keep pinned tabs in every workspace in the window, and preserve them on session restore without allocating hidden tab renderers at startup. [PR #48](https://github.com/Chibbit-99/Dexerion_Source/pull/48) verified [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46134200635) and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46134200694) on Windows, Ubuntu and Debian.
-- [ ] Workspace rename/removal, split view, multi-select and further tab session/restore improvements.
+- [ ] Verify workspace rename and removal that keeps every tab, group and pin in Main; check that removing an inactive workspace does not wake its tabs and that an active removal retains the current page.
+- [ ] Split view, multi-select and further tab session/restore improvements.
 - [x] Bookmark all tabs in the current window into a dated folder, skipping duplicate and already-bookmarked URLs.
 - [x] Create, rename and move nested folders under Other bookmarks and organize links within them. Retain profile isolation and the existing bookmarks bar; HTML export preserves folder hierarchy. [PR #48](https://github.com/Chibbit-99/Dexerion_Source/pull/48) verified in the desktop and installed builds above.
 - [ ] Preserve nested folders on HTML import and round-trip, add toolbar folder controls, clean up existing duplicates, and support direct browser-profile import.
