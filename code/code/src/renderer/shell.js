@@ -96,7 +96,7 @@ function render(s) {
   applySkin(SKIN || (s.ui && s.ui.skin) || '');
   // tabs — diffed: rebuilding mid-drag or mid-click eats the gesture, so
   // only touch the DOM when something actually changed.
-  const key = s.tabs.map(t => t.id + '|' + (t.title || '') + '|' + (t.url || '') + '|' + (t.loading ? 1 : 0) + '|' + (t.sleeping ? 1 : 0) + '|' + (t.favicon || '') + '|' + (t.groupId || '')).join('~') + '@' + s.active + '#' + ((s.groups || []).map(g => g.id + '|' + (g.name || '') + '|' + g.color).join('~'));
+  const key = s.tabs.map(t => t.id + '|' + (t.title || '') + '|' + (t.url || '') + '|' + (t.loading ? 1 : 0) + '|' + (t.sleeping ? 1 : 0) + '|' + (t.pinned ? 1 : 0) + '|' + (t.favicon || '') + '|' + (t.groupId || '')).join('~') + '@' + s.active + '#' + ((s.groups || []).map(g => g.id + '|' + (g.name || '') + '|' + g.color).join('~'));
   if (key !== lastTabKey && !draggingTab) {
     lastTabKey = key;
     buildTabs(s);
@@ -163,6 +163,9 @@ function buildTabs(s) {
   // The + button lives inside the scroll region, directly under the last tab,
   // so hold it aside across the wipe and re-park it at the end.
   const plus = $('#newtab-btn');
+  const focused = document.activeElement;
+  const focusRow = focused?.closest('.tab');
+  const focusPart = focused?.dataset.tabPart;
   tabsEl.innerHTML = '';
   // Keep the rename/color editor open across re-renders unless its group died.
   if (geditFor && !(s.groups || []).some(g => g.id === geditFor)) closeGroupEditor();
@@ -177,6 +180,11 @@ function buildTabs(s) {
     tabsEl.appendChild(tabEl(t, i, s, g));
   });
   if (plus) tabsEl.appendChild(plus);
+  if (focusRow && focusPart) {
+    const row = [...tabsEl.querySelectorAll('.tab')].find(el => el.dataset.tabId === focusRow.dataset.tabId);
+    (row?.querySelector('[data-tab-part="' + focusPart + '"]') || row?.querySelector('.tab-select')
+      || tabsEl.querySelector('.tab.active .tab-select') || plus)?.focus({ preventScroll: true });
+  }
 }
 
 function groupChip(g, s) {
@@ -204,7 +212,7 @@ function groupChip(g, s) {
   d.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); };
   d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openGroupEditor(g, d); };
   d.ondragover = (e) => {
-    if (!e.dataTransfer.types.includes('text/tab')) return;
+    if (!e.dataTransfer.types.includes('text/tab') || e.dataTransfer.types.includes('text/tab-pin')) return;
     e.preventDefault(); d.classList.add('drop');
   };
   d.ondragleave = () => d.classList.remove('drop');
@@ -218,7 +226,8 @@ function groupChip(g, s) {
 
 function tabEl(t, i, s, g) {
     const d = document.createElement('div');
-    d.className = 'tab' + (t.id === s.active ? ' active' : '') + (t.loading ? ' loading' : '') + (g ? ' grouped' : '') + (t.sleeping ? ' sleeping' : '');
+    d.className = 'tab' + (t.id === s.active ? ' active' : '') + (t.loading ? ' loading' : '') + (g ? ' grouped' : '') + (t.sleeping ? ' sleeping' : '') + (t.pinned ? ' pinned' : '');
+    d.dataset.tabId = t.id;
     if (g) d.style.setProperty('--gc', G_COLORS[g.color] || G_COLORS.grey);
     d.draggable = true;
     const fav = document.createElement('span');
@@ -237,12 +246,30 @@ function tabEl(t, i, s, g) {
     }
     const title = document.createElement('span');
     title.className = 't'; title.textContent = t.title || t.url || 'New Tab';
-    const x = document.createElement('button');
-    x.className = 'x'; x.title = 'Close tab';
-    x.innerHTML = ICONS.x;
+    const select = document.createElement('button');
+    select.type = 'button'; select.className = 'tab-select'; select.dataset.tabPart = 'select';
+    select.setAttribute('aria-label', title.textContent + (t.pinned ? ' (pinned)' : ''));
+    if (t.id === s.active) select.setAttribute('aria-current', 'page');
+    select.append(fav, title);
+    select.onclick = () => window.dexerion.invoke('dex:activate-tab', t.id);
+    const pin = document.createElement('button');
+    pin.type = 'button'; pin.className = 'tab-pin-btn'; pin.dataset.tabPart = 'pin';
+    pin.title = t.pinned ? 'Unpin tab' : 'Pin tab';
+    pin.setAttribute('aria-label', pin.title);
+    pin.innerHTML = '<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4h6l-1 6 4 4v2H6v-2l4-4-1-6zm3 12v5"/></svg>';
+    pin.onclick = () => window.dexerion.invoke('dex:tab-pin', t.id, !t.pinned);
     const bar = document.createElement('span');
     bar.className = 'loadbar';
-    d.append(fav, title, x, bar);
+    d.append(select, pin);
+    if (!t.pinned) {
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'x'; x.dataset.tabPart = 'close'; x.title = 'Close tab';
+      x.setAttribute('aria-label', 'Close ' + title.textContent);
+      x.innerHTML = ICONS.x;
+      x.onclick = () => window.dexerion.invoke('dex:close-tab', t.id);
+      d.appendChild(x);
+    }
+    d.appendChild(bar);
     if (t.sleeping) {
       const zzz = document.createElement('span');
       zzz.className = 'zzz';
@@ -251,10 +278,19 @@ function tabEl(t, i, s, g) {
       d.appendChild(zzz);
     }
     d.title = t.url || '';
-    d.onclick = (e) => { if (!e.target.classList.contains('x')) window.dexerion.invoke('dex:activate-tab', t.id); };
-    d.querySelector('.x').onclick = () => window.dexerion.invoke('dex:close-tab', t.id);
-    d.ondblclick = () => window.dexerion.invoke('dex:duplicate-tab', t.id);
-    d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', t.id); d.classList.add('dragging'); };
+    d.onclick = (e) => { if (!e.target.closest('button')) window.dexerion.invoke('dex:activate-tab', t.id); };
+    d.ondblclick = (e) => { if (!e.target.closest('.x, .tab-pin-btn')) window.dexerion.invoke('dex:duplicate-tab', t.id); };
+    d.oncontextmenu = (e) => {
+      e.preventDefault();
+      window.dexerion.invoke('dex:tab-menu', t.id).catch(() => {});
+    };
+    select.onkeydown = (e) => {
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+        e.preventDefault();
+        window.dexerion.invoke('dex:tab-menu', t.id).catch(() => {});
+      }
+    };
+    d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', t.id); if (t.pinned) e.dataTransfer.setData('text/tab-pin', '1'); d.classList.add('dragging'); };
     d.ondragend = () => { d.classList.remove('dragging'); clearDropMarks(); };
     // Drop zones: the centre of a tab joins its group; the leading/trailing edge
     // reorders — left/right horizontally, up/down in the vertical rail. The
@@ -266,7 +302,9 @@ function tabEl(t, i, s, g) {
       const vertical = document.body.classList.contains('vertical');
       const pos = vertical ? e.clientY - r.top : e.clientX - r.left;
       const size = vertical ? r.height : r.width;
-      const edge = pos < size * 0.25 ? -1 : (size - pos < size * 0.25 ? 1 : 0);
+      const pinned = e.dataTransfer.types.includes('text/tab-pin');
+      const edge = t.pinned || pinned ? (pos < size / 2 ? -1 : 1)
+        : (pos < size * 0.25 ? -1 : (size - pos < size * 0.25 ? 1 : 0));
       d.classList.toggle('drop-group', edge === 0);
       d.classList.toggle('drop-before', edge === -1);
       d.classList.toggle('drop-after', edge === 1);

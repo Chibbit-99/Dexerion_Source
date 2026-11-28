@@ -16,7 +16,7 @@ async function launchOnce(options) {
   const buildDir = path.join(__dirname, '..');
   const packaged = process.env.DEX_E2E_PACKAGED_EXECUTABLE;
   if (packaged && !path.isAbsolute(packaged)) throw new Error('Set an absolute path to the installed Dexerion executable');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-e2e-'));
+  const profile = options.profile || fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-e2e-'));
   const buildModules = path.join(buildDir, 'node_modules');
   const env = {
     ...process.env,
@@ -53,7 +53,7 @@ async function launchOnce(options) {
     // Never leave a half-launched Electron behind: it would hold the DevTools
     // port and the next attempt would fail for the wrong reason.
     if (app) { try { await app.close(); } catch {} }
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
+    if (!options.profile) { try { fs.rmSync(profile, { recursive: true, force: true }); } catch {} }
     throw err;
   }
 }

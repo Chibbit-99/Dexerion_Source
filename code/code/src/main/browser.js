@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
+const pinnedTabs = require('./pinned-tabs');
 // ---------- B3: lazy main-process AI/module stack ----------
 // Boot only needs the browsing core. The AI/report/agent stack below is
 // required on first use instead of at load: every accessor hands back the
@@ -969,11 +970,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       : (urls && urls.length ? urls : ['dexerion://newtab']);
     // Defer tab creation until shell is ready.
     win.webContents.once('did-finish-load', () => {
-      const activeIndex = Number.isInteger(saved && saved.activeIndex) ? saved.activeIndex : list.length - 1;
+      const savedIndex = Number.isInteger(saved?.activeIndex) ? saved.activeIndex : list.length - 1;
+      const activeIndex = Math.max(0, Math.min(savedIndex, list.length - 1));
       // Lazy restore: only the active tab loads now; the rest load on first
       // click (see newTab lazy + activateTab). Preview windows load
       // everything — their screenshots must show real pages.
-      list.forEach((u, i) => newTab(id, u, true, { lazy: !opts.preview && i !== activeIndex }));
+      const restored = list.map((url, i) => newTab(id, url, true, { lazy: !opts.preview && i !== activeIndex }));
+      restored.forEach((tid, i) => {
+        state.tabs.get(tid).pinned = savedTabs?.[i]?.pinned === true;
+      });
+      state.order = pinnedTabs.pinPrefix(state.order, state.tabs);
       // Restore tab groups (ids are session-local, so re-register them here
       // and re-attach members by position).
       if (saved && Array.isArray(saved.groups) && saved.groups.length) {
@@ -986,17 +992,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
             });
           }
         }
-        state.order.forEach((tid, idx) => {
-          const sv = savedTabs[idx];
+        restored.forEach((tid, idx) => {
+          const sv = savedTabs?.[idx];
           const t = state.tabs.get(tid);
-          if (t && sv && sv.groupId && state.groups.has(sv.groupId)) t.groupId = sv.groupId;
+          if (t && !t.pinned && sv?.groupId && state.groups.has(sv.groupId)) t.groupId = sv.groupId;
         });
         sweepGroups(state);
       }
-      if (state.order.length) {
-        const activeIndex = Number.isInteger(saved && saved.activeIndex) ? saved.activeIndex : state.order.length - 1;
-        activateTab(id, state.order[Math.max(0, Math.min(activeIndex, state.order.length - 1))]);
-      }
+      if (restored[activeIndex]) activateTab(id, restored[activeIndex]);
       // Ready for work — callers may add tabs of their own now. The daily
       // welcome rides this hook: tabs only exist after the shell loads, so
       // opening it from startup() would race the freshly planted newtab.
@@ -1679,7 +1682,12 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!t) return;
     const nid = newTab(winId, t.url, false);
     const nt = nid && st.tabs.get(nid);
-    if (nt && t.groupId && st.groups.has(t.groupId)) nt.groupId = t.groupId;
+    if (nt && t.groupId && st.groups.has(t.groupId)) {
+      nt.groupId = t.groupId;
+      settleInGroup(st, nid, t.groupId);
+      pushState(st.id);
+      persistSoon();
+    }
   }
 
   function reopenClosed(winId) {
@@ -3328,7 +3336,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         const wc = t.view && t.view.webContents;
         let canBack = false, canForward = false;
         try { canBack = wc.navigationHistory.canGoBack(); canForward = wc.navigationHistory.canGoForward(); } catch {}
-        return { id, title: t.title, url: t.url, loading: t.loading, favicon: t.favicon, canBack, canForward, groupId: t.groupId || null, sleeping: Boolean(t.sleeping) };
+        return { id, title: t.title, url: t.url, loading: t.loading, favicon: t.favicon, canBack, canForward, groupId: t.groupId || null, pinned: Boolean(t.pinned), sleeping: Boolean(t.sleeping) };
       }),
       groups: [...st.groups.values()],
       bookmarks: A.bookmarks,
@@ -3404,7 +3412,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return {
       accountId: st.accountId,
       activeIndex: Math.max(0, keep.indexOf(st.active)),
-      tabs: keep.map(id => { const t = st.tabs.get(id); return { url: restorableTabUrl(t.url), title: t.title, groupId: t.groupId || null }; }),
+      tabs: keep.map(id => { const t = st.tabs.get(id); return { url: restorableTabUrl(t.url), title: t.title, groupId: t.groupId || null, ...(t.pinned ? { pinned: true } : {}) }; }),
       groups: [...st.groups.values()],
     };
   }
@@ -3838,9 +3846,35 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   ipcMain.handle('dex:activate-tab', (e, tabId) => { const { st } = needChrome(e); activateTab(st.id, tabId); });
   ipcMain.handle('dex:reorder-tab', (e, tabId, toIndex) => {
     const { st } = needChrome(e);
-    st.order = st.order.filter(x => x !== tabId);
-    st.order.splice(Math.max(0, Math.min(toIndex, st.order.length)), 0, tabId);
+    if (!st.tabs.has(tabId) || !Number.isInteger(toIndex)) return false;
+    const others = st.order.filter(id => id !== tabId);
+    const target = others[Math.max(0, toIndex)] || null;
+    return moveTab(st, tabId, target, 'before');
+  });
+  function setTabPinned(st, id, pinned) {
+    if (!pinnedTabs.setPinned(st, id, pinned)) return false;
+    sweepGroups(st);
     pushState(st.id);
+    persistSoon();
+    return true;
+  }
+  ipcMain.handle('dex:tab-pin', (e, id, pinned) => setTabPinned(parityShell(e), id, pinned));
+  ipcMain.handle('dex:tab-menu', (e, id) => {
+    const st = parityShell(e);
+    const tab = st.tabs.get(id);
+    if (!tab) return false;
+    const menu = Menu.buildFromTemplate([
+      { label: tab.pinned ? 'Unpin tab' : 'Pin tab', click: () => setTabPinned(st, id, !tab.pinned) },
+      { type: 'separator' },
+      { label: 'Close tab', click: () => closeTab(st.id, id) },
+      { label: 'Close other tabs', enabled: pinnedTabs.closeOtherIds(st, id).length > 0,
+        click: () => {
+          if (!st.tabs.has(id)) return;
+          for (const other of pinnedTabs.closeOtherIds(st, id)) closeTab(st.id, other);
+        } },
+    ]);
+    menu.popup({ window: st.win });
+    return true;
   });
   ipcMain.handle('dex:duplicate-tab', (e, tabId) => { const { st } = needChrome(e); duplicateTab(st.id, tabId || st.active); });
   ipcMain.handle('dex:reopen-closed', (e) => { const { st } = needChrome(e); return reopenClosed(st.id); });
@@ -3889,6 +3923,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     order.splice(from, 1);
     if (idx > from) idx -= 1;
     const dragged = st.tabs.get(id);
+    idx = pinnedTabs.insertionIndex(order, st.tabs, id, idx);
     if (!targetId) dragged.groupId = null;
     const runs = groupRuns(st, order);
     if (dragged.groupId) {
@@ -3922,7 +3957,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function groupPair(st, tabId, targetTabId) {
     if (!tabId || !targetTabId || tabId === targetTabId) return false;
     const a = st.tabs.get(tabId), b = st.tabs.get(targetTabId);
-    if (!a || !b) return false;
+    if (!a || !b || a.pinned || b.pinned) return false;
     if (a.groupId && a.groupId === b.groupId) return true;
     let gid = b.groupId && st.groups.has(b.groupId) ? b.groupId : null;
     if (!gid) {
@@ -3945,7 +3980,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   ipcMain.handle('dex:group-add', (e, tabId, groupId) => {
     const { st } = needChrome(e);
     const t = st.tabs.get(tabId);
-    if (!t || !groupId || !st.groups.has(groupId)) return false;
+    if (!t || t.pinned || !groupId || !st.groups.has(groupId)) return false;
     t.groupId = groupId;
     settleInGroup(st, tabId, groupId);
     sweepGroups(st);
@@ -3986,7 +4021,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!st.groups.has(groupId)) return false;
     for (const id of [...st.order]) {
       const t = st.tabs.get(id);
-      if (t && t.groupId === groupId) closeTab(st.id, id);
+      if (t && !t.pinned && t.groupId === groupId) closeTab(st.id, id);
     }
     sweepGroups(st);
     pushState(st.id);
