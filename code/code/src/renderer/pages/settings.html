@@ -319,7 +319,13 @@ function buildSkins(){
     try{
       const d=await window.dexerion.invoke('dex:default-status');
       dot.className='statusdot';
-      if(!d.supported){b.textContent='Default browser: Windows only';m.style.display='none';return;}
+      if(!d.supported){
+        b.textContent='Default browser';
+        sub.textContent=d.platform==='linux'
+          ? 'If Dexerion is installed, select it under Default Applications in your system settings.'
+          : 'Choose your default browser in your system settings.';
+        m.style.display='none';return;
+      }
       if(d.isDefault){b.textContent='Dexerion is your default browser ✓';sub.textContent='Links and web pages open here.';m.style.display='none';dot.classList.add('on');}
       else{b.textContent='Dexerion is not your default browser';sub.textContent=d.registered?'Registered with Windows — one click away.':'Not registered yet — Make default registers it first.';dot.classList.add('off');}
     }catch(err){b.textContent='Could not check status';sub.textContent=String(err.message||err);}

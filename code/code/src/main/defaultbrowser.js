@@ -65,7 +65,7 @@ async function queryUserChoiceProgId(scheme) {
 }
 
 async function defaultStatus() {
-  if (process.platform !== 'win32') return { supported: false, registered: false, isDefault: false };
+  if (process.platform !== 'win32') return { supported: false, registered: false, isDefault: false, platform: process.platform };
   let registered = false;
   try {
     const out = await reg(['query',
@@ -79,21 +79,26 @@ async function defaultStatus() {
   return { supported: true, registered, http, https, isDefault: http === PROG_ID && https === PROG_ID };
 }
 
-// First CLI arg that looks like a page: invoked with a link/file when
+// CLI arguments that look like pages: invoked with a link/file when
 // Dexerion is the default browser (or "open with"). Skips flags.
-function findLaunchUrl(argv) {
-  const fs = require('fs');
+function findLaunchUrls(argv) {
+  const fs = require('node:fs');
+  const { pathToFileURL } = require('node:url');
+  const urls = [];
   for (const a of (argv || []).slice(1)) {
+    if (urls.length === 100) break;
     if (!a || a.startsWith('-')) continue;
-    if (/^https?:\/\//i.test(a)) return a;
-    if (/^file:\/\//i.test(a)) return a;
+    if (/^(?:https?|file):\/\//i.test(a)) {
+      try { urls.push(new URL(a).href); } catch {}
+      continue;
+    }
     if (/\.html?$/i.test(a)) {
       try {
-        if (fs.existsSync(a)) return 'file:///' + a.replace(/\\/g, '/');
+        if (fs.statSync(a).isFile()) urls.push(pathToFileURL(a).href);
       } catch {}
     }
   }
-  return null;
+  return urls;
 }
 
-module.exports = { registerBrowser, defaultStatus, findLaunchUrl, PROG_ID };
+module.exports = { registerBrowser, defaultStatus, findLaunchUrls, PROG_ID };

@@ -52,7 +52,7 @@ try {
 } catch (e) { console.warn('[dexerion] scheme privileges failed:', e && e.message); }
 
 const { ProfileStore } = require('./src/main/profile');
-const { registerBrowser, findLaunchUrl } = require('./src/main/defaultbrowser');
+const { registerBrowser, findLaunchUrls } = require('./src/main/defaultbrowser');
 const { createAi } = require('./src/main/ai');
 const { createBrowser } = require('./src/main/browser');
 const { createExtensionManager } = require('./src/main/extensions');
@@ -223,11 +223,26 @@ const ai = createAi({ profile });
 let browser = null;
 let extensions = null;
 
-async function startup(initialUrl) {
+const startupLinks = findLaunchUrls(process.argv);
+let canOpenExternalLinks = false;
+let didOpenStartupLinks = false;
+function routeExternalLinks(urls) {
+  for (const url of urls) {
+    if (!canOpenExternalLinks) {
+      // Electron can forward a second invocation while the first is still
+      // initializing. Bound the early queue but don't drop ordinary links.
+      if (startupLinks.length < 100) startupLinks.push(url);
+      continue;
+    }
+    try { browser.openExternalUrl(url); }
+    catch (err) { console.warn('[dexerion] could not open an external link:', err.message); }
+  }
+}
+async function startup() {
   await app.whenReady();
   // Default-browser registration (packaged builds only — in dev the exe
   // path would be the Electron dev binary). Best-effort, HKCU, no admin.
-  if (app.isPackaged) {
+  if (app.isPackaged && process.platform === 'win32') {
     try { await registerBrowser(app.getPath('exe')); }
     catch (e) { console.warn('[dexerion] browser registration skipped:', e.message); }
   }
@@ -317,7 +332,14 @@ async function startup(initialUrl) {
   // restoreSessionOrNewTab (tabs exist only after the shell loads, so calling
   // it directly here would race the freshly planted newtab). A link/file
   // launch skips it — that destination was explicitly asked for.
-  browser.restoreSessionOrNewTab({ noWelcome: Boolean(initialUrl) });
+  browser.restoreSessionOrNewTab({
+    noWelcome: () => startupLinks.length > 0 || didOpenStartupLinks,
+    onReady: () => {
+      didOpenStartupLinks = startupLinks.length > 0;
+      canOpenExternalLinks = true;
+      routeExternalLinks(startupLinks.splice(0));
+    },
+  });
   // Boot memory report: one summed figure across every Dexerion process.
   // (workingSetSize/privateBytes are already KB in Electron's MemoryInfo; the
   // old `…KB` names never existed, which made this line print ~0 forever.)
@@ -349,9 +371,6 @@ async function startup(initialUrl) {
   // Sweep restored tabs now that windows exist: a tab saved on the block page
   // returns to its site if work mode is no longer blocking it.
   try { browser.refreshPomodoro(); } catch {}
-  // Opened with a link/file (default-browser invocation).
-  if (initialUrl) browser.openExternalUrl(initialUrl);
-
   app.on('activate', () => {
     if (browser.windowCount() === 0) browser.newWindow();
   });
@@ -1940,21 +1959,20 @@ app.on('before-quit', flushOnQuit);
 
 // Single instance (a proper default browser routes second launches —
 // e.g. clicked links — into the running window instead of a new process).
-const launchUrl = findLaunchUrl(process.argv);
 if (!app.requestSingleInstanceLock()) {
   primaryInstance = false;
   app.quit();
 } else {
   app.on('second-instance', (e, argv) => {
     try {
-      const u = findLaunchUrl(argv);
-      if (u && browser) browser.openExternalUrl(u);
+      const urls = findLaunchUrls(argv);
+      if (urls.length) routeExternalLinks(urls);
       else {
         const w = require('electron').BrowserWindow.getFocusedWindow();
         if (w) w.focus();
       }
     } catch {}
   });
-  startup(launchUrl);
+  startup();
 }
 
