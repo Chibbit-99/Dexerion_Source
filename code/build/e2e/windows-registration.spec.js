@@ -15,13 +15,22 @@ const executable = process.env.DEX_E2E_PACKAGED_EXECUTABLE;
 test.skip(process.platform !== 'win32' || !executable || process.env.GITHUB_ACTIONS !== 'true',
   'Uses the disposable installed Windows runner HKCU, never a local developer profile');
 
+async function powershellJson(source) {
+  const script = Buffer.from(`
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $ErrorActionPreference = 'Stop'
+    ${source}
+  `, 'utf16le').toString('base64');
+  const { stdout } = await exec('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', script],
+    { encoding: 'utf8', windowsHide: true, timeout: 40000 });
+  return JSON.parse(stdout.trim());
+}
+
 async function readValues(rows) {
   const input = Buffer.from(JSON.stringify(rows.map(([key, name]) => [key, name])), 'utf8').toString('base64');
   // .NET reads raw values and exact registry types, avoiding reg.exe's
   // localized output and console codepage for an international install path.
-  const source = `
-    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    $ErrorActionPreference = 'Stop'
+  return powershellJson(`
     $items = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${input}')))
     $values = foreach ($item in $items) {
       $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey([string]$item[0])
@@ -39,11 +48,26 @@ async function readValues(rows) {
       [pscustomobject]@{ value = $value; kind = $kind }
     }
     ConvertTo-Json -InputObject @($values) -Compress
-  `;
-  const script = Buffer.from(source, 'utf16le').toString('base64');
-  const { stdout } = await exec('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', script],
-    { encoding: 'utf8', windowsHide: true });
-  return JSON.parse(stdout.trim());
+  `);
+}
+
+async function sendSecondInstance(profile, urls) {
+  const args = ['--user-data-dir=' + profile, '--gpu=off', ...urls].map(argument => {
+    assert.ok(!/["\r\n]/.test(argument), 'test fixture must be safe to quote as a Windows argv value');
+    return '"' + argument + '"';
+  });
+  const input = Buffer.from(JSON.stringify({ executable, cwd: path.dirname(executable), args }), 'utf8').toString('base64');
+  // Use the Windows native launcher, not Node's capture pipes on the GUI exe.
+  // Start-Process handles a Unicode executable path separately from its argv.
+  return powershellJson(`
+    $request = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${input}')))
+    $proc = Start-Process -FilePath $request.executable -WorkingDirectory $request.cwd -ArgumentList ([string[]]$request.args) -PassThru
+    if (-not $proc.WaitForExit(25000)) {
+      Stop-Process -Id $proc.Id -Force
+      throw 'The test secondary browser process did not exit'
+    }
+    [pscustomobject]@{ code = $proc.ExitCode } | ConvertTo-Json -Compress
+  `);
 }
 
 test('installed registration leaves UserChoice intact and still handles first and later links', async () => {
@@ -96,15 +120,11 @@ test('installed registration leaves UserChoice intact and still handles first an
         app.dexNativeTestHandoffs.push(args.filter(arg => String(arg).startsWith('http://127.0.0.1:')));
       });
     });
-    const secondaryExit = await exec(executable, ['--user-data-dir=' + profile, '--gpu=off', origin + second, origin + third],
-      { cwd: path.dirname(executable), windowsHide: false, timeout: 30000 })
-      .then(() => ({ code: 0 }), error => ({ code: error.code, killed: error.killed, signal: error.signal, stderr: error.stderr }));
+    const secondaryExit = await sendSecondInstance(profile, [origin + second, origin + third]);
     // A secondary process's numeric exit code is not the delivery API.
     // Diagnose it, but verify the original process actually got the argv.
     console.log('Secondary process status:', JSON.stringify(secondaryExit));
     await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flat())).toEqual([origin + second, origin + third]);
-    expect(secondaryExit.killed).not.toBe(true);
-    expect(secondaryExit.signal).toBeFalsy();
     expect(Number.isInteger(secondaryExit.code)).toBe(true);
     await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
     await expect.poll(active).toBe(origin + third);
