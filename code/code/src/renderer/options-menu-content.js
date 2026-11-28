@@ -9,6 +9,7 @@ const optionsMenuMarkup = `<div id="dmenu" role="menu" aria-label="Dexerion opti
     <div class="mlabel">Tabs &amp; windows</div>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="new-tab"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="tx">New tab</span><kbd>Ctrl T</kbd></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="new-window"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M9 3h10a2 2 0 0 1 2 2v10"/></svg></span><span class="tx">New window</span><kbd>Ctrl N</kbd></button>
+    <button role="menuitem" tabindex="-1" class="mitem" data-m="new-private-window"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z"/></svg></span><span class="tx">New private window</span><kbd>Ctrl ⇧ P</kbd></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="reopen-tab"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 1.6 6"/><path d="M4 4v6h6"/></svg></span><span class="tx">Reopen closed tab</span><kbd>Ctrl ⇧ T</kbd></button>
   </div>
   <div class="mgroup">
@@ -28,6 +29,7 @@ const optionsMenuMarkup = `<div id="dmenu" role="menu" aria-label="Dexerion opti
     <button role="menuitem" tabindex="-1" class="mitem" data-m="save-reading"><span class="ic" aria-hidden="true">＋</span><span class="tx">Save to reading list</span></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="reading"><span class="ic" aria-hidden="true">▤</span><span class="tx">Reading list</span></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="privacy"><span class="ic" aria-hidden="true">◈</span><span class="tx">Privacy controls</span></button>
+    <button role="menuitem" tabindex="-1" class="mitem" data-m="site-autoplay"><span class="ic" aria-hidden="true">▷</span><span class="tx">Autoplay for this site</span></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="print"><span class="ic" aria-hidden="true">▧</span><span class="tx">Print page</span><kbd>Ctrl P</kbd></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="save-page"><span class="ic" aria-hidden="true">↓</span><span class="tx">Save page as HTML or MHTML</span><kbd>Ctrl S</kbd></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="picture-in-picture"><span class="ic" aria-hidden="true">▣</span><span class="tx">Picture-in-picture</span></button>

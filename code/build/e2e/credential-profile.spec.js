@@ -8,6 +8,8 @@ const { launchDexerion } = require('./app');
 
 const USER = 'fixture@example.test';
 const SECRET = 'dexerion-fixture-N0t-A-Real-Password';
+const PRIVATE_USER = 'private-fixture@example.test';
+const PRIVATE_SECRET = 'dexerion-private-N0t-A-Real-Password';
 const login = action => '<title>Fixture sign-in</title><form method="post" action="' + action + '">' +
   '<label>Email <input id="user" type="email" name="email" autocomplete="username" required></label>' +
   '<label>Password <input id="pass" type="password" name="password" autocomplete="current-password" required></label>' +
@@ -19,7 +21,7 @@ async function serve(handler) {
   return { server, origin: 'http://127.0.0.1:' + server.address().port };
 }
 
-test('explicit permission protects saved passwords, with origin and profile isolation', async () => {
+test('explicit permission protects saved passwords, with origin, profile and private-window isolation', async () => {
   const opts = process.platform === 'linux' ? { args: ['--password-store=' +
     (process.env.DEX_E2E_REQUIRE_OS_VAULT ? 'gnome-libsecret' : 'basic')] } : {};
   const secure = process.platform !== 'linux' || Boolean(process.env.DEX_E2E_REQUIRE_OS_VAULT);
@@ -51,10 +53,13 @@ test('explicit permission protects saved passwords, with origin and profile isol
       await expect.poll(async () => (await invoke(w, 'dex:get-state')).tabs
         .some(t => t.url === url && !t.loading)).toBe(true);
     };
-    const active = (url, operation, data) => app.evaluate(async ({ BrowserWindow }, [wanted, op, args]) => {
-      const wc = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().includes('/shell.html'))
+    const active = (url, operation, data, privateWindow = false) => app.evaluate(async ({ BrowserWindow }, [wanted, op, args, isolated]) => {
+      const ownerPath = isolated ? '/private.html' : '/shell.html';
+      const wc = BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && !w.webContents.isDestroyed() &&
+        w.webContents.getURL().endsWith(ownerPath))
         .flatMap(w => w.contentView.children)
-        .find(v => v.getVisible() && v.webContents?.getURL() === wanted)?.webContents;
+        .find(v => v.webContents && !v.webContents.isDestroyed() && v.getVisible() &&
+          v.webContents.getURL() === wanted)?.webContents;
       if (!wc) return null;
       if (op === 'eval') return wc.executeJavaScript(args);
       // Dispatch trusted Chromium input on the real WebContentsView, not
@@ -74,7 +79,7 @@ test('explicit permission protects saved passwords, with origin and profile isol
         }).catch(() => {});
       } finally { if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach(); }
       return true;
-    }, [url, operation, data]);
+    }, [url, operation, data, privateWindow]);
     const keys = (url) => active(url, 'submit', { fields: [['#user', USER], ['#pass', SECRET]] });
     const fields = (url) => active(url, 'eval', '[document.querySelector("#user")?.value, document.querySelector("#pass")?.value]');
     const saved = () => JSON.parse(fs.readFileSync(path.join(profile, 'Accounts', 'default', 'logins.json'), 'utf8'));
@@ -118,6 +123,72 @@ test('explicit permission protects saved passwords, with origin and profile isol
     expect(JSON.stringify(saved())).not.toContain(Buffer.from(SECRET).toString('base64'));
     await navigate(win, loginUrl);
     await expect.poll(() => fields(loginUrl)).toEqual([USER, SECRET]);
+    // The same real local login page and a usable existing secret are visible
+    // in the normal profile. Open that exact origin and path privately.
+    const initialLogins = saved();
+    const privateOpened = app.waitForEvent('window');
+    await invoke(win, 'dex:new-private-window');
+    const privateWindow = await privateOpened;
+    const address = privateWindow.getByRole('textbox', { name: 'Private address and search' });
+    const privatePage = (url, script) => active(url, 'eval', script, true);
+    await expect(privateWindow.getByRole('heading', { name: 'Browse in a private window' })).toBeVisible();
+    await address.fill(loginUrl);
+    await address.press('Enter');
+    await expect.poll(() => privatePage(loginUrl, 'document.readyState')).toBe('complete');
+    expect(await privatePage(loginUrl, '[typeof window.dexerion, typeof window.dexPrivate, document.querySelector("#user").value, document.querySelector("#pass").value]'))
+      .toEqual(['undefined', 'undefined', '', '']);
+
+    // Privileged test instrumentation calls the registered handlers with the
+    // actual private WebContents and its main frame. This checks the sender
+    // boundary even if a bridge is accidentally exposed later. Test both the
+    // private site's contents and the private chrome, not only the UI above.
+    const boundary = await app.evaluate(async ({ BrowserWindow, ipcMain }, args) => {
+      const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && !w.webContents.isDestroyed() &&
+        w.webContents.getURL().endsWith('/private.html'));
+      const page = win?.contentView.children.find(v => v.webContents && !v.webContents.isDestroyed() &&
+        v.webContents.getURL() === args.loginUrl)?.webContents;
+      if (!page || !ipcMain._invokeHandlers) throw new Error('Missing real private sender or IPC handlers');
+      const handlers = ipcMain._invokeHandlers;
+      const fakeLogin = { origin: args.origin, action: args.origin + '/accept', username: args.username, password: args.password };
+      async function probe(sender) {
+        const e = { sender, senderFrame: sender.mainFrame };
+        async function call(name, input) {
+          const handler = handlers.get(name);
+          if (!handler) return 'unregistered';
+          try {
+            // Don't transmit potential secrets to the Playwright reporter.
+            return (await handler(e, input)) === null ? 'null' : 'allowed';
+          } catch (err) {
+            return err.message === 'denied' ? 'denied' : 'unexpected-error';
+          }
+        }
+        ipcMain.emit('dex:credential-submission', e, fakeLogin);
+        ipcMain.emit('dex:credential-document-ready', e, { hasPasswordField: false, hasAlert: false });
+        return {
+          legacyQuery: await call('dex:login-query', fakeLogin),
+          legacyCapture: await call('dex:login-capture', fakeLogin),
+          suggest: await call('dex:credential-suggest', { username: args.savedUsername }),
+          list: await call('dex:logins'),
+          remove: await call('dex:login-delete', { origin: args.origin, username: args.savedUsername }),
+          save: await call('dex:login-save', { token: 'not-a-normal-consent-token', save: true }),
+        };
+      }
+      return [await probe(page), await probe(win.webContents)];
+    }, { loginUrl, origin, username: PRIVATE_USER, password: PRIVATE_SECRET, savedUsername: USER });
+    const denied = { legacyQuery: 'unregistered', legacyCapture: 'unregistered', suggest: 'null',
+      list: 'denied', remove: 'denied', save: 'denied' };
+    expect(boundary).toEqual([denied, denied]);
+
+    // Submit through Chromium with distinct throwaway values and wait for the
+    // same successful response that enables normal-profile credential capture.
+    expect(await active(loginUrl, 'submit', { fields: [['#user', PRIVATE_USER], ['#pass', PRIVATE_SECRET]] }, true)).toBe(true);
+    await expect.poll(() => privatePage(origin + '/signed-in', 'document.readyState')).toBe('complete');
+    await expect(bar).toBeHidden();
+    await expect(privateWindow.getByText(/save (this )?password/i)).toHaveCount(0);
+    await privateWindow.close();
+    expect(saved()).toEqual(initialLogins);
+    expect(await fields(loginUrl)).toEqual([USER, SECRET]);
+
     await navigate(win, other.origin + '/login');
     await expect.poll(() => fields(other.origin + '/login')).toEqual(['', '']);
     await navigate(win, origin + '/signed-in');
