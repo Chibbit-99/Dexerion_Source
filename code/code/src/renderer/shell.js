@@ -62,12 +62,16 @@ function setIcon(el, name) {
   el.innerHTML = ICONS[name] || '';
 }
 
-// Geometry is read-only and comes from Chromium, not from page IPC. It
-// disappears in OS fullscreen and in windows using system decorations.
+// Geometry is read-only and comes from Chromium. Windows does not always
+// publish the fullscreen geometry change, so also follow the native state.
 const windowOverlay = navigator.windowControlsOverlay;
+let windowFullscreen = false;
+let windowOverlayHeight = -1;
 function updateWindowOverlay() {
-  const visible = Boolean(windowOverlay?.visible && windowOverlay.getTitlebarAreaRect().height > 0);
-  document.documentElement.toggleAttribute('data-window-overlay', visible);
+  const height = !windowFullscreen && windowOverlay?.visible ? windowOverlay.getTitlebarAreaRect().height : 0;
+  if (height === windowOverlayHeight) return; // widths may change continuously while resizing
+  windowOverlayHeight = height;
+  document.documentElement.toggleAttribute('data-window-overlay', height > 0);
   reportChrome();
 }
 
@@ -1553,4 +1557,8 @@ async function initializeSidebar() {
 initializeSidebar().catch(error => console.warn('[dexerion]', error.message));
 
 windowOverlay?.addEventListener('geometrychange', updateWindowOverlay);
+window.dexerion.onRendererEvent('dex:window-fullscreen', on => {
+  windowFullscreen = Boolean(on);
+  updateWindowOverlay();
+});
 updateWindowOverlay();

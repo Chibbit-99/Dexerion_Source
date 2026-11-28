@@ -910,11 +910,20 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const state = { id, win, accountId: aid, tabs: new Map(), order: [], active: null, groups: new Map(), aiOpen: false, searchOpen: false, aiRequestId: null, aiRequestChatId: null, memNotice: null, memNoticeMutedUntil: 0, preview: Boolean(opts.preview), skin: opts.skin || '', inspector: { open: false, dock: 'bottom', tabId: null, win: null }, htmlFullscreen: false, htmlFullscreenTab: null, fsRestore: null, fsHealTimer: null, searchPageHidden: false };
     windows.set(id, state);
     win.on('resize', () => layoutSoon(id));
-    // A fullscreen transition resizes the window: re-layout so the tab view
-    // tracks the new content area. Also heals the reverse case — the OS window
-    // left fullscreen on its own while the html-fullscreen flag was still set.
-    win.on('enter-full-screen', () => layoutSoon(id));
-    win.on('leave-full-screen', () => layoutSoon(id));
+    // Windows may keep reporting overlay geometry in OS fullscreen. Use the
+    // actual native state to hide the shell strip even without geometrychange.
+    const notifyWindowFullscreen = () => {
+      if (customWindowFrame && !win.webContents.isDestroyed()) {
+        win.webContents.send('dex:window-fullscreen', win.isFullScreen());
+      }
+    };
+    const onWindowFullscreen = () => {
+      notifyWindowFullscreen();
+      // Track new content bounds and reconcile any active HTML fullscreen.
+      layoutSoon(id);
+    };
+    win.on('enter-full-screen', onWindowFullscreen);
+    win.on('leave-full-screen', onWindowFullscreen);
     win.on('focus', () => {
       lastAudioWin = id;
       markInteraction();
@@ -966,6 +975,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       windows.delete(id);
     });
     win.webContents.on('did-finish-load', () => {
+      notifyWindowFullscreen();
       pushState(id);
       // A shell that (re)loaded while a tab was video-fullscreen has no chrome
       // state yet: replay the flag so the chrome stays out of the video's way.
