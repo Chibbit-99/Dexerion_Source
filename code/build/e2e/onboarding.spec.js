@@ -124,8 +124,10 @@ test('disabling the recurring welcome page from Settings survives a packaged res
     let browser = connect(run);
     await expect.poll(browser.activeUrl).toMatch(/^dexerion:\/\/welcome/);
     await browser.invoke('dex:new-tab', settingsUrl, false);
-    const toggle = 'document.querySelector("[aria-label=\"Show welcome page on startup\"]")';
-    await expect.poll(() => browser.page(settingsUrl, toggle + '.checked')).toBe(true);
+    const toggle = 'document.getElementById("welcome")';
+    await expect.poll(() => browser.page(settingsUrl,
+      toggle + '?.checked === true && typeof ' + toggle + '?.onchange === "function"')).toBe(true);
+    expect(await browser.page(settingsUrl, toggle + '.getAttribute("aria-label")')).toBe('Show welcome page on startup');
     await browser.page(settingsUrl, toggle + '.click()');
     await expect.poll(async () => JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).welcomeDaily).toBe(false);
     await run.app.close();
