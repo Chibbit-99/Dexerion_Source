@@ -63,4 +63,9 @@ test('hook generation leaves sources untouched and records only the opted-in fix
   const report = fs.readFileSync(path.join(profile, REPORT), 'utf8');
   assert.deepEqual(JSON.parse(report), { mainEntry: 1010, shellLoaded: 1011, firstUrlDispatched: 1012 });
   assert.equal(report.includes(url), false);
+  // A baseline may have dispatched while the shell is still loading; the
+  // harness must not close it before it can report those untimed phases.
+  assert.equal(installed.complete(), false);
+  for (const name of MARKS) installed.mark(name);
+  assert.equal(installed.complete(), true);
 });

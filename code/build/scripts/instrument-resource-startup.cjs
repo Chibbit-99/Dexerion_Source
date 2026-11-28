@@ -18,7 +18,7 @@ const MARKS = Object.freeze([
 // This function is copied to the app entry point of the temporary packages.
 // Do not capture this module's locals: the two package revisions must run
 // identical instrumentation independently of the Node benchmark harness.
-function makeProbe(reportName) {
+function makeProbe(reportName, expectedMarks) {
   const path = require('node:path');
   const fromEnv = process.env.DEX_RESOURCE_STARTUP_TARGET;
   const fixture = /^http:\/\/site-0\.localhost:\d+\/\d+\/0(?:\/warm)?$/;
@@ -34,6 +34,7 @@ function makeProbe(reportName) {
   mark('mainEntry');
   return {
     mark,
+    complete: () => expectedMarks.every(name => name in marks),
     dispatched(url) { if (url === fromEnv) mark('firstUrlDispatched'); },
     save() {
       // After the timed request and tab measurements. File is consumed and
@@ -65,8 +66,14 @@ function instrument(checkout) {
     'Use clean disposable benchmark checkouts; startup hooks already exist');
   const entry = 'const { app, session, protocol } = require(\'electron\');';
   const browserCreate = "  browser = createBrowser({ profile, extensions, permissions, sessionModule: require('electron'), ai });";
-  main = insert(main, entry, 'const dexResourceStartupProbe = (' + makeProbe.toString() + ')(' + JSON.stringify(REPORT) + ');\n');
-  main = insert(main, entry, "\nif (dexResourceStartupProbe) app.once('will-quit', () => dexResourceStartupProbe.save());", false);
+  main = insert(main, entry, 'const dexResourceStartupProbe = (' + makeProbe.toString() + ')(' +
+    JSON.stringify(REPORT) + ', ' + JSON.stringify(MARKS) + ');\n');
+  main = insert(main, entry,
+    "\nif (dexResourceStartupProbe) {\n" +
+    "  // Read directly by Playwright's main-process test handle, not IPC.\n" +
+    "  app.dexResourceStartupComplete = dexResourceStartupProbe.complete;\n" +
+    "  app.once('will-quit', () => dexResourceStartupProbe.save());\n" +
+    "}", false);
   const marks = [
     ['  await app.whenReady();', 'electronReady', false],
     ['  profile.load();', 'profileLoadStarted', true],

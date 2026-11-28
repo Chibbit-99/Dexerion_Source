@@ -95,6 +95,19 @@ async function run(executable, server, trial, requests) {
     fs.unlinkSync(file);
     return breakdown;
   };
+  async function waitToCloseInstrumentedApp() {
+    if (!phaseProbe) return;
+    // The baseline can finish the external request while its shell is still
+    // loading. Keep it alive for unrelated, untimed markers; the fixture
+    // request timestamp was already captured by the server in either case.
+    for (let n = 0; n < 100; n++) {
+      const ready = await app.evaluate(({ app }) => app.dexResourceStartupComplete?.());
+      if (ready === true) return;
+      assert.equal(ready, false, 'The packaged app is missing benchmark startup instrumentation');
+      await delay(50);
+    }
+    throw new Error('Incomplete startup phase markers before closing the benchmark app');
+  }
   const launchStarted = epochNow();
   try {
     app = await launch(urls[0]);
@@ -159,6 +172,7 @@ async function run(executable, server, trial, requests) {
     await waitLoaded(urls[0], true);
     assert.equal((await invoke('dex:get-state')).active, first.id);
     const switchMs = Math.round(performance.now() - switchStarted);
+    await waitToCloseInstrumentedApp();
     await app.close();
     app = null;
     const freshStartupPhases = phaseProbe ? collectPhases(launchStarted, firstRequest) : null;
@@ -173,6 +187,7 @@ async function run(executable, server, trial, requests) {
     assert.ok(requests.has(warmUrl.pathname), 'warm launch URL should be requested');
     const warmRequest = requests.get(warmUrl.pathname);
     const warmStartupMs = Math.round(warmRequest - warmStarted);
+    await waitToCloseInstrumentedApp();
     await app.close();
     app = null;
     const warmStartupPhases = phaseProbe ? collectPhases(warmStarted, warmRequest) : null;
