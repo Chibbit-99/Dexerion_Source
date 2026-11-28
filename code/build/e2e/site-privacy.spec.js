@@ -169,7 +169,10 @@ test('site pop-up settings only block separate windows from one origin and profi
     await invoke(win, 'dex:activate-tab', privacyId);
     await ready(sitePrivacy);
     await run.app.close();
-    run = await launchDexerion({ profile, attempts: 1 });
+    run = null;
+    // Reuse the same profile even if a hosted Windows runner loses the
+    // Playwright/CDP handshake during one relaunch.
+    run = await launchDexerion({ profile, attempts: 2 });
     win = run.win;
     await navigate(win, 'dexerion://privacy');
     const directPrivacy = 'dexerion://privacy';
