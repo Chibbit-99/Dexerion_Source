@@ -11,6 +11,12 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [ ] Show the destination URL in the address bar after a search or navigation. Select the entire value on the first click into the field; allow normal caret placement and editing on subsequent clicks.
 - [ ] Fix loaded pages turning black or blank when switching tabs, opening or closing the three-dot menu, or refreshing. In particular, opening the menu must not blank the current page. Reproduce and verify with native page views on Windows and Linux.
 
+- [ ] Make the enabled bookmarks bar discoverable even when empty, and put newly starred web pages on it while enabled without moving existing bookmarks.
+
+## Next after the bug fixes
+
+- [ ] Match scTerra’s password-saving and autofill experience. Prompt automatically after a successful sign-in, save only with consent, and store encrypted credentials within the active Dexerion profile. Never share saved logins across profiles; verify origin isolation and no saving from private windows. Fix regressions in the existing manager rather than replacing what works.
+
 ## UI and platform compatibility
 
 - [x] Land the sidebar fix: keep it open while hovered, focused or being dragged; cancel stray hover; resize the page once per transition. Merged in [PR #3](https://github.com/Chibbit-99/Dexerion_Source/pull/3).
