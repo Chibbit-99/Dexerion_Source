@@ -30,6 +30,7 @@ const optionsMenuMarkup = `<div id="dmenu" role="menu" aria-label="Dexerion opti
     <button role="menuitem" tabindex="-1" class="mitem" data-m="reading"><span class="ic" aria-hidden="true">▤</span><span class="tx">Reading list</span></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="privacy"><span class="ic" aria-hidden="true">◈</span><span class="tx">Privacy controls</span></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="site-autoplay"><span class="ic" aria-hidden="true">▷</span><span class="tx">Autoplay for this site</span></button>
+    <button role="menuitem" tabindex="-1" class="mitem" data-m="json-view"><span class="ic" aria-hidden="true">{ }</span><span class="tx">View JSON tree</span></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="print"><span class="ic" aria-hidden="true">▧</span><span class="tx">Print page</span><kbd>Ctrl P</kbd></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="save-page"><span class="ic" aria-hidden="true">↓</span><span class="tx">Save page as HTML or MHTML</span><kbd>Ctrl S</kbd></button>
     <button role="menuitem" tabindex="-1" class="mitem" data-m="picture-in-picture"><span class="ic" aria-hidden="true">▣</span><span class="tx">Picture-in-picture</span></button>

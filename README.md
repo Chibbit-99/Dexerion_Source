@@ -45,6 +45,14 @@ and keyboard target. The toolbar shows which pane is focused; click that button
 to return to one pane without closing either tab. Split view is not restored
 after a restart and ends when you choose a different tab or workspace.
 
+## Reader view
+
+Press **F9** on an article to enter Reader view, and again to return to the
+original page. The reader lets you adjust text size, line spacing, page width
+and its own light or dark colors. **System at launch** uses the desktop's
+appearance when Dexerion started. These choices are saved separately for each
+normal account and do not change the browser's theme.
+
 ## Self-test (automated, needs a display + network)
 
 ```powershell

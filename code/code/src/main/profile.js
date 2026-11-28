@@ -209,6 +209,22 @@ class ProfileStore {
     } catch { return false; }
   }
 
+  loadAccountReaderAppearance(id) {
+    try {
+      const file = path.join(this.accountDir(id), 'reader-appearance.json');
+      return fs.statSync(file).size <= 1024 ? readJson(file) : null;
+    } catch { return null; }
+  }
+
+  saveAccountReaderAppearance(id, prefs) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'reader-appearance.json'), prefs);
+      return true;
+    } catch { return false; }
+  }
+
   saveAccountLogins(id, logins) {
     try {
       const dir = this.accountDir(id);

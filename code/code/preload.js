@@ -21,6 +21,14 @@ if (process.isMainFrame && (window.location.protocol === 'https:' || window.loca
   try { require('./src/preload/credential-controller').installCredentialController(window, ipcRenderer); } catch {}
 }
 
+if (process.isMainFrame && window.location.protocol === 'dexerion:' && window.location.hostname === 'reader') {
+  // The article itself remains scriptless: only this isolated, bundled
+  // preload can wire its native controls, with sender checks in main.
+  window.addEventListener('DOMContentLoaded', () => {
+    try { require('./src/preload/reader-controller').installReaderController(window, ipcRenderer); } catch {}
+  }, { once: true });
+}
+
 function isWebPage() {
   try {
     const proto = String(window.location.protocol || '').toLowerCase();
