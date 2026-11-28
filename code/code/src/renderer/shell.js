@@ -1,5 +1,6 @@
 // Dexerion shell UI: tabstrip, omnibox, nav, bookmarks bar, ext toolbar, menu.
 let S = null; // latest dex:state
+let addressSuggestions;
 let pendingStoreUrl = null;
 const $ = (s) => document.querySelector(s);
 
@@ -697,6 +698,7 @@ function reportChrome() {
     document.documentElement.style.setProperty('--rail-w', rw + 'px');
     window.dexerion.invoke('dex:rail-w', rw).catch(() => {});
   }
+  addressSuggestions?.updateAnchor();
 }
 
 function setExtBtnIcon(btn, src) {
@@ -761,67 +763,32 @@ function updateBookmarkStar(act) {
 
 // omnibox
 const omni = $('#omnibox');
-// omnibox + Edge-style suggest sheet (arrow keys + Enter)
-let sugItems = [], sugIdx = 0;
-function sugNavigate(item) {
-  if (!item) return window.dexerion.invoke('dex:navigate', S && S.active, omni.value);
-  if (item.kind === 'goto' && item.url) return window.dexerion.invoke('dex:navigate', S && S.active, item.url);
-  return window.dexerion.invoke('dex:navigate', S && S.active, item.phrase || item.label);
+// The desktop pane paints above the active page view, with an accessible
+// mirror in the shell so keyboard focus and selected options stay on the input.
+function sugNavigate(item, value = omni.value, tabId = S?.active) {
+  if (typeof navigateOmnibox === 'function') return navigateOmnibox(item, value, tabId);
+  return window.dexerion.invoke('dex:navigate', tabId, item?.url || item?.phrase || item?.label || value);
 }
-omni.addEventListener('keydown', async (e) => {
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    if (!sugItems.length) return;
-    e.preventDefault();
-    sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + sugItems.length) % sugItems.length;
-    window.dexerion.invoke('dex:suggest-select', sugIdx).catch(() => {});
-  } else if (e.key === 'Enter') {
-    // Kill the debounce first: without this the sheet can pop open AFTER
-    // navigation from a stale keystroke and sit there forever.
-    clearTimeout(suggestT);
-    const item = sugItems.length ? await window.dexerion.invoke('dex:suggest-pick', sugIdx).catch(() => null) : null;
-    sugItems = []; sugIdx = 0;
-    window.dexerion.invoke('dex:ctx-dismiss').catch(() => {});
-    await sugNavigate(item);
-  } else if (e.key === 'Escape') { sugItems = []; omni.blur(); window.dexerion.invoke('dex:ctx-dismiss').catch(() => {}); }
-});
-let suggestT = null;
-// Debounced suggestion cache: avoids redundant API calls for repeated queries.
-const suggestCache = new Map();
-const SUGGEST_CACHE_MAX = 50;
-// Dismiss on blur: when OS focus moves to the web content (a separate native
-// view) document.activeElement can still report the omnibox, so guarding on it
-// left the sheet stuck on screen.
-//
-// The delay is load-bearing, not cosmetic. Pressing a suggestion moves focus
-// to the popup, so blur fires on mousedown — dismissing synchronously would
-// destroy the popup before mouseup, and the click (and its navigation) would
-// never be delivered. Wait out a normal click's mousedown->mouseup span; the
-// popup's own click handler closes it, and a click into the page just leaves a
-// ~200ms lag before the sheet clears.
-const SUGGEST_DISMISS_MS = 200;
-let suggestDismissT = null;
-omni.addEventListener('blur', () => {
-  sugItems = [];
-  clearTimeout(suggestDismissT);
-  suggestDismissT = setTimeout(() => {
-    window.dexerion.invoke('dex:ctx-dismiss').catch(() => {});
-  }, SUGGEST_DISMISS_MS);
-});
-omni.addEventListener('input', () => {
-  clearTimeout(suggestT);
-  suggestT = setTimeout(async () => {
-    const q = omni.value;
-    if (!q.trim()) { sugItems = []; return; }
-    try {
-      // Anchor the sheet under the omnibox: the main process parks the popup
-      // window on this rect (shell coords already match window-content coords).
-      const r = omni.getBoundingClientRect();
-      const anchor = { x: Math.round(r.left), y: Math.round(r.bottom + 6), width: Math.round(r.width) };
-      sugItems = await window.dexerion.invoke('dex:suggest-show', q, { anchor }) || [];
-      sugIdx = 0;
-    } catch { sugItems = []; }
-  }, 120);
-});
+function initializeAddressSuggestions() {
+  if (!window.DexerionSuggestions || addressSuggestions) return;
+  addressSuggestions = window.DexerionSuggestions.attach(omni, $('#address-suggestions'), {
+    onPick: sugNavigate,
+    onEscape: () => omni.blur(),
+    getTarget: () => S?.active,
+  });
+}
+initializeAddressSuggestions();
+if (!addressSuggestions) {
+  // A resource can be missed during a renderer reload. Enter must still work
+  // while recovering the shared suggestion script.
+  const retry = document.createElement('script');
+  retry.src = '../../assets/search-suggestions.js';
+  retry.onload = initializeAddressSuggestions;
+  document.head.appendChild(retry);
+  omni.addEventListener('keydown', (e) => {
+    if (!addressSuggestions && e.key === 'Enter' && !e.isComposing) sugNavigate();
+  });
+}
 
 // nav + chrome buttons
 document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
