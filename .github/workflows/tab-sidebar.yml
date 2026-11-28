@@ -50,7 +50,10 @@ jobs:
   debian:
     name: Tab sidebar on Debian 12
     runs-on: ubuntu-24.04
-    container: node:24-bookworm
+    container:
+      image: node:24-bookworm
+      # Keep Chromium's renderer shared memory out of the 64 MiB Docker default.
+      options: --shm-size=256m
     timeout-minutes: 12
     defaults:
       run:

@@ -49,10 +49,32 @@ test('tab sidebar pins, saves settings, and cancels hover and collapse reliably'
     // Check saved preferences after reload, then drive fresh pointer input
     // from outside the rail. Hidden-by-default content alone is not a ready
     // signal: it can pass before the reloaded shell attaches the handlers.
-    await win.reload({ waitUntil: 'load' });
-    await expect.poll(() => win.evaluate(() => window.DexSidebarRailSettings?.read())).toEqual({
-      railMode: 'auto', railWidth: 240, railHoverDelay: 80, railCloseDelay: 100, railAnimate: false,
-    });
+    const reloadErrors = [];
+    const remember = error => { if (reloadErrors.length < 8) reloadErrors.push(String(error?.message || error)); };
+    const rememberConsole = message => {
+      if (['error', 'warning'].includes(message.type()) && /sidebar|shell\.js|script/i.test(message.text())) remember(message.text());
+    };
+    win.on('pageerror', remember);
+    win.on('console', rememberConsole);
+    try {
+      await win.reload({ waitUntil: 'load' });
+      await expect.poll(() => win.evaluate(() => window.DexSidebarRailSettings?.read())).toEqual({
+        railMode: 'auto', railWidth: 240, railHoverDelay: 80, railCloseDelay: 100, railAnimate: false,
+      });
+    } catch (error) {
+      const state = await win.evaluate(() => ({
+        bridge: Boolean(window.dexerion),
+        railModule: Boolean(window.DexTabRail),
+        toolsModule: Boolean(window.DexSidebarTools),
+        localScripts: performance.getEntriesByType('resource').map(entry => entry.name.split('/').at(-1))
+          .filter(name => /^(shell|tab-rail|sidebar-tools)\.js/.test(name)),
+      })).catch(() => null);
+      error.message += '\nShell reload diagnostics: ' + JSON.stringify({ state, reloadErrors });
+      throw error;
+    } finally {
+      win.off('pageerror', remember);
+      win.off('console', rememberConsole);
+    }
     await expect(win.locator('#rail-tasks')).toBeHidden();
     await omnibox.hover();
     await omnibox.focus();

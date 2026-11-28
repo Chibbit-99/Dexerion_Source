@@ -55,7 +55,7 @@ async function withArticle(check, launchOptions = {}) {
 test('the address bar selects on first entry and tracks resolved navigation', () =>
   withArticle(async ({ app, win, url, pageEval, activeUrl }) => {
     const origin = new URL(url).origin;
-    const omni = win.getByRole('textbox', { name: 'Search Dexerion or type a URL' });
+    const omni = win.getByRole('combobox', { name: 'Search Dexerion or type a URL' });
     const selection = () => omni.evaluate(input => [input.selectionStart, input.selectionEnd]);
     await expect(omni).toHaveValue(url);
 
