@@ -25,3 +25,42 @@ both revisions. The artifacts are benchmark data only; it does not publish.
 The benchmark runs on Windows and Ubuntu runners. It is separate from the
 Debian installer smoke test, and does not establish GNOME/KDE behavior
 or general browser performance on its own.
+
+## First measured baseline
+
+[CI run 46112423370](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46112423370)
+compares the pre-parity revision to candidate merge tree
+`98bfb624771c048d74531d00d9cad06307bab049`.
+Memory is Linux PSS or Windows working set unless marked private.
+Windows working set can count shared pages more than once. All trial values
+shown below are medians of three runs per build; package sizes are single
+builds.
+
+| Runner | Metric | Before | Candidate | Delta |
+| --- | --- | ---: | ---: | ---: |
+| Ubuntu 24.04 | First local request (ms) | 230 | 365 | +135 |
+| Ubuntu 24.04 | 1 tab memory (KiB) | 359,600 | 363,784 | +4,184 |
+| Ubuntu 24.04 | 10 tab memory (KiB) | 737,622 | 745,878 | +8,256 |
+| Ubuntu 24.04 | Profile bytes | 2,780,581 | 2,780,698 | +117 |
+| Ubuntu 24.04 | Unpacked app bytes | 359,235,909 | 359,294,944 | +59,035 |
+| Ubuntu 24.04 | deb package bytes | 117,076,184 | 117,089,140 | +12,956 |
+| Ubuntu 24.04 | AppImage package bytes | 148,242,439 | 148,258,461 | +16,022 |
+| Windows | First local request (ms) | 1,602 | 1,656 | +54 |
+| Windows | 1 tab memory (KiB) | 475,016 | 487,244 | +12,228 |
+| Windows | 10 tab memory (KiB) | 1,606,844 | 1,622,044 | +15,200 |
+| Windows | Profile bytes | 3,823,824 | 3,823,928 | +104 |
+| Windows | 1 tab private memory (KiB) | 194,196 | 194,216 | +20 |
+| Windows | 10 tab private memory (KiB) | 661,124 | 659,796 | -1,328 |
+| Windows | Unpacked app bytes | 448,409,033 | 448,469,101 | +60,068 |
+| Windows | exe package bytes | 130,922,018 | 130,936,900 | +14,882 |
+
+The candidate retains the same runtime dependency set. Package and unpacked
+file differences are small relative to the Chromium bundle. Startup had large
+outliers: Ubuntu baseline trials were 2474/230/223 ms and candidate trials
+349/366/365 ms; Windows was 1643/1602/1480 vs 1550/1656/3096 ms. One Ubuntu
+baseline trial also reported fewer live processes at the one-tab sample.
+Treat these as initial observations, not release-wide speed claims or
+regression thresholds. Rebenchmark several runs before diagnosing the startup
+delta or claiming a memory improvement. The next methodological step is
+separating warm engine/page-cache starts from cold hosts and adding idle and
+realistic workloads.
