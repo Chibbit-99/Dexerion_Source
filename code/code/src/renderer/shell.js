@@ -517,6 +517,8 @@ function updateTimer(s) {
   const running = Boolean(p && p.running);
   const phase = $('#rt-phase'), time = $('#rt-time'), fill = $('#rt-fill'), toggle = $('#rt-toggle');
   if (!phase || !p) return;
+  syncPomoAudio(p, Boolean(s && s.pomoAudio));
+  if ($('#rail-timer').hidden) return;
   phase.textContent = (p.phase === 'work' ? 'Work' : p.phase === 'break' ? 'Break' : 'Ready')
     + (!running && p.phase !== 'idle' ? ' · paused' : '');
   phase.classList.toggle('work', p.phase === 'work');
@@ -533,7 +535,6 @@ function updateTimer(s) {
   const vol = $('#rt-vol');
   if (vol && document.activeElement !== vol) vol.value = p.volume;
   renderPomoSites(p);
-  syncPomoAudio(p, Boolean(s && s.pomoAudio));
   updateRailMini(p, running);
 }
 // Collapsed-rail timer: idle shows only the start button; running shows the
@@ -976,7 +977,11 @@ $('#rm-sound').onclick = () => {
   const cur = S && S.pomodoro && S.pomodoro.sound;
   window.dexerion.invoke('dex:pomo-configure', { sound: cur === 'off' ? 'white' : 'off' }).catch(() => {});
 };
-window.DexTabRail.mount(document, window, reportChrome);
+const tabRail = window.DexTabRail.mount(document, window, reportChrome);
+window.DexSidebarTools.mount(document, window, tabRail, {
+  timer() { if (S) updateTimer(S); },
+  tasks() { queueMicrotask(() => renderTasks()); },
+});
 // save-password prompt from the password manager
 window.dexerion.on('dex:login-prompt', ({ host, username }) => {
   const bar = $('#loginbar');
@@ -1371,6 +1376,7 @@ function tkSetView(view) {
   if (view === 'compose') { const t = $('#tk-title'); if (t) t.focus(); }
 }
 function renderTasks() {
+  if ($('#rail-tasks').hidden) return;
   const badge = $('#tm-count');
   const count = $('#tk-count');
   const peek = $('#tk-peek');

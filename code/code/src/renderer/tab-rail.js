@@ -1,7 +1,7 @@
 'use strict';
 
 (function expose(root) {
-  const defaults = Object.freeze({ railMode: 'auto', railWidth: 220, railHoverDelay: 280, railCloseDelay: 380, railShowTimer: true, railShowTasks: true });
+  const defaults = Object.freeze({ railMode: 'auto', railWidth: 220, railHoverDelay: 280, railCloseDelay: 380 });
   function preferences(input = {}, base = defaults) {
     const result = { ...defaults };
     for (const [key, min, max] of [['railWidth', 176, 300], ['railHoverDelay', 0, 900], ['railCloseDelay', 0, 1500]]) {
@@ -9,7 +9,6 @@
       result[key] = Number.isFinite(n) ? Math.round(Math.max(min, Math.min(max, n))) : base[key];
     }
     result.railMode = ['auto', 'expanded', 'compact'].includes(input.railMode) ? input.railMode : base.railMode;
-    for (const key of ['railShowTimer', 'railShowTasks']) result[key] = typeof input[key] === 'boolean' ? input[key] : base[key];
     return result;
   }
   function createRailController(onChange, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -64,20 +63,20 @@
     const status = doc.getElementById('rail-settings-status');
     const controls = [...panel.querySelectorAll('[data-rail-pref]')];
     const storageKey = 'dexerion.tabSidebar.v1';
-    let prefs = defaults, lastUnpinned = 'auto', policyOpen = false;
+    let prefs = defaults, lastUnpinned = 'auto', policyOpen = false, toolPopup = false;
     function applyWidth() {
-      const open = policyOpen || !panel.hidden;
+      const expanded = policyOpen || !panel.hidden;
+      const open = expanded || toolPopup;
       rail.classList.toggle('rail-open', open);
       rail.classList.toggle('rail-collapsed', !open);
       reportWidth();
+      rail.dispatchEvent(new win.CustomEvent('dexerion:rail-layout', { detail: { expanded } }));
     }
     const policy = createRailController(open => { policyOpen = open; applyWidth(); });
     function show(next) {
       prefs = next;
       if (next.railMode !== 'expanded') lastUnpinned = next.railMode;
       rail.style.setProperty('--tab-rail-width', next.railWidth + 'px');
-      doc.getElementById('rail-timer').hidden = !next.railShowTimer;
-      doc.getElementById('rail-tasks').hidden = !next.railShowTasks;
       const pinned = next.railMode === 'expanded';
       const pinLabel = pinned ? 'Unpin tab sidebar' : 'Keep tab sidebar expanded';
       pin.setAttribute('aria-pressed', String(pinned));
@@ -132,7 +131,7 @@
     doc.addEventListener('dragend', () => policy.drag(false));
     doc.addEventListener('drop', () => policy.drag(false));
     doc.addEventListener('keydown', e => {
-      if (e.key !== 'Escape' || !rail.contains(doc.activeElement)) return;
+      if (e.defaultPrevented || e.key !== 'Escape' || !rail.contains(doc.activeElement)) return;
       if (!panel.hidden) toggleSettings(false);
       else policy.dismiss();
     });
@@ -152,6 +151,11 @@
         save({ [key]: value });
       });
     }
+    return { isExpanded: () => policyOpen || !panel.hidden, setToolPopup(open) {
+      if (toolPopup === open) return;
+      toolPopup = open;
+      applyWidth();
+    } };
   }
 
   const api = { defaults, preferences, createRailController, mount };

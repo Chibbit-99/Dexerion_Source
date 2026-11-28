@@ -5,7 +5,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 ## UI and platform compatibility
 
 - [x] Land the sidebar fix: keep it open while hovered, focused or being dragged; cancel stray hover; resize the page once per transition. Merged in [PR #3](https://github.com/Chibbit-99/Dexerion_Source/pull/3).
-- [x] Land sidebar settings for auto-expand, always expanded and compact modes; width; hover/close delays; and optional timer and task sections.
+- [x] Land sidebar settings for auto-expand, always expanded and compact modes, width, and hover/close delays.
+- [x] Start with an empty tool dock and offer opt-in sidebar mini apps with inline or icon/pop-up placement.
 - [x] Verify Find in Page, including previous/next and typing a new query before pressing Enter. See [PR #1](https://github.com/Chibbit-99/Dexerion_Source/pull/1).
 - [ ] Continue improving keyboard and focus behavior for the browser menu and command palette.
 - [x] Pass Electron sidebar tests for pinning, mode and width preferences, hover and persistence on Windows and Ubuntu 24.04. See the [desktop run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46092108231).

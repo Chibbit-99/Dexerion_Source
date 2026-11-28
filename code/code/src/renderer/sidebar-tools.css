@@ -1,0 +1,46 @@
+/* Tool panels stay in the chrome's own sidebar, never over the native page view. */
+body.vertical #tabstrip { position:relative; }
+body.vertical #tabstrip.rail-collapsed #rail-head { flex-direction:column; }
+body.vertical #tabstrip.rail-collapsed #rail-settings-btn { display:grid; }
+#sidebar-tool-inline[hidden], #sidebar-tool-dock[hidden], #sidebar-tool-popup[hidden],
+.sidebar-tool-panel[hidden], .sidebar-tool-panel h3[hidden] { display:none !important; }
+#sidebar-tool-inline { flex:0 1 auto; max-height:45vh; overflow:auto; scrollbar-width:thin; }
+#sidebar-tool-dock { position:relative; flex:none; padding-block:6px; border-top:1px solid var(--hair); }
+#sidebar-tool-icons { display:flex; flex-wrap:wrap; gap:4px; padding-inline:2px; }
+#sidebar-tool-icons button, #sidebar-tool-close {
+  padding:0; display:grid; place-items:center; width:30px; height:30px;
+  border:1px solid var(--hair); border-radius:var(--r-xs); font-size:15px;
+  color:var(--fg2); background:var(--field); cursor:pointer;
+}
+#sidebar-tool-icons button:hover, #sidebar-tool-icons button[aria-expanded="true"], #sidebar-tool-close:hover {
+  color:var(--fg); background:var(--hover); border-color:var(--accent);
+}
+#sidebar-tool-popup {
+  position:absolute; z-index:30; bottom:calc(100% + 4px); inset-inline:0;
+  max-height:min(62vh,550px); overflow:auto; border-radius:var(--r-md);
+  border:1px solid var(--hair2); background:var(--bg2); box-shadow:0 8px 26px #0004;
+}
+#sidebar-tool-popup header { display:flex; justify-content:space-between; align-items:center; font-size:12px; padding:7px 8px; }
+#sidebar-tool-popup header button { width:24px; height:24px; }
+.sidebar-tool-panel { padding:8px; border-top:1px solid var(--hair); }
+.sidebar-tool-panel h3 { margin:0 0 5px; font-size:11px; color:var(--fg2); }
+#sidebar-tool-stash, .sidebar-tool-panel :is(#rail-mini,#tasks-mini) { display:none !important; }
+body.vertical #tabstrip .sidebar-tool-panel :is(#rail-timer,#rail-tasks) {
+  flex:none; margin:0; padding:0; border:0; max-height:none; overflow:visible;
+}
+.sidebar-tool-fields { display:grid; gap:6px; font-size:11px; }
+.sidebar-tool-fields label { display:grid; gap:3px; color:var(--fg2); }
+.sidebar-tool-fields :is(input,textarea,select,button) {
+  width:100%; min-width:0; padding:4px 6px; border:1px solid var(--hair2);
+  background:var(--field); color:var(--fg); border-radius:var(--r-xs); font:inherit;
+}
+.sidebar-tool-fields textarea { resize:vertical; }
+.sidebar-tool-fields button { cursor:pointer; }
+.sidebar-tool-fields button:hover { border-color:var(--accent); }
+.sidebar-tool-fields output { min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; color:var(--fg); }
+.sidebar-tool-actions { display:flex; gap:4px; }
+#sidebar-tool-settings { border-top:1px solid var(--hair); padding-top:7px; color:var(--fg); font-size:11px; }
+#sidebar-tool-settings summary { font-weight:650; cursor:pointer; }
+#sidebar-tool-settings p { margin:6px 0; color:var(--fg2); }
+#sidebar-tool-options { display:grid; gap:4px; }
+#sidebar-tool-options label { display:grid; grid-template-columns:1fr minmax(76px,.9fr); align-items:center; }

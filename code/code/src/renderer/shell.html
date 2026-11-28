@@ -5,6 +5,7 @@
 <title>Dexerion</title>
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="tab-rail.css">
+<link rel="stylesheet" href="sidebar-tools.css">
 <link rel="stylesheet" href="../../assets/ai-artifacts.css">
 </head>
 <body>
@@ -23,12 +24,25 @@
     <label>Expanded width (px) <input type="number" min="176" max="300" data-rail-pref="railWidth"></label>
     <label>Open delay (ms) <input type="number" min="0" max="900" data-rail-pref="railHoverDelay"></label>
     <label>Close delay (ms) <input type="number" min="0" max="1500" data-rail-pref="railCloseDelay"></label>
-    <label class="rail-check"><input type="checkbox" data-rail-pref="railShowTimer"> Show focus timer</label>
-    <label class="rail-check"><input type="checkbox" data-rail-pref="railShowTasks"> Show tasks</label>
+    <details id="sidebar-tool-settings">
+      <summary>Sidebar tools</summary>
+      <p>Choose Inline or Popup for each tool. New sidebars start empty.</p>
+      <div id="sidebar-tool-options"></div>
+      <p id="sidebar-tool-status" role="status" hidden></p>
+    </details>
     <p id="rail-settings-status" role="status" hidden></p>
   </section>
   <div id="tabs"><button id="newtab-btn" title="New tab (Ctrl+T)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
-<div id="rail-timer" aria-label="Focus timer">
+  <div id="sidebar-tool-inline" hidden></div>
+  <div id="sidebar-tool-dock" hidden>
+    <div id="sidebar-tool-icons" aria-label="Sidebar tools"></div>
+    <section id="sidebar-tool-popup" role="dialog" aria-labelledby="sidebar-tool-popup-title" hidden>
+      <header><strong id="sidebar-tool-popup-title"></strong><button type="button" id="sidebar-tool-close" aria-label="Close sidebar tool">×</button></header>
+      <div id="sidebar-tool-popup-body"></div>
+    </section>
+  </div>
+  <div id="sidebar-tool-stash" hidden>
+<div id="rail-timer" aria-label="Focus timer" hidden>
   <div class="rt-phase" id="rt-phase">Ready</div>
   <div class="rt-time" id="rt-time">25:00</div>
   <div class="rt-bar"><i id="rt-fill"></i></div>
@@ -53,7 +67,7 @@
     </div>
   </div>
 </div>
-<div id="rail-tasks" aria-label="Tasks">
+<div id="rail-tasks" aria-label="Tasks" hidden>
   <div id="tasks-mini">
     <button id="tm-open" title="Tasks" aria-label="Open tasks"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 5 1 1 2-2M3.5 11l1 1 2-2M3.5 17l1 1 2-2"/></svg><span id="tm-count" hidden></span></button>
   </div>
@@ -75,6 +89,7 @@
     </div>
   </div>
 </div>
+  </div>
 </div>
 <div id="mid">
 <div id="toolbar">
@@ -510,6 +525,7 @@
 <script src="lofi-player.js"></script>
 <script src="lofi-songs.js"></script>
 <script src="tab-rail.js"></script>
+<script src="sidebar-tools.js"></script>
 <script src="shell.js"></script>
 <script src="../../assets/ai-markdown.js"></script>
 <script src="../../assets/ai-artifacts.js"></script>
