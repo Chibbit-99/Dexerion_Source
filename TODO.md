@@ -23,7 +23,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 
 - [x] Offer to save or update after a qualifying one-page sign-in, require consent, and use OS-protected storage within the active profile. Autofill only a single exact-origin match; do not autofill old entries using the legacy format. Verified in [desktop tests](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765333) and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765319) on Windows, Ubuntu and Debian, including refusal without a protected Linux keyring.
 - [x] Offer a browser-chrome chooser for multiple protected, exact-origin saved logins. The choice fills but never submits or overwrites fields, and private windows cannot use it. [PR #42](https://github.com/Chibbit-99/Dexerion_Source/pull/42), verified on Windows, Ubuntu and Debian in [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999698) and [installed package](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999708) tests.
-- [ ] Extend scTerra password parity to identifier-first sign-ins and sites that sign in without a new document. Do not infer success from a submit event.
+- [x] Explicit identifier-first autofill for clearly marked same-origin, full-document sign-ins. Confirm “Fill username,” use the site's Continue button, then confirm “Fill password” on the verified second page. A directly visited password-only form stays manual; ordinary two-field autofill is unchanged.
+- [ ] Extend saving to sign-ins without a new document. Do not infer success from a submit event. Consider a separate explicit standalone password-only re-auth affordance (no silent fills).
 
 ## UI and platform compatibility
 

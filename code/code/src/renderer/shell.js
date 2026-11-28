@@ -1090,8 +1090,9 @@ function closeLoginChoice(index) {
   hideLoginChoice();
   if (token) window.dexerion.invoke('dex:login-choice-pick', { token, index }).catch(() => {});
 }
-window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard }) => {
+window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard, mode }) => {
   loginChoiceToken = token;
+  loginChoiceFill.textContent = mode === 'identifier' ? 'Fill username' : mode === 'password' ? 'Fill password' : 'Fill login';
   $('#loginchoice-label').textContent = 'Saved logins for ' + host;
   loginChoiceUser.length = 1;
   usernames.forEach((name, index) => {
@@ -1100,8 +1101,8 @@ window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard }) =>
     option.textContent = name.replace(/[\p{Bidi_Control}\p{Cc}]/gu, '�') || 'Saved login without a username';
     loginChoiceUser.appendChild(option);
   });
-  loginChoiceUser.value = '';
-  loginChoiceFill.disabled = true;
+  loginChoiceUser.value = usernames.length === 1 ? '0' : '';
+  loginChoiceFill.disabled = !loginChoiceUser.value;
   loginChoice.hidden = false;
   reportChrome();
   if (keyboard) loginChoiceUser.focus();
