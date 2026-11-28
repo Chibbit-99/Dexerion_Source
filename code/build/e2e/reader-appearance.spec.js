@@ -136,7 +136,10 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
 
     await run.app.close();
     run = null;
-    run = await launchDexerion({ attempts: 1, profile });
+    // A Windows CDP relaunch can connect both sockets yet never complete its
+    // Playwright handshake. Use the established bounded retry on this same
+    // disposable profile; all restart and isolation assertions still run.
+    run = await launchDexerion({ attempts: 2, profile });
     const nextNormal = await accountWindow('default');
     const nextIsolated = await accountWindow(separate.id);
     expect((await state(nextIsolated)).tabs.some(t => t.url === base + '/article')).toBe(false);
