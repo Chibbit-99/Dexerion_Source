@@ -1,6 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const { launchDexerion } = require('./app');
+const { checkBackgroundPaint } = require('./background-paint-fixture');
 const fs = require('node:fs');
 
 async function withWindow(fn, args = []) {
@@ -55,4 +56,9 @@ test('system titlebar can be restored at launch', async () => {
     await expect(win.locator('#toolbar')).toBeVisible();
     expect(await win.evaluate(() => navigator.windowControlsOverlay?.visible ?? false)).toBe(false);
   }, ['--native-titlebar']);
+});
+
+test('Adaptive GPU paints a background document after minimizing and restoring its window', async () => {
+  test.skip(!['win32', 'linux'].includes(process.platform), 'Native minimize and Desktop test matrix cover Windows and Linux.');
+  await checkBackgroundPaint({ minimize: true });
 });
