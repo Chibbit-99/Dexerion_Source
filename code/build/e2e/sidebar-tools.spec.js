@@ -42,7 +42,18 @@ test('sidebar tools are opt-in, work in both placements and persist', async () =
     await expect(dialog).toBeHidden();
     await expect(calculator).toBeFocused();
 
-    await win.reload();
+    // Confirm the saved choices before exercising a new renderer. Explicitly
+    // flush the test profile so a busy runner cannot race Chromium's debounce.
+    await expect.poll(() => win.evaluate(() => ({
+      rail: JSON.parse(localStorage.getItem('dexerion.tabSidebar.v1') || '{}').railMode,
+      notes: JSON.parse(localStorage.getItem('dexerion.sidebarTools.v1') || '{}').notes,
+    }))).toEqual({ rail: 'expanded', notes: 'inline' });
+    await run.app.evaluate(({ BrowserWindow }) => {
+      const shell = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('shell.html'));
+      shell.webContents.session.flushStorageData();
+    });
+    await win.reload({ waitUntil: 'load' });
+    await expect(win.locator('#tabstrip')).toHaveClass(/rail-open/);
     await expect(win.getByLabel('Local notes')).toHaveValue('A persistent local note');
     await expect(calculator).toBeVisible();
     await configure();
