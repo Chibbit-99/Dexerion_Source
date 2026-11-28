@@ -90,8 +90,15 @@ test('installed registration leaves UserChoice intact and still handles first an
       supported: true, registered: true, http: httpDefault, https: httpsDefault,
       isDefault: httpDefault === 'DexerionHTML' && httpsDefault === 'DexerionHTML',
     });
-    await exec(executable, ['--user-data-dir=' + profile, origin + second, origin + third],
-      { windowsHide: true, timeout: 30000 });
+    try {
+      await exec(executable, ['--user-data-dir=' + profile, origin + second, origin + third],
+        { windowsHide: true, timeout: 30000 });
+    } catch (error) {
+      // The secondary process hands off argv and then exits. Its exit code
+      // isn't the delivery API; require real requests and primary tabs below.
+      if (error.killed || error.signal || !Number.isInteger(error.code) || error.code < 0 || error.code > 255) throw error;
+      console.log('Secondary process exit after handoff attempt:', error.code);
+    }
     await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
     await expect.poll(active).toBe(origin + third);
     expect(await readValues(choices)).toEqual(before);
