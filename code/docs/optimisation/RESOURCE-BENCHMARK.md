@@ -19,6 +19,14 @@ both revisions. The artifacts are benchmark data only; it does not publish.
   threshold. Linux sums PSS (shared pages are apportioned); Windows sums working
   set and reports private bytes in a separate column. Compare within each OS,
   not across OSes.
+- **Sleeping tabs:** after the recent-tab measurement, age the same ten tabs by
+  one synthetic hour and invoke the existing memory/idle sweeps. The harness
+  verifies nine background documents really lost their native WebContents,
+  samples memory, and times the first wake until the replacement document is
+  loaded in a visible native view. The active tab must stay awake, and the
+  eight unrelated sleepers must stay asleep. This measures teardown and wake
+  on a deterministic fixture, not elapsed idle scheduling, first-pixel paint,
+  or a generic RAM saving for real sites.
 - **Recent tab switch:** time from the harness's selection command to an
   attached, visible native view whose local document is ready. This includes
   automation overhead and is not time to the first visible pixel.

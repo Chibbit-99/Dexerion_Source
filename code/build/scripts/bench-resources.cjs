@@ -13,6 +13,7 @@ const phaseProbe = process.env.DEX_RESOURCE_STARTUP_PHASES === '1';
 const epochNow = () => performance.timeOrigin + performance.now();
 const IDLE_MS = 20000;
 const SETTLE_MS = 2500;
+const SIMULATED_IDLE_MS = 60 * 60 * 1000;
 const ORDER = [['baseline','candidate'],['candidate','baseline'],['baseline','candidate']];
 const CARD_CSS = 'body{font:16px system-ui;max-width:70rem;margin:2rem auto}' +
   'main{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem}' +
@@ -172,6 +173,44 @@ async function run(executable, server, trial, requests) {
     await waitLoaded(urls[0], true);
     assert.equal((await invoke('dex:get-state')).active, first.id);
     const switchMs = Math.round(performance.now() - switchStarted);
+
+    // Exercise the existing idle/sleep policy without spending an hour on
+    // each trial. This is separate from the actual elapsed idle checkpoint.
+    // The browser still uses its normal eligibility and teardown logic.
+    const sleepingUrls = urls.slice(1);
+    const sleepSetup = await invoke('dex:debloat-set-idle', { ageMs: SIMULATED_IDLE_MS });
+    assert.equal(sleepSetup?.count, urls.length, 'all benchmark tabs must participate');
+    assert.equal((await invoke('dex:debloat-sweep'))?.ok, true, 'idle sweep completed');
+    const asleep = await invoke('dex:get-state');
+    assert.equal(asleep.active, first.id, 'the active tab must stay selected');
+    assert.equal(asleep.tabs.find(t => t.id === first.id)?.sleeping, false, 'keep the active tab awake');
+    assert.deepEqual(asleep.tabs.filter(t => t.sleeping).map(t => t.url).sort(), [...sleepingUrls].sort());
+    // A tab flag alone does not prove teardown. Sample only after the old
+    // WebContents for all nine discarded documents have actually gone away.
+    let remaining = sleepingUrls.length;
+    for (let n = 0; n < 60 && remaining; n++) {
+      remaining = await app.evaluate(({ webContents }, addresses) => webContents.getAllWebContents()
+        .filter(wc => !wc.isDestroyed() && addresses.includes(wc.getURL())).length, sleepingUrls);
+      if (remaining) await delay(100);
+    }
+    assert.equal(remaining, 0, 'discarded documents no longer have WebContents');
+    await waitLoaded(urls[0], true);
+    await delay(SETTLE_MS);
+    const tenTabsSleeping = await sample(app);
+    const toWake = asleep.tabs.find(tab => tab.url === sleepingUrls[0]);
+    assert.ok(toWake);
+    const wakeStarted = performance.now();
+    await invoke('dex:activate-tab', toWake.id);
+    await waitLoaded(sleepingUrls[0], true);
+    const wakes = await invoke('dex:get-state');
+    assert.equal(wakes.active, toWake.id);
+    assert.equal(wakes.tabs.find(t => t.id === toWake.id)?.sleeping, false);
+    assert.equal(wakes.tabs.filter(t => t.sleeping).length, sleepingUrls.length - 1,
+      'waking one tab does not wake unrelated documents');
+    const sleptTabWakeMs = Math.round(performance.now() - wakeStarted);
+    // Leave the same tab selected for the existing warm-start measurement.
+    await invoke('dex:activate-tab', first.id);
+    await waitLoaded(urls[0], true);
     await waitToCloseInstrumentedApp();
     await app.close();
     app = null;
@@ -191,9 +230,9 @@ async function run(executable, server, trial, requests) {
     await app.close();
     app = null;
     const warmStartupPhases = phaseProbe ? collectPhases(warmStarted, warmRequest) : null;
-    return { startupMs: Math.round(startupMs), warmStartupMs, recentTabSwitchMs: switchMs,
+    return { startupMs: Math.round(startupMs), warmStartupMs, recentTabSwitchMs: switchMs, sleptTabWakeMs,
       ...(phaseProbe ? { freshStartupPhases, warmStartupPhases } : {}),
-      oneTab, tenTabs, tenTabsIdle, profileBytes };
+      oneTab, tenTabs, tenTabsIdle, tenTabsSleeping, sleepingTabs: sleepingUrls.length, profileBytes };
   } finally {
     try { if (app) await app.close(); }
     finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); }
@@ -201,8 +240,8 @@ async function run(executable, server, trial, requests) {
 }
 
 async function main() {
-  const data = { schema: phaseProbe ? 3 : 2, platform: process.platform, kernel: os.release(), memoryMetric: windows ? 'working-set' : 'PSS',
-    workload: { name: 'mixed fixture tabs', idleMs: IDLE_MS, settleMs: SETTLE_MS, order: ORDER },
+  const data = { schema: 4, platform: process.platform, kernel: os.release(), memoryMetric: windows ? 'working-set' : 'PSS',
+    workload: { name: 'mixed fixture tabs', idleMs: IDLE_MS, simulatedIdleMs: SIMULATED_IDLE_MS, settleMs: SETTLE_MS, order: ORDER },
     baseline: describe('baseline'), candidate: describe('candidate') };
   const requests = new Map();
   const server = http.createServer((req, res) => {
@@ -236,9 +275,12 @@ async function main() {
       freshProfileStartupMs: r => r.startupMs,
       warmedProfileRestartMs: r => r.warmStartupMs,
       recentTabSwitchMs: r => r.recentTabSwitchMs,
+      sleptTabWakeMs: r => r.sleptTabWakeMs,
       oneTabKiB: r => r.oneTab.totalKiB,
       tenTabsKiB: r => r.tenTabs.totalKiB,
       tenTabsIdleKiB: r => r.tenTabsIdle.totalKiB,
+      tenTabsSleepingKiB: r => r.tenTabsSleeping.totalKiB,
+      ...(windows ? { tenTabsSleepingPrivateKiB: r => r.tenTabsSleeping.privateKiB } : {}),
       profileBytes: r => r.profileBytes,
     }).map(([key, pick]) => [key, median(runs.map(pick))]));
     data.medians = { baseline: summary(data.baseline.runs), candidate: summary(data.candidate.runs) };
