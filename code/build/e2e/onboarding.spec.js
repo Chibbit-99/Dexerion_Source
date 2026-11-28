@@ -110,3 +110,33 @@ test('an existing unseen profile can finish setup and keep opt-in placements acr
     finally { remove(profile); }
   }
 });
+
+
+test('disabling the recurring welcome page from Settings survives a packaged restart', async () => {
+  test.skip(!process.env.DEX_E2E_PACKAGED_EXECUTABLE, 'Needs a normal packaged startup, without development welcome suppression');
+  const profile = profileDir();
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+    onboardingDecision: 'finished', restoreSession: false, welcomeDaily: true,
+  }));
+  let run;
+  try {
+    run = await launchDexerion({ ...options, profile });
+    let browser = connect(run);
+    await expect.poll(browser.activeUrl).toMatch(/^dexerion:\/\/welcome/);
+    await browser.invoke('dex:new-tab', settingsUrl, false);
+    const toggle = 'document.querySelector("[aria-label=\"Show welcome page on startup\"]")';
+    await expect.poll(() => browser.page(settingsUrl, toggle + '.checked')).toBe(true);
+    await browser.page(settingsUrl, toggle + '.click()');
+    await expect.poll(async () => JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).welcomeDaily).toBe(false);
+    await run.app.close();
+    run = null;
+
+    run = await launchDexerion({ ...options, profile });
+    browser = connect(run);
+    await expect.poll(browser.activeUrl).toBe('dexerion://newtab');
+    expect((await browser.state()).tabs.some(t => t.url.startsWith('dexerion://welcome'))).toBe(false);
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally { remove(profile); }
+  }
+});
