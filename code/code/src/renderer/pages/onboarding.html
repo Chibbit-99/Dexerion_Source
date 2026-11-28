@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick setup — Dexerion</title>
+<link rel="stylesheet" href="dexerion://assets/page-theme.css">
+<style>
+.tour{max-width:850px;margin-inline:auto;padding:clamp(14px,5vw,56px);min-height:100vh;display:grid;align-content:center}
+.tour-head{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:var(--pfg-2)}
+.tour-brand{font-size:14px;font-weight:700;letter-spacing:.02em}
+.tour-brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--accent-ink);background:var(--accent)}
+.tour-brand-mark svg{width:18px;height:18px;fill:currentColor}
+.tour-time{margin-inline-start:auto;color:var(--pfg-2);font:12px var(--font-mono)}
+.tour-card{padding:clamp(18px,5vw,42px);border:1px solid var(--pborder);background:var(--pcard);border-radius:var(--r-lg);box-shadow:var(--sh-2)}
+.tour-progress{display:flex;align-items:center;gap:6px;list-style:none;padding:0;margin:0 0 22px}
+.tour-progress li{height:4px;width:32px;border-radius:var(--r-pill);background:var(--pactive)}
+.tour-progress li[data-done],.tour-progress li[aria-current=step]{background:var(--accent)}
+.tour-step{margin:0 0 28px;min-height:214px}
+.tour-step h1{margin:0 0 8px;font-family:var(--dx-font-serif);font-size:clamp(29px,5vw,44px);font-weight:600;line-height:1.09;letter-spacing:-.025em}
+.tour-step h1:focus{outline:none}
+.tour-step p{margin:0 0 14px;color:var(--pfg-2);font-size:14px;line-height:1.55}
+.tour-step fieldset{min-width:0;padding:0;border:0;margin:16px 0 0}
+.tour-step legend{padding:0;margin-bottom:8px;font-size:12px;font-weight:650}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mode{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--pborder-2);border-radius:var(--r-md);cursor:pointer}
+.mode:has(:checked){border-color:color-mix(in srgb,var(--accent) 55%,var(--pfg));background:color-mix(in srgb,var(--accent) 6%,var(--pcard))}
+.mode input{accent-color:var(--accent)}
+.mode-mark{width:18px;height:13px;border-radius:3px;border:1px solid var(--pborder-2)}
+.mode-mark.light{background:#fff}
+.mode-mark.dark{background:#181818}
+.accent-line{margin-top:14px;display:flex;gap:8px;align-items:center;font-size:13px}
+.accent-line input{width:42px;height:28px;padding:2px;cursor:pointer}
+.tour-tool{padding:8px 0;border-bottom:1px solid var(--pborder);display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,31%);gap:10px;align-items:center}
+.tour-tool label{display:block;font-size:13px;font-weight:650}
+.tour-tool small{display:block;font-size:12px;color:var(--pfg-2);line-height:1.4}
+.tour-tool select{width:100%;min-width:0}
+.tour-tips{list-style:none;margin:14px 0;padding:0;font-size:13px}
+.tour-tips li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-bottom:1px solid var(--pborder);padding:8px 0}
+.tour-tips strong{display:block;margin-bottom:2px}
+.tour-tips span{color:var(--pfg-2)}
+.tour-tips kbd{padding:3px 6px;border:1px solid var(--pborder-2);border-radius:5px;font:11px var(--font-mono);white-space:nowrap}
+.tour-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-top:1px solid var(--pborder);padding-top:13px}
+.tour-actions{display:flex;align-items:center;gap:8px;margin-inline-start:auto}
+.tour-status{margin:0;font-size:12px;color:var(--err)}
+.tour-status:empty{display:none}
+.tour-status:not(:empty){margin:10px 0 0}
+@media(max-width:390px){.tour-head{margin-bottom:12px}.tour-progress{margin-bottom:16px}.tour-step{min-height:0}.tour-tool{grid-template-columns:1fr;gap:4px}.tour-tips li{grid-template-columns:1fr}.tour-tips kbd{justify-self:start}}
+</style>
+</head><body>
+<main class="tour" aria-label="Dexerion quick setup">
+  <header class="tour-head">
+    <span class="tour-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/></svg></span>
+    <span class="tour-brand">Dexerion / Quick setup</span>
+    <span class="tour-time">Under 1 minute</span>
+  </header>
+  <div class="tour-card">
+    <ol class="tour-progress" aria-label="Setup progress">
+      <li aria-label="Appearance" aria-current="step"></li>
+      <li aria-label="Sidebar tools"></li>
+      <li aria-label="Shortcuts"></li>
+    </ol>
+    <section class="tour-step" aria-labelledby="appearance-title">
+      <h1 id="appearance-title" tabindex="-1">Make Dexerion yours</h1>
+      <p>Start with a look you like. Preview a mode and an accent, or leave both as they are.</p>
+      <fieldset id="tour-appearance" disabled>
+        <legend>Colour mode</legend>
+        <div class="modes">
+          <label class="mode"><input type="radio" name="theme" value="light"><span class="mode-mark light" aria-hidden="true"></span>Light</label>
+          <label class="mode"><input type="radio" name="theme" value="dark"><span class="mode-mark dark" aria-hidden="true"></span>Dark</label>
+        </div>
+        <label class="accent-line">Accent colour <input id="tour-accent" type="color" value="#35c4ff"></label>
+      </fieldset>
+    </section>
+    <section class="tour-step" aria-labelledby="tools-title" hidden>
+      <h1 id="tools-title" tabindex="-1">Bring a tool along</h1>
+      <p>Put a mini app directly in the expanded sidebar, or give it an icon that opens a popup. Nothing is added unless you choose it.</p>
+      <fieldset id="tour-tools" disabled>
+        <legend>Sidebar tool placements</legend>
+        <div class="tour-tool">
+          <div><label for="tour-timer">Focus timer</label><small>Make time for a stretch of focused work.</small></div>
+          <select id="tour-timer" data-tool="timer"><option value="off">Off</option><option value="inline">Inline</option><option value="popup">Icon / popup</option></select>
+        </div>
+        <div class="tour-tool">
+          <div><label for="tour-notes">Quick notes</label><small>Keep a scratchpad beside a page.</small></div>
+          <select id="tour-notes" data-tool="notes"><option value="off">Off</option><option value="inline">Inline</option><option value="popup">Icon / popup</option></select>
+        </div>
+        <div class="tour-tool">
+          <div><label for="tour-calculator">Calculator</label><small>Do a quick calculation without a new tab.</small></div>
+          <select id="tour-calculator" data-tool="calculator"><option value="off">Off</option><option value="inline">Inline</option><option value="popup">Icon / popup</option></select>
+        </div>
+      </fieldset>
+      <p id="tour-tools-unavailable" hidden>Tools aren’t available here yet. You can choose them from the sidebar’s settings any time.</p>
+      <p>Find all the mini apps under <strong>Sidebar settings → Sidebar tools</strong>.</p>
+    </section>
+    <section class="tour-step" aria-labelledby="shortcuts-title" hidden>
+      <h1 id="shortcuts-title" tabindex="-1">Get around faster</h1>
+      <p>A few handy things to try the next time you browse.</p>
+      <ul class="tour-tips">
+        <li><div><strong>Command palette</strong><span>Find tabs and browser actions as you type.</span></div><kbd>Ctrl + K</kbd></li>
+        <li><div><strong>Reader View</strong><span>Turn an article into a quiet reading page.</span></div><kbd>F9</kbd></li>
+        <li><div><strong>Pin a tab</strong><span>Keep a favourite at the top, even after a restart.</span></div><kbd>Right-click tab</kbd></li>
+      </ul>
+      <p>Choose <strong>Finish setup</strong> to save your changes. Replay the tour from Settings any time.</p>
+    </section>
+    <footer class="tour-foot">
+      <button class="btn ghost" id="tour-skip" type="button">Skip setup</button>
+      <div class="tour-actions">
+        <button class="btn" id="tour-back" type="button" hidden>Back</button>
+        <button class="btn primary" id="tour-next" type="button" disabled>Continue</button>
+      </div>
+    </footer>
+    <p class="tour-status" id="tour-status" role="status"></p>
+  </div>
+</main>
+<script src="dexerion://assets/page-theme.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const steps = [...document.querySelectorAll('.tour-step')];
+  const marks = [...document.querySelectorAll('.tour-progress li')];
+  const radios = [...document.querySelectorAll('[name=theme]')];
+  const tools = [...document.querySelectorAll('[data-tool]')];
+  const accentInput = $('tour-accent');
+  const skip = $('tour-skip'), back = $('tour-back'), next = $('tour-next');
+  const status = $('tour-status');
+  const appearance = $('tour-appearance'), toolInputs = $('tour-tools');
+  let index = 0, loaded = false, saving = false;
+  let initial = {appearance: {}, tools: {}};
+
+  function render(focus) {
+    steps.forEach((step, i) => { step.hidden = i !== index; });
+    marks.forEach((mark, i) => {
+      if (i === index) mark.setAttribute('aria-current', 'step');
+      else mark.removeAttribute('aria-current');
+      mark.toggleAttribute('data-done', i < index);
+    });
+    back.hidden = index === 0;
+    next.textContent = index === steps.length - 1 ? 'Finish setup' : 'Continue';
+    if (focus) steps[index].querySelector('h1').focus();
+  }
+
+  function previewAppearance() {
+    const active = radios.find(choice => choice.checked);
+    if (active) document.documentElement.dataset.theme = active.value;
+    document.documentElement.style.setProperty('--accent', accentInput.value);
+  }
+
+  function choicePatch() {
+    const patch = { appearance: {}, tools: {} };
+    if (!loaded) return patch;
+    const theme = radios.find(choice => choice.checked)?.value;
+    if (theme && theme !== initial.appearance.theme) patch.appearance.theme = theme;
+    if (accentInput.value !== initial.appearance.accent) patch.appearance.accent = accentInput.value;
+    if (initial.toolsAvailable) {
+      for (const select of tools) {
+        const id = select.dataset.tool;
+        if (select.value !== (initial.tools[id] || 'off')) patch.tools[id] = select.value;
+      }
+    }
+    return patch;
+  }
+
+  async function complete(action) {
+    if (saving) return;
+    const patch = action === 'finish' ? choicePatch() : null;
+    saving = true;
+    status.textContent = '';
+    skip.disabled = back.disabled = next.disabled = true;
+    appearance.disabled = toolInputs.disabled = true;
+    try {
+      if (!await window.dexerion.invoke('dex:onboarding-complete', action, patch)) throw new Error('Setup is already saving. Try again.');
+    } catch (error) {
+      status.textContent = error?.message || 'Could not save setup. Please try again.';
+      saving = false;
+      skip.disabled = back.disabled = false;
+      next.disabled = !loaded;
+      appearance.disabled = !loaded;
+      toolInputs.disabled = !initial.toolsAvailable;
+    }
+  }
+
+  skip.onclick = () => complete('skip');
+  back.onclick = () => { index--; render(true); };
+  next.onclick = () => {
+    if (index === steps.length - 1) return complete('finish');
+    index++;
+    render(true);
+  };
+  for (const radio of radios) radio.addEventListener('change', previewAppearance);
+  accentInput.addEventListener('input', previewAppearance);
+  render(false);
+
+  window.dexerion.invoke('dex:onboarding-state').then(value => {
+    initial = value;
+    for (const radio of radios) radio.checked = radio.value === (value.appearance.theme || 'dark');
+    accentInput.value = value.appearance.accent || '#35c4ff';
+    for (const select of tools) select.value = value.tools[select.dataset.tool] || 'off';
+    loaded = true;
+    previewAppearance();
+    $('tour-tools-unavailable').hidden = value.toolsAvailable;
+    if (!saving) {
+      appearance.disabled = false;
+      toolInputs.disabled = !value.toolsAvailable;
+      next.disabled = false;
+    }
+  }).catch(() => { status.textContent = 'Could not load setup choices. You can still skip and replay the tour later.'; });
+})();
+</script>
+</body></html>

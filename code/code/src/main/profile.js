@@ -69,6 +69,7 @@ const DEFAULT_SETTINGS = {
   memoryCapMB: 2048,
   // Show the welcome page when Dexerion launches (Settings > Appearance).
   welcomeDaily: true,
+  onboardingDecision: null, // null | skipped | finished (independent of the daily welcome)
   // GPU policy: a single Adaptive mode (src/main/adaptive-power.js). Legacy
   // off/balanced/full preferences are migrated to 'adaptive' on load.
   gpuMode: 'adaptive',
@@ -174,6 +175,19 @@ class ProfileStore {
     }
     if (!data.bookmarks.roots) data.bookmarks = this.blankAccountData().bookmarks;
     return data;
+  }
+
+  saveAccountBookmarks(id, bookmarks) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'bookmarks.json'), bookmarks);
+      return true;
+    } catch (e) {
+      this.lastError = String((e && e.message) || e);
+      console.warn('[dexerion] bookmark save failed', id, this.lastError);
+      return false;
+    }
   }
 
   // Returns true when every account file was written, false when any write

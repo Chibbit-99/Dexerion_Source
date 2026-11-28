@@ -70,3 +70,54 @@ describe('bookmark HTML', () => {
     assert.deepEqual(parity.importBookmarkHtml(html, []).map(v => [v.url, v.title]), [['https://real.example/?a=1&b=2', 'Snow A']]);
   });
 });
+
+describe('bookmark all tabs', () => {
+  const existing = {
+    roots: {
+      bar: [{ id: 'one', title: 'Existing', url: 'https://example.com/already' }],
+      other: [{ id: 'two', title: 'Keep me', url: 'http://example.com/other' }],
+    },
+  };
+
+  it('saves unique web URLs in tab order without touching tabs or existing bookmarks', () => {
+    const tabs = [
+      { title: 'First', url: 'https://example.com/first#here' },
+      { title: 'Duplicate', url: 'https://EXAMPLE.com/first#here' },
+      { title: 'Sleeping', url: 'https://example.com/sleeping', sleeping: true },
+      { title: 'Already', url: 'https://EXAMPLE.com/already' },
+      { title: 'Settings', url: 'dexerion://settings' },
+      { title: 'Local', url: 'file:///tmp/page.html' },
+      { title: 'Private credentials', url: 'https://person:pass@example.com/never' },
+      { title: '', url: 'https://example.com/' },
+    ];
+    const result = parity.bookmarkWindowTabs(existing, tabs, new Date(2026, 10, 28).getTime());
+    assert.equal(result.added, 3);
+    assert.equal(result.already, 1);
+    assert.deepEqual(existing.roots.other.map(b => b.title), ['Keep me']);
+    assert.equal(result.bookmarks.roots.bar, existing.roots.bar);
+    const [folder] = result.bookmarks.tabFolders;
+    assert.match(folder.name, /^Tabs, /);
+    const rows = result.bookmarks.roots.other.filter(b => b.tabFolderId === folder.id);
+    assert.deepEqual(rows.map(b => b.title), ['First', 'Sleeping', 'example.com']);
+    assert.equal(rows[0].url, 'https://example.com/first#here');
+    assert.equal(new Set(rows.map(b => b.id)).size, rows.length);
+    assert.deepEqual(parity.bookmarkWindowTabs(result.bookmarks, tabs), { added: 0, already: 4 });
+    assert.deepEqual(parity.bookmarkWindowTabs(existing, tabs.slice(4, 7)), { added: 0, already: 0 });
+  });
+
+  it('uses a distinct same-day name, preserves exported folder markup, and prunes empty folders', () => {
+    const now = new Date(2026, 10, 28).getTime();
+    const first = parity.bookmarkWindowTabs(existing, [{ url: 'https://example.com/a', title: 'A & B' }], now);
+    const second = parity.bookmarkWindowTabs(first.bookmarks, [{ url: 'https://example.com/b' }], now);
+    assert.equal(second.name, first.name + ' (2)');
+    const bookmarkData = second.bookmarks;
+    const html = parity.exportBookmarkHtml(bookmarkData.roots, bookmarkData.tabFolders);
+    assert.match(html, /<H3>Other bookmarks<\/H3>[\s\S]*<H3>Tabs, [^<]+<\/H3>[\s\S]*A &amp; B/);
+    assert.match(parity.exportBookmarkHtml(bookmarkData.roots, [{ ...bookmarkData.tabFolders[0], name: '<img>' }]), /&lt;img&gt;/);
+    assert.deepEqual(parity.importBookmarkHtml(html, []).map(b => b.url).sort(),
+      ['http://example.com/other', 'https://example.com/a', 'https://example.com/already', 'https://example.com/b']);
+    bookmarkData.roots.other = bookmarkData.roots.other.filter(b => b.url !== 'https://example.com/a');
+    parity.pruneBookmarkFolders(bookmarkData);
+    assert.deepEqual(bookmarkData.tabFolders.map(f => f.name), [second.name]);
+  });
+});

@@ -10,6 +10,7 @@ const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
 const pinnedTabs = require('./pinned-tabs');
 const { appearancePatch } = require('./appearance');
+const { TOUR_URL, needsOnboarding, isOnboardingUrl, tourToolPatch, onboardingPatch } = require('./onboarding');
 // ---------- B3: lazy main-process AI/module stack ----------
 // Boot only needs the browsing core. The AI/report/agent stack below is
 // required on first use instead of at load: every accessor hands back the
@@ -751,7 +752,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         });
       }
       const map = {
-        newtab: 'newtab.html', welcome: 'welcome.html', settings: 'settings.html', history: 'history.html',
+        newtab: 'newtab.html', welcome: 'welcome.html', onboarding: 'onboarding.html', settings: 'settings.html', history: 'history.html',
         bookmarks: 'bookmarks.html', downloads: 'downloads.html', extensions: 'extensions.html',
         accounts: 'accounts.html', blocked: 'blocked.html',
         inspector: 'inspector-fallback.html',
@@ -1660,7 +1661,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // The inspected target is going away, so the panel goes with it.
     if (st.inspector && st.inspector.open && st.inspector.tabId === tabId) closeInspector(winId);
     const t = st.tabs.get(tabId);
-    pushClosed(winId, { url: restorableTabUrl(t.url), title: t.title });
+    if (!isOnboardingUrl(t.url)) pushClosed(winId, { url: restorableTabUrl(t.url), title: t.title });
     clearNet(t);   // stop any offline wait this tab was running
     try {
       if (t.view) {
@@ -1671,7 +1672,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     st.tabs.delete(tabId);
     st.order = st.order.filter(x => x !== tabId);
     sweepGroups(st); // drop groups left with no members
-    if (st.active === tabId) st.active = st.order[st.order.length - 1] || null;
+    if (st.active === tabId) st.active = st.tabs.has(t.onboardingReturnId) ? t.onboardingReturnId : st.order[st.order.length - 1] || null;
     if (st.active) activateTab(winId, st.active);
     if (st.order.length === 0) newTab(winId, 'dexerion://newtab', false);
     else pushState(winId);
@@ -2674,7 +2675,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         const mod = process.platform === 'darwin' ? input.meta : input.control;
         const key = input.key.toLowerCase();
         const command = !input.alt && (mod
-          ? (input.shift ? ({ e: 'tab-search', '+': 'zoom-in' })[key] : ({
+          ? (input.shift ? ({ d: 'bookmark-all-tabs', e: 'tab-search', '+': 'zoom-in' })[key] : ({
             f: 'find-page', k: 'command-palette', p: 'print', s: 'save-page',
             '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset',
           })[key])
@@ -3405,10 +3406,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return match ? readerPages.get(match[1])?.source || 'dexerion://newtab' : url;
   }
   function snapshotRow(st) {
-    // The daily welcome is disposable: it never comes back as a restored tab.
+    // Startup-only pages are not part of the browsing session.
     const keep = st.order.filter(id => {
       const t = st.tabs.get(id);
-      return t && !/^dexerion:\/\/welcome/i.test(String(t.url || ''));
+      return t && !isOnboardingUrl(t.url) && !/^dexerion:\/\/welcome/i.test(String(t.url || ''));
     });
     return {
       accountId: st.accountId,
@@ -3467,10 +3468,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // The welcome goes to the FIRST window and only once its shell is up —
     // by then the restored tabs exist, so "a lone newtab becomes the welcome"
     // sees the real tab list instead of racing the deferred creation.
-    const welcome = () => {
-      const skip = typeof opts.noWelcome === 'function' ? opts.noWelcome() : opts.noWelcome;
+    const welcome = id => {
+      const hasLaunchTarget = typeof opts.noWelcome === 'function' ? opts.noWelcome() : opts.noWelcome;
       opts.onReady?.();
-      if (!skip) maybeOpenWelcome();
+      const st = windows.get(id);
+      // An external link keeps the foreground. The setup tab is still queued
+      // for unseen profiles, but never takes focus away from that link.
+      if (st && (process.env.DEX_AI_TEST !== '1' || process.env.DEX_TEST_ONBOARDING === '1')
+          && needsOnboarding(S.settings)) {
+        openOnboarding(st, { background: Boolean(hasLaunchTarget), reuseNewTab: !hasLaunchTarget });
+      } else if (!hasLaunchTarget) maybeOpenWelcome();
     };
     const wins = S.settings.restoreSession ? S.tabs.windows : [];
     const valid = (wins || []).filter(w => w.tabs && w.tabs.length);
@@ -3489,6 +3496,34 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         first ? { onReady: welcome } : {});
       first = false;
     }
+  }
+
+  function openOnboarding(st, { background = false, reuseNewTab = false } = {}) {
+    const open = st.order.find(id => isOnboardingUrl(st.tabs.get(id)?.url));
+    if (open) {
+      if (!background) activateTab(st.id, open);
+      return open;
+    }
+    const only = st.order.length === 1 && st.tabs.get(st.order[0]);
+    if (reuseNewTab && only?.view && !only.pinned && /^dexerion:\/\/newtab(?:[/?#]|$)/i.test(only.url)) {
+      only.url = TOUR_URL;
+      only.title = 'Quick setup';
+      only.loading = true;
+      only.view.webContents.loadURL(TOUR_URL).catch(() => {});
+      pushState(st.id);
+      return only.id;
+    }
+    const returnId = st.active;
+    const id = newTab(st.id, TOUR_URL, background, { lazy: background });
+    const tab = st.tabs.get(id);
+    if (tab) {
+      tab.onboardingReturnId = returnId;
+      if (background) {
+        tab.title = 'Quick setup';
+        pushState(st.id);
+      }
+    }
+    return id;
   }
 
   // One quiet hello per launch: after the session is up, the welcome page
@@ -3661,6 +3696,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
 
   ipcMain.handle('dex:browser-command', async (e, action) => {
     const st = parityShell(e);
+    if (action === 'bookmark-all-tabs') return bookmarkAllTabs(st);
     if (action === 'fullscreen') {
       if (st.htmlFullscreen) exitHtmlFullscreen(st.id);
       else st.win.setFullScreen(!st.win.isFullScreen());
@@ -3728,6 +3764,57 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!tab || !frame || frame !== e.sender.mainFrame || (new URL(frame.url).protocol !== 'dexerion:' || new URL(frame.url).host !== host)) throw new Error('denied');
     return st;
   }
+
+  ipcMain.handle('dex:onboarding-open', e => openOnboarding(parityPage(e, 'settings')));
+  ipcMain.handle('dex:onboarding-state', async e => {
+    const st = parityPage(e, 'onboarding');
+    const tools = await st.win.webContents.executeJavaScript('window.DexSidebarToolSettings?.read()').catch(() => null);
+    return { appearance: appearancePatch(S.settings), tools: tourToolPatch(tools), toolsAvailable: Boolean(tools) };
+  });
+  ipcMain.handle('dex:onboarding-complete', async (e, action, choices) => {
+    const st = parityPage(e, 'onboarding');
+    const tabId = chromeSender(e).tab;
+    if (st.onboardingSaving) return false;
+    st.onboardingSaving = true;
+    try {
+      const patch = onboardingPatch(action, choices);
+      const keys = Object.keys(patch.tools);
+      let oldTools;
+      if (keys.length) {
+        oldTools = await st.win.webContents.executeJavaScript('window.DexSidebarToolSettings?.read()');
+        // Only fixed tool IDs and their three allowed placement strings enter
+        // the shell. Keep its existing per-profile storage and live controls.
+        if (!oldTools || !await st.win.webContents.executeJavaScript(
+          'window.DexSidebarToolSettings?.apply(' + JSON.stringify(patch.tools) + ')')) {
+          throw new Error('Could not save the sidebar tools. Try again or skip setup.');
+        }
+      }
+      const previous = { onboardingDecision: S.settings.onboardingDecision, ...appearancePatch(S.settings) };
+      Object.assign(S.settings, patch.appearance, { onboardingDecision: patch.decision });
+      if (!profile.saveNow()) {
+        Object.assign(S.settings, previous);
+        if (oldTools) {
+          const rollback = Object.fromEntries(keys.map(id => [id, oldTools[id] || 'off']));
+          await st.win.webContents.executeJavaScript('window.DexSidebarToolSettings?.apply(' + JSON.stringify(tourToolPatch(rollback)) + ')').catch(() => {});
+        }
+        throw new Error('Could not save setup on this profile.');
+      }
+      if (S.settings.theme !== previous.theme || S.settings.accent !== previous.accent) {
+        syncTheme();
+        applySelectionAccentAll();
+        for (const id of windows.keys()) pushState(id);
+        broadcastUiTheme();
+      }
+      // Send the successful IPC response before closing its own renderer.
+      setImmediate(() => {
+        const tab = st.tabs.get(tabId);
+        if (tab && isOnboardingUrl(tab.url)) closeTab(st.id, tabId);
+      });
+      return true;
+    } finally {
+      st.onboardingSaving = false;
+    }
+  });
 
   ipcMain.handle('dex:reading-list', (e, action = 'list', value) => {
     const st = parityPage(e, 'reading');
@@ -3866,6 +3953,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!tab) return false;
     const menu = Menu.buildFromTemplate([
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', click: () => setTabPinned(st, id, !tab.pinned) },
+      { label: 'Bookmark all tabs', accelerator: 'CmdOrCtrl+Shift+D', click: () => {
+        if (!st.win.isDestroyed()) st.win.webContents.send('dex:menu', 'bookmark-all-tabs');
+      } },
       { type: 'separator' },
       { label: 'Close tab', click: () => closeTab(st.id, id) },
       { label: 'Close other tabs', enabled: pinnedTabs.closeOtherIds(st, id).length > 0,
@@ -5290,6 +5380,35 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
 
+  function publishBookmarks(accountId) {
+    pushStateForAccount(accountId);
+    for (const st of windows.values()) {
+      if (st.accountId !== accountId) continue;
+      for (const tab of st.tabs.values()) {
+        if (!/^dexerion:\/\/bookmarks(?:[/?#]|$)/.test(tab.url)) continue;
+        const wc = tab.view?.webContents;
+        if (wc && !wc.isDestroyed()) wc.send('dex:bookmarks-changed');
+      }
+    }
+  }
+
+  function bookmarkAllTabs(st) {
+    if (st.preview) return { ok: false, error: 'Preview tabs cannot be bookmarked.' };
+    const data = accData(st.accountId);
+    const tabs = st.order.map(id => st.tabs.get(id)).filter(Boolean)
+      .map(tab => ({ url: restorableTabUrl(tab.url), title: tab.title }));
+    const result = parity.bookmarkWindowTabs(data.bookmarks, tabs);
+    if (!result.added) return { ok: true, message: result.already
+      ? 'All open web pages in this window are already bookmarked.' : 'No web pages in this window to bookmark.' };
+    if (!profile.saveAccountBookmarks(st.accountId, result.bookmarks)) {
+      return { ok: false, error: 'Could not save the tabs to bookmarks.' };
+    }
+    data.bookmarks = result.bookmarks;
+    publishBookmarks(st.accountId);
+    const skipped = result.already ? ` · ${result.already} already saved` : '';
+    return { ok: true, message: `Saved ${result.added} ${result.added === 1 ? 'tab' : 'tabs'} to “${result.name}”${skipped}.` };
+  }
+
   ipcMain.handle('dex:bookmark-transfer', async (e, action) => {
     const st = parityPage(e, 'bookmarks');
     const data = accData(st.accountId);
@@ -5298,7 +5417,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         title: 'Export bookmarks', defaultPath: 'dexerion-bookmarks.html', filters: [{ name: 'HTML', extensions: ['html'] }],
       });
       if (canceled) return null;
-      await fs.promises.writeFile(filePath, parity.exportBookmarkHtml(data.bookmarks.roots), 'utf8');
+      await fs.promises.writeFile(filePath, parity.exportBookmarkHtml(data.bookmarks.roots, data.bookmarks.tabFolders), 'utf8');
       return { exported: true };
     }
     if (action !== 'import') throw new Error('Invalid bookmark action.');
@@ -5331,7 +5450,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       roots.other = prev;
       throw new Error('Could not save the imported bookmarks.');
     }
-    pushStateForAccount(st.accountId);
+    publishBookmarks(st.accountId);
     return { added: entries.length };
   });
   ipcMain.handle('dex:bookmark-add', (e, bm) => {
@@ -5343,7 +5462,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       { id: 'b' + Date.now(), title: bm.title, url: bm.url, at: Date.now() },
       /^data:image\//i.test(hint) ? { favicon: hint } : {}
     ));
-    saveAcc(st.accountId); pushStateForAccount(st.accountId);
+    saveAcc(st.accountId); publishBookmarks(st.accountId);
     if (!/^data:image\//i.test(hint)) resolveBookmarkFavicon(st.accountId, bm.url, hint, true);
     return true;
   });
@@ -5357,22 +5476,29 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     for (const b of Object.values(A.bookmarks.roots).flat()) {
       if (!b || !b.url) continue;
       if (b.favicon) out[b.url] = String(b.favicon);
-      else if (/^https?:\/\//i.test(b.url)) resolveBookmarkFavicon(st.accountId, b.url, '');
+      else if (!b.tabFolderId && /^https?:\/\//i.test(b.url)) resolveBookmarkFavicon(st.accountId, b.url, '');
     }
     return out;
   });
   ipcMain.handle('dex:bookmark-remove', (e, url) => {
     const { st, A } = Aof(e);
     for (const k of Object.keys(A.bookmarks.roots)) A.bookmarks.roots[k] = A.bookmarks.roots[k].filter(b => b.url !== url);
-    saveAcc(st.accountId); pushStateForAccount(st.accountId); return true;
+    parity.pruneBookmarkFolders(A.bookmarks);
+    saveAcc(st.accountId); publishBookmarks(st.accountId); return true;
   });
   ipcMain.handle('dex:bookmark-move', (e, id, folder) => {
     const { st, A } = Aof(e);
     for (const k of Object.keys(A.bookmarks.roots)) {
       const i = A.bookmarks.roots[k].findIndex(b => b.id === id);
-      if (i >= 0) { const [b] = A.bookmarks.roots[k].splice(i, 1); A.bookmarks.roots[folder === 'bar' ? 'bar' : 'other'].push(b); }
+      if (i >= 0) {
+        const [b] = A.bookmarks.roots[k].splice(i, 1);
+        delete b.tabFolderId;
+        A.bookmarks.roots[folder === 'bar' ? 'bar' : 'other'].push(b);
+        break;
+      }
     }
-    saveAcc(st.accountId); pushStateForAccount(st.accountId); return true;
+    parity.pruneBookmarkFolders(A.bookmarks);
+    saveAcc(st.accountId); publishBookmarks(st.accountId); return true;
   });
   ipcMain.handle('dex:is-bookmarked', (e, url) => {
     const { A } = Aof(e);

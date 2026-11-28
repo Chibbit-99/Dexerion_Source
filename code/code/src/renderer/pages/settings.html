@@ -109,6 +109,15 @@
   </div>
 </div>
 
+<div class="dx-card">
+  <div class="dx-card-head"><h3>Quick setup</h3><p>Revisit the one-minute tour and choose how your sidebar works.</p></div>
+  <div class="dx-card-body">
+    <div class="dx-row"><div class="tx"><b>Setup tour</b><small>Appearance, sidebar tools, and useful shortcuts</small></div>
+      <div class="ctl"><button id="setup-tour-open" type="button" class="btn">Replay setup tour</button></div>
+    </div>
+  </div>
+</div>
+
 <div class="dx-card appearance-card">
   <div class="dx-card-head"><h3>Appearance</h3><p>Choose Light or Dark mode and a highlight colour for the browser.</p></div>
   <div class="dx-card-body">
@@ -351,6 +360,10 @@ function buildSkins(){
   custom.disabled=hex.disabled=reset.disabled=false;
   syncAppearance(s);
   window.dexerion.on('dex:ui-theme',syncAppearance);
+  document.getElementById('setup-tour-open').onclick=async()=>{
+    try{await window.dexerion.invoke('dex:onboarding-open');}
+    catch(e){toast(e.message||'Could not open setup',true);}
+  };
   document.getElementById('se').onchange=save;
   document.getElementById('bar').onchange=save;
   document.getElementById('dl').onchange=save;

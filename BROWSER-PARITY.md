@@ -7,13 +7,15 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Tool | Where to find it |
 | --- | --- |
 | Sidebar tools | Tab sidebar settings → Sidebar tools. Enable Focus timer, Tasks, Quick notes, Calculator, Unit converter, Stopwatch, World clock, Dice and coin, or Text tools. Pick Inline or Icon / popup. No tools are enabled by default. |
+| Quick setup tour | Opens once for unseen profiles; replay from Settings. Preview appearance and choose optional sidebar tools. |
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
 | Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source |
 | Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
 | Tracking protection and HTTPS-only browsing, with exact hostname exceptions | Browser menu → Privacy controls; both are opt-in |
-| Bookmark HTML import and export | Bookmarks page; import appends distinct HTTP(S) links to Other bookmarks and flattens folders |
+| Bookmark all tabs | Ctrl+Shift+D, browser menu, command palette or tab context menu. Saves unique web URLs from the current window into a dated folder in the current account’s Bookmarks. |
+| Bookmark HTML import and export | Bookmarks page; exports preserve saved-tab folders, and imports append distinct HTTP(S) links to Other bookmarks and flatten folders |
 | Page zoom, print, fullscreen, and HTML or MHTML save | Browser menu and standard shortcuts |
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
@@ -27,7 +29,7 @@ This is not full scTerra parity. Areas still needing implementation or behavior-
 
 - **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
-- **Library and settings:** nested bookmark folders, bookmark-all and deduplication UI, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
+- **Library and settings:** general-purpose nested bookmark folders and cleanup of existing duplicates, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, autoplay, notifications and site-data controls, cookie-banner rejection, password vault and autofill parity, two-factor codes, update/rollback UX, release testing and macOS packaging.
 
 Dexerion already has multiple browsing windows and accounts, vertical tabs, grouped tabs, session restore, bookmarks and history, download management, extension handling, memory saver, screenshots, and focus timers. These are not assumed equivalent in every detail.
