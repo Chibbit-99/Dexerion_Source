@@ -80,7 +80,16 @@ test('Find in Page from the native tab', () =>
     }
     await query.press('Enter');
     await expect(win.locator('#page-find-count')).toHaveText('2 / 2');
+    await query.press('Shift+Enter');
+    await expect(win.locator('#page-find-count')).toHaveText('1 / 2');
+    await query.evaluate(input => {
+      input.value = 'walking trail';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await expect(win.locator('#page-find-count')).toHaveText('1 / 1');
     await query.press('Escape');
+    await expect(query).toBeHidden();
   }));
 
 test('Reader View keeps and restores the current tab', () =>

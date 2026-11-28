@@ -961,7 +961,7 @@ document.querySelectorAll('#dmenu [data-m]').forEach(b => b.onclick = () => { co
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen) closeMenu(); });
 
 const findBox = $('#page-find'), findQuery = $('#page-find-query'), findCount = $('#page-find-count');
-let findRequest = null, findTimer, findSeq = 0, findTab;
+let findRequest = null, findTimer, findSeq = 0, findTab, lastFindQuery = '';
 const earlyFindResults = new Map();
 function paintFind(result) {
   if (result?.finalUpdate) findCount.textContent = result.matches ? result.activeMatchOrdinal + ' / ' + result.matches : 'No matches';
@@ -978,10 +978,15 @@ window.dexerion.on('dex:find-result', result => {
 async function findPage(direction = 'new') {
   clearTimeout(findTimer);
   const seq = ++findSeq;
+  const query = findQuery.value;
+  // Enter can beat the input debounce. Start a fresh native search before
+  // moving through results, so a changed query never continues the old one.
+  if (query !== lastFindQuery) direction = 'new';
+  lastFindQuery = query;
   findRequest = null;
   if (direction === 'new') findCount.textContent = '';
   try {
-    const req = await window.dexerion.invoke('dex:find-page', findQuery.value, direction);
+    const req = await window.dexerion.invoke('dex:find-page', query, direction);
     if (seq !== findSeq || !req || findBox.hidden) return;
     findRequest = req.tabId + ':' + req.requestId;
     paintFind(earlyFindResults.get(findRequest));
@@ -994,6 +999,7 @@ function hidePageFind(stop = true) {
   ++findSeq;
   findBox.hidden = true;
   findRequest = null;
+  lastFindQuery = '';
   earlyFindResults.clear();
   if (stop) window.dexerion.invoke('dex:find-page', '').catch(() => {});
 }
