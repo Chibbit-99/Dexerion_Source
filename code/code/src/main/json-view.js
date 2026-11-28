@@ -121,7 +121,16 @@ function jsonDocumentAction(mode, expected, nonce, limits, style, parse) {
   const existing = globalThis.dexJsonViewer;
   if (existing?.doc === doc && existing.host.isConnected) return 'shown';
   const pre = doc.body?.firstElementChild;
-  if (doc.body?.childElementCount !== 1 || pre?.tagName !== 'PRE' || pre.hidden || pre.childNodes.length > 4096) return 'unsupported';
+  if (pre?.tagName !== 'PRE' || pre.hidden || pre.childNodes.length > 4096) return 'unsupported';
+  const formatter = pre.nextElementSibling;
+  // Blink's documented JSONDocument puts its built-in Pretty print control
+  // after the PRE in a user-agent shadow tree. Accept only this exact
+  // native shape (or a plain PRE). Do not interact with its shadow content.
+  if ((doc.body.childElementCount !== 1 || formatter) &&
+      !(doc.body.childElementCount === 2 && formatter?.tagName === 'DIV' &&
+        formatter.getAttribute('class') === 'json-formatter-container' &&
+        formatter.attributes.length === 1 && formatter.childNodes.length === 0 &&
+        !formatter.shadowRoot)) return 'unsupported';
   let chars = 0;
   for (const part of pre.childNodes) {
     if (part.nodeType !== 3) return 'unsupported';
@@ -129,12 +138,13 @@ function jsonDocumentAction(mode, expected, nonce, limits, style, parse) {
     if (chars > limits.chars) return 'limit';
   }
   if (mode === 'inspect') {
-    globalThis.dexJsonCandidate = { doc, pre, nonce };
+    globalThis.dexJsonCandidate = { doc, pre, formatter, nonce };
     return 'candidate';
   }
   const candidate = globalThis.dexJsonCandidate;
   globalThis.dexJsonCandidate = null;
-  if (!candidate || candidate.doc !== doc || candidate.pre !== pre || candidate.nonce !== nonce) return 'changed';
+  if (!candidate || candidate.doc !== doc || candidate.pre !== pre ||
+      candidate.formatter !== formatter || candidate.nonce !== nonce) return 'changed';
 
   const raw = pre.textContent;
   const parsed = parse(raw, limits);
@@ -208,7 +218,7 @@ function jsonDocumentAction(mode, expected, nonce, limits, style, parse) {
     }
     return fold;
   }
-  tree.append(element('p', 'hint', 'Long values are shortened in the tree. Raw shows the original text.'), node(parsed.root, null, true));
+  tree.append(element('p', 'hint', 'Long values are shortened here. Raw shows the text Chromium was displaying.'), node(parsed.root, null, true));
   function view(pretty) {
     pre.hidden = pretty;
     tree.hidden = !pretty;
@@ -219,12 +229,14 @@ function jsonDocumentAction(mode, expected, nonce, limits, style, parse) {
   rawButton.onclick = () => view(false);
   originalButton.onclick = () => {
     pre.hidden = false;
+    if (formatter) formatter.hidden = false;
     host.remove();
     globalThis.dexJsonViewer = null;
   };
   page.append(toolbar, tree);
   shadow.append(page);
   pre.before(host);
+  if (formatter) formatter.hidden = true;
   view(true);
   globalThis.dexJsonViewer = { doc, host };
   return 'shown';

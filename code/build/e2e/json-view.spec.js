@@ -126,9 +126,14 @@ test('the explicit JSON view uses the exact committed document without replaying
 
     await win.getByRole('button', { name: 'Open menu' }).click();
     await expect.poll(() => clickOption(app, 'json-view')).toBe(true);
-    await expect.poll(() => shown('/response')).toBe(true);
+    await expect.poll(async () => ({
+      shown: await shown('/response'),
+      status: await win.locator('#browser-command-status').textContent(),
+      shape: await evaluate('/response', '({ mime: document.contentType, tags: [...document.body.children].map(el => [el.tagName, el.className]) })'),
+    })).toMatchObject({ shown: true });
     expect(await evaluate('/response', 'document.querySelector("#dexerion-json-tree").shadowRoot === null')).toBe(true);
     expect(await pre('/response')).toEqual({ raw: RAW, hidden: true });
+    expect(await evaluate('/response', 'document.querySelector(".json-formatter-container").hidden')).toBe(true);
     let tree = await page('/response', 'tree');
     expect(tree.type).toBe('closed');
     expect(tree.text).toContain('9007199254740993123');
@@ -152,6 +157,7 @@ test('the explicit JSON view uses the exact committed document without replaying
     expect(await page('/response', 'shadow-click', 'button#original')).toBe(true);
     await expect.poll(() => shown('/response')).toBe(false);
     expect(await pre('/response')).toEqual({ raw: RAW, hidden: false });
+    expect(await evaluate('/response', 'document.querySelector(".json-formatter-container").hidden')).toBe(false);
     expect(await command()).toEqual({ ok: true });
     await invoke('dex:nav', tabId, 'back');
     await ready('/start'); // the JSON mode did not add a history entry

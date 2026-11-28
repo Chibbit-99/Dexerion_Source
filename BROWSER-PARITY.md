@@ -18,7 +18,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
-| JSON tree | Open a JSON response normally, then Browser menu → View JSON tree. Fold branches in the current tab, see Chromium’s original text with **Raw**, or close the viewer with **Original page**. Oversized, deeply nested, ambiguous or invalid responses stay as they are. Nothing is re-fetched. |
+| JSON tree | Open a JSON response normally, then Browser menu → View JSON tree. Fold branches in the current tab, see the unchanged text Chromium was displaying with **Raw**, or return to Chromium’s controls with **Original page**. If Chromium’s built-in Pretty print was enabled, turn it off before opening the tree to inspect the original spellings. Oversized, deeply nested, ambiguous or invalid responses stay as they are. Nothing is re-fetched. |
 | Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source |
 | Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
 | Tracking protection and HTTPS-only browsing, with exact hostname exceptions | Browser menu → Privacy controls; both are opt-in |
