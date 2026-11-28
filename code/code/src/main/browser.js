@@ -5656,6 +5656,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
 
+  function saveBookmarkChanges(st, data, next) {
+    if (data.bookmarks === next) return;
+    // A generic account save can write bookmarks successfully and then fail
+    // writing an unrelated file. This edit must have one transaction boundary.
+    if (!profile.saveAccountBookmarks(st.accountId, next)) throw new Error('Could not save your bookmarks.');
+    data.bookmarks = next;
+    publishBookmarks(st.accountId);
+  }
+
   function bookmarkAllTabs(st) {
     if (st.preview) return { ok: false, error: 'Preview tabs cannot be bookmarked.' };
     const data = accData(st.accountId);
@@ -5664,11 +5673,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const result = parity.bookmarkWindowTabs(data.bookmarks, tabs);
     if (!result.added) return { ok: true, message: result.already
       ? 'All open web pages in this window are already bookmarked.' : 'No web pages in this window to bookmark.' };
-    if (!profile.saveAccountBookmarks(st.accountId, result.bookmarks)) {
-      return { ok: false, error: 'Could not save the tabs to bookmarks.' };
-    }
-    data.bookmarks = result.bookmarks;
-    publishBookmarks(st.accountId);
+    try { saveBookmarkChanges(st, data, result.bookmarks); }
+    catch { return { ok: false, error: 'Could not save the tabs to bookmarks.' }; }
     const skipped = result.already ? ` · ${result.already} already saved` : '';
     return { ok: true, message: `Saved ${result.added} ${result.added === 1 ? 'tab' : 'tabs'} to “${result.name}”${skipped}.` };
   }
@@ -5708,13 +5714,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const entries = parity.importBookmarkHtml(raw, existing);
     if (!entries) throw new Error('That bookmark file could not be read.');
     if (!entries.length) return { added: 0 };
-    const prev = roots.other;
-    roots.other = [...prev, ...entries];
-    if (!profile.saveAccountData(st.accountId, data)) {
-      roots.other = prev;
-      throw new Error('Could not save the imported bookmarks.');
-    }
-    publishBookmarks(st.accountId);
+    saveBookmarkChanges(st, data, { ...data.bookmarks, roots: { ...roots, other: [...roots.other, ...entries] } });
     return { added: entries.length };
   });
   ipcMain.handle('dex:bookmark-add', (e, bm) => {
@@ -5751,19 +5751,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     parity.pruneBookmarkFolders(A.bookmarks);
     saveAcc(st.accountId); publishBookmarks(st.accountId); return true;
   });
-  ipcMain.handle('dex:bookmark-move', (e, id, folder) => {
-    const { st, A } = Aof(e);
-    for (const k of Object.keys(A.bookmarks.roots)) {
-      const i = A.bookmarks.roots[k].findIndex(b => b.id === id);
-      if (i >= 0) {
-        const [b] = A.bookmarks.roots[k].splice(i, 1);
-        delete b.tabFolderId;
-        A.bookmarks.roots[folder === 'bar' ? 'bar' : 'other'].push(b);
-        break;
-      }
-    }
-    parity.pruneBookmarkFolders(A.bookmarks);
-    saveAcc(st.accountId); publishBookmarks(st.accountId); return true;
+  ipcMain.handle('dex:bookmark-folder-edit', (e, change) => {
+    const st = parityPage(e, 'bookmarks');
+    const data = accData(st.accountId);
+    const result = parity.editBookmarkFolder(data.bookmarks, change);
+    saveBookmarkChanges(st, data, result.bookmarks);
+    return result.folder;
+  });
+  ipcMain.handle('dex:bookmark-move', (e, id, destination) => {
+    const st = parityPage(e, 'bookmarks');
+    const data = accData(st.accountId);
+    saveBookmarkChanges(st, data, parity.placeBookmark(data.bookmarks, id, destination));
+    return true;
   });
   ipcMain.handle('dex:is-bookmarked', (e, url) => {
     const { A } = Aof(e);

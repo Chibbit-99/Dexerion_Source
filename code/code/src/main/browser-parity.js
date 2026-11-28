@@ -1,5 +1,6 @@
 // Pure helpers for the browser's reader, reading list and privacy controls.
 const { randomUUID } = require('node:crypto');
+const bookmarkTree = require('../../assets/bookmark-tree');
 
 function webUrl(input) {
   if (typeof input !== 'string' || input.length > 8192) return null;
@@ -145,9 +146,74 @@ function bookmarkWindowTabs(bookmarks, tabs, now = Date.now()) {
   };
 }
 
+function editBookmarkFolder(bookmarks, change) {
+  const { action, id, name: rawName, parentId } = change || {};
+  if (action !== 'create' && action !== 'update') throw new Error('Unknown folder action.');
+  const name = typeof rawName === 'string' ? rawName.trim() : '';
+  if (!name || name.length > bookmarkTree.MAX_NAME || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new Error('Enter a folder name of 1–120 characters on one line.');
+  }
+  const folders = Array.isArray(bookmarks.tabFolders) ? bookmarks.tabFolders : [];
+  const tree = bookmarkTree.build(folders);
+  if (parentId !== null && !tree.folders.has(parentId)) throw new Error('That destination folder no longer exists.');
+  const parentPath = tree.ancestors(parentId);
+  if (parentPath.some(ancestor => tree.parents.get(ancestor) !== (tree.folders.get(ancestor).parentId ?? null))) {
+    throw new Error('Move that folder to Other bookmarks before using it as a destination.');
+  }
+  const current = action === 'update' ? tree.folders.get(id) : null;
+  if (action === 'update' && !current) throw new Error('Choose an editable bookmark folder.');
+  if (action === 'create' && folders.length >= bookmarkTree.MAX_FOLDERS) throw new Error('The bookmark folder limit has been reached.');
+  if (current && parentPath.includes(id)) throw new Error('A folder cannot be moved inside itself or one of its subfolders.');
+  if (parentPath.length + (current ? tree.regionDepth(id) : 1) > bookmarkTree.MAX_DEPTH) {
+    throw new Error('That destination is nested too deeply.');
+  }
+  if ((!current || tree.parents.get(id) !== parentId || tree.label(id) !== name) &&
+      (tree.children.get(parentId) || []).some(sibling => sibling !== id && tree.label(sibling).toLowerCase() === name.toLowerCase())) {
+    throw new Error('A folder with that name already exists there.');
+  }
+  const folder = { ...current, id: current ? id : randomUUID(), name, parentId, kind: 'custom' };
+  const tabFolders = current ? folders.map(f => f === current ? folder : f) : [...folders, folder];
+  return { folder, bookmarks: { ...bookmarks, tabFolders } };
+}
+
+function placeBookmark(bookmarks, id, destination) {
+  if (typeof id !== 'string' || !id) throw new Error('Choose a bookmark to move.');
+  const root = destination === 'bar' ? 'bar' : 'other';
+  const system = destination === 'bar' || destination === 'other';
+  const folderId = system ? null : destination;
+  if (!system && !bookmarkTree.build(bookmarks.tabFolders).folders.has(folderId)) {
+    throw new Error('That destination folder no longer exists.');
+  }
+  const roots = bookmarks.roots;
+  for (const from of ['bar', 'other']) {
+    const at = roots[from].findIndex(row => row?.id === id);
+    if (at < 0) continue;
+    const current = roots[from][at];
+    if (from === root && (current.tabFolderId ?? null) === folderId) return bookmarks;
+    const entry = { ...current };
+    if (folderId === null) delete entry.tabFolderId;
+    else entry.tabFolderId = folderId;
+    const nextRoots = { ...roots, [from]: roots[from].filter((_row, i) => i !== at) };
+    nextRoots[root] = [...nextRoots[root], entry];
+    const next = { ...bookmarks, roots: nextRoots };
+    pruneBookmarkFolders(next);
+    return next;
+  }
+  throw new Error('That bookmark no longer exists.');
+}
+
 function pruneBookmarkFolders(bookmarks) {
   if (!Array.isArray(bookmarks.tabFolders) || !bookmarks.tabFolders.length) return;
-  const used = new Set(bookmarks.roots.other.map(entry => entry?.tabFolderId).filter(Boolean));
+  const tree = bookmarkTree.build(bookmarks.tabFolders), used = new Set();
+  const keep = id => {
+    for (const ancestor of tree.ancestors(id)) used.add(ancestor);
+  };
+  for (const row of bookmarks.roots.other) keep(row?.tabFolderId);
+  for (const [id, folder] of tree.folders) {
+    // Auto-created saved-tab groups keep their previous cleanup behavior.
+    // A deliberately created/edited folder and any ancestor of one stays.
+    if (folder.kind === 'custom' || tree.parents.get(id) !== (folder.parentId ?? null)) keep(id);
+  }
   bookmarks.tabFolders = bookmarks.tabFolders.filter(folder => used.has(folder?.id));
 }
 
@@ -157,21 +223,22 @@ function exportBookmarkHtml(roots, tabFolders = []) {
     const url = webUrl(row?.url);
     return url ? [`<DT><A HREF="${escapeHtml(url.href)}">${escapeHtml(row.title || url.hostname)}</A>`] : [];
   });
-  const groups = new Map(Array.isArray(tabFolders) ? tabFolders.filter(item => item?.id).map(item => [item.id, []]) : []);
-  const other = [];
+  const tree = bookmarkTree.build(tabFolders);
+  const groups = new Map(), other = [];
   for (const row of roots.other || []) {
-    const group = groups.get(row?.tabFolderId);
-    if (group) group.push(row);
-    else other.push(row);
+    const id = row?.tabFolderId;
+    if (tree.folders.has(id)) {
+      const items = groups.get(id) || [];
+      items.push(row);
+      groups.set(id, items);
+    } else other.push(row);
   }
-  const nested = [];
-  if (Array.isArray(tabFolders)) for (const item of tabFolders) {
-    const rows = groups.get(item?.id);
-    if (rows?.length) nested.push(folder(item.name || 'Saved tabs', links(rows)));
-  }
+  const renderTree = parent => (tree.children.get(parent) || []).map(id => folder(tree.label(id), [
+    ...links(groups.get(id) || []), ...renderTree(id),
+  ]));
   return '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n' +
     folder('Bookmarks bar', links(roots.bar || [])) + '\n' +
-    folder('Other bookmarks', [...links(other), ...nested]) + '\n</DL><p>\n';
+    folder('Other bookmarks', [...links(other), ...renderTree(null)]) + '\n</DL><p>\n';
 }
 
-module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, exportBookmarkHtml, bookmarkWindowTabs, pruneBookmarkFolders, webUrl, escapeHtml, readerDocument, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };
+module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, exportBookmarkHtml, bookmarkWindowTabs, pruneBookmarkFolders, editBookmarkFolder, placeBookmark, webUrl, escapeHtml, readerDocument, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };
