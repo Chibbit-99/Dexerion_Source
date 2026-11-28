@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const http = require('node:http');
 const { launchDexerion } = require('./app');
 const { clickOption, optionsEval } = require('./options-menu-fixture');
+const { checkBackgroundPaint } = require('./background-paint-fixture');
 const fs = require('node:fs');
 
 async function withArticle(check, launchOptions = {}) {
@@ -395,3 +396,6 @@ test('live tab remains rendered while the options menu is open, and after tab sw
     await expect(win.locator('#command-dialog')).toBeHidden();
     await expect.poll(paintsGreen).toBe(true);
   }, { gpu: 'adaptive' }));
+
+test('Adaptive GPU paints a main document that completed while its tab was detached', () =>
+  checkBackgroundPaint());
