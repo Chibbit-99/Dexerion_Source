@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { credentialOrigin, createCredentialVault, matchingLoginChoices } = require('./credential-vault');
 const { beginCredentialSubmission, advanceCredentialSubmission, eligibleCredentialDocument } = require('./credential-navigation');
 const { stageIdentifier, advanceIdentifier, isIdentifierDestination } = require('./credential-steps');
+const { MAX_RULES: MAX_POPUP_RULES, popupRuleOrigin, popupBlockList, blocksSeparatePopup } = require('./site-popups');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
@@ -564,6 +565,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // a new account really has nothing saved. The 'default' account uses the
   // shared default session.
   const accountCache = new Map(); // id -> { bookmarks, history, topSites, closedTabs, logins }
+  const accountPopupBlocks = new Map(); // lazy, separate from general profile writes
   const accountSessions = new Map(); // id -> session
   const accountTimers = new Map();
   const AVATAR_COLORS = ['#35c4ff', '#8b7bff', '#3ddc84', '#ffb020', '#ff6b9d', '#ff7a7a'];
@@ -573,6 +575,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function accData(id) {
     if (!accountCache.has(id)) accountCache.set(id, profile.loadAccountData(id));
     return accountCache.get(id);
+  }
+  function popupBlocksFor(id) {
+    if (!accountPopupBlocks.has(id)) accountPopupBlocks.set(id, popupBlockList(profile.loadAccountPopupBlocks(id)));
+    return accountPopupBlocks.get(id);
   }
   function saveAcc(id) {
     clearTimeout(accountTimers.get(id));
@@ -1349,6 +1355,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const kind = classifyWindowOpen(d);
     if (!st) return { action: 'deny' };
     if (kind === 'ignore') return { action: 'deny' };
+    // The browser's top-level committed opener identifies this rule (even
+    // when the open originates in an embedded frame). The target/referrer
+    // is not a permission, and private/preview sessions do not inherit it.
+    if (kind === 'popup' || kind === 'popup-hidden') {
+      const session = st.accountId === 'default' ? ses : accountSessions.get(st.accountId);
+      try {
+        if (!st.preview && !st.private && getAccountMeta(st.accountId) && opener && !opener.isDestroyed() &&
+            opener.session === session && blocksSeparatePopup(popupBlocksFor(st.accountId), kind, opener.mainFrame?.url)) {
+          return { action: 'deny' };
+        }
+      } catch { /* spent opener or unavailable account data: keep the prior default */ }
+    }
     if (kind === 'tab-background') {
       try { newTab(winId, (details && details.url) || 'dexerion://newtab', true); } catch {}
       return { action: 'deny' };
@@ -4178,6 +4196,25 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return next;
   });
 
+  ipcMain.handle('dex:popup-site-settings', (e, patch = null) => {
+    const st = parityPage(e, 'privacy');
+    if (st.preview || st.private || !getAccountMeta(st.accountId)) throw new Error('denied');
+    const rules = popupBlocksFor(st.accountId);
+    if (patch === null) return [...rules];
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+        !['block', 'default'].includes(patch.action)) throw new Error('Invalid pop-up setting.');
+    const origin = popupRuleOrigin(patch.origin);
+    if (!origin) throw new Error('Enter a site origin only, such as https://example.com (no path).');
+    const next = new Set(rules);
+    if (patch.action === 'block') next.add(origin);
+    else next.delete(origin);
+    if (next.size > MAX_POPUP_RULES) throw new Error('You can block up to ' + MAX_POPUP_RULES + ' site origins.');
+    if (next.size === rules.size) return [...rules];
+    if (!profile.saveAccountPopupBlocks(st.accountId, [...next])) throw new Error('Could not save the pop-up setting.');
+    accountPopupBlocks.set(st.accountId, next);
+    return [...next];
+  });
+
   ipcMain.handle('dex:privacy-settings', (e, patch) => {
     parityPage(e, 'privacy');
     if (patch != null) {
@@ -6478,6 +6515,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     listAccounts().splice(i, 1);
     if (S.defaultAccountId === id) S.defaultAccountId = 'default';
     accountCache.delete(id);
+    accountPopupBlocks.delete(id);
     try { fs.rmSync(profile.accountDir(id), { recursive: true, force: true }); } catch {}
     try { fs.unlinkSync(path.join(profile.dir, 'avatar-' + id + '.png')); } catch {}
     try { await sesFor(id).clearStorageData(); } catch {}

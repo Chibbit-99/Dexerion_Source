@@ -281,3 +281,30 @@ describe('hierarchical Netscape bookmark transfer', () => {
     assert.deepEqual(before, copy);
   });
 });
+
+const { MAX_RULES, popupRuleOrigin, popupBlockList, blocksSeparatePopup } =
+  require('../../code/src/main/site-popups');
+
+it('site popup rules accept exact web origins only and normalize default ports', () => {
+  for (const [raw, canonical] of [
+    [' HTTPS://Example.COM:443/ ', 'https://example.com'],
+    ['https://example.com:8443', 'https://example.com:8443'],
+    ['http://127.0.0.1:9000', 'http://127.0.0.1:9000'],
+    ['http://[::1]:8080/', 'http://[::1]:8080'],
+    ['https://bücher.example', 'https://xn--bcher-kva.example'],
+  ]) assert.equal(popupRuleOrigin(raw), canonical);
+  for (const bad of ['example.com', 'https://a/path', 'https://a/?q=1', 'https://a/#fragment', 'https://*.example',
+    'https://%2a.example', 'https://user:pass@a', 'https://a\\path', 'file:///a', 'dexerion://privacy',
+    'data:text/html,site', 'https://abc\tde', {}, null]) assert.equal(popupRuleOrigin(bad), null, String(bad));
+  assert.deepEqual([...popupBlockList(['https://A:443', 'https://a/', null])], ['https://a']);
+  assert.equal(popupBlockList(Array.from({ length: MAX_RULES + 5 }, (_x, i) => 'https://example.test:' + (1000 + i))).size, MAX_RULES);
+});
+
+it('site rules can only deny separate pop-ups at the exact top-level opener origin', () => {
+  const blocks = popupBlockList(['https://example.com:8443']);
+  for (const kind of ['popup', 'popup-hidden']) assert.equal(blocksSeparatePopup(blocks, kind, 'https://example.com:8443/page?q=some#text'), true);
+  for (const kind of ['tab-foreground', 'tab-background', 'ignore']) assert.equal(blocksSeparatePopup(blocks, kind, 'https://example.com:8443'), false);
+  for (const origin of ['https://example.com', 'https://sub.example.com:8443', 'http://example.com:8443', 'about:blank',
+    'blob:https://example.com:8443/a', 'dexerion://privacy', null]) assert.equal(blocksSeparatePopup(blocks, 'popup', origin), false);
+  assert.equal(blocksSeparatePopup(popupBlockList([]), 'popup', 'https://example.com:8443'), false);
+});

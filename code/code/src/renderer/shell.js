@@ -1427,7 +1427,17 @@ function menuAction(m) {
   const url = act && act.url;
   if (m === 'find-page') openPageFind();
   if (m === 'command-palette' || m === 'tab-search') openCommands(m === 'tab-search');
-  if (m === 'privacy' || m === 'reading') window.dexerion.invoke('dex:new-tab', 'dexerion://' + m, false).catch(err => commandStatus(err.message));
+  if (m === 'privacy' || m === 'reading') {
+    let origin = '';
+    if (m === 'privacy') {
+      try {
+        const source = new URL(url);
+        if (['http:', 'https:'].includes(source.protocol)) origin = source.origin;
+      } catch {}
+    }
+    const target = 'dexerion://' + m + (origin ? '?popupOrigin=' + encodeURIComponent(origin) : '');
+    window.dexerion.invoke('dex:new-tab', target, false).catch(err => commandStatus(err.message));
+  }
   if (m === 'site-autoplay') {
     let host = '';
     try {
