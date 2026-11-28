@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Dexerion — Private Window</title>
+<link rel="stylesheet" href="private.css">
+<script src="private.js" defer></script>
+</head><body>
+<header class="chrome" aria-label="Private browser controls">
+  <div class="tabline">
+    <span class="mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z"/></svg>Private</span>
+    <div id="tabs" role="tablist" aria-label="Private tabs"></div>
+    <button type="button" id="new-tab" aria-label="New private tab" title="New private tab (Ctrl+T)">＋</button>
+  </div>
+  <form id="navigation">
+    <button type="button" id="back" aria-label="Back" disabled>‹</button>
+    <button type="button" id="forward" aria-label="Forward" disabled>›</button>
+    <button type="button" id="refresh" aria-label="Reload" disabled>↻</button>
+    <input id="address" type="text" inputmode="url" aria-label="Private address and search" placeholder="Search or enter a web address" autocomplete="off" spellcheck="false">
+    <button type="submit" id="go" title="Open address or search" aria-label="Go">→</button>
+  </form>
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+</header>
+<main id="start" class="start">
+  <section>
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/></svg></div>
+    <p class="eyebrow">DEXERION / PRIVATE</p>
+    <h1>Browse in a private window</h1>
+    <p>Private tabs don’t appear in normal browsing history. Private windows share temporary cookies and site data, kept separately from your regular windows until you close the last private window.</p>
+    <p>Private mode doesn’t hide you from websites, your network, or your device. Bookmarks, saved passwords, extensions, downloads and Dexerion AI aren’t available here.</p>
+    <button type="button" id="another-window">New private window</button>
+  </section>
+</main>
+</body></html>

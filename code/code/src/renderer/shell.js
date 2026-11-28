@@ -1272,10 +1272,20 @@ function menuAction(m) {
   if (m === 'find-page') openPageFind();
   if (m === 'command-palette' || m === 'tab-search') openCommands(m === 'tab-search');
   if (m === 'privacy' || m === 'reading') window.dexerion.invoke('dex:new-tab', 'dexerion://' + m, false).catch(err => commandStatus(err.message));
+  if (m === 'site-autoplay') {
+    let host = '';
+    try {
+      const page = new URL(url);
+      if (['http:', 'https:'].includes(page.protocol)) host = page.hostname;
+    } catch {}
+    const target = 'dexerion://privacy' + (host ? '?autoplayHost=' + encodeURIComponent(host) : '') + '#autoplay';
+    window.dexerion.invoke('dex:new-tab', target, false).catch(err => commandStatus(err.message));
+  }
   if (browserCommands.has(m)) window.dexerion.invoke('dex:browser-command', m)
     .then(result => commandStatus(result?.error || result?.message)).catch(err => commandStatus(err.message));
   if (m === 'new-tab') window.dexerion.invoke('dex:new-tab', 'dexerion://newtab', false);
   if (m === 'new-window') window.dexerion.invoke('dex:new-window');
+  if (m === 'new-private-window') window.dexerion.invoke('dex:new-private-window').catch(() => {});
   if (m === 'close-tab') window.dexerion.invoke('dex:close-tab', S.active);
   if (m === 'reopen-tab') window.dexerion.invoke('dex:reopen-closed');
   if (m === 'reload') window.dexerion.invoke('dex:nav', S.active, 'reload');
@@ -1325,7 +1335,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'f' && !e.shiftKey) { e.preventDefault(); menuAction('find-page'); }
   else if (k === 'k' && !e.shiftKey) { e.preventDefault(); menuAction('command-palette'); }
   else if (k === 'e' && e.shiftKey) { e.preventDefault(); menuAction('tab-search'); }
-  else if (k === 'p' && !e.shiftKey) { e.preventDefault(); menuAction('print'); }
+  else if (k === 'p') { e.preventDefault(); menuAction(e.shiftKey ? 'new-private-window' : 'print'); }
   else if (k === 's' && !e.shiftKey) { e.preventDefault(); menuAction('save-page'); }
   else if (k === 't' && !e.shiftKey) { e.preventDefault(); menuAction('new-tab'); }
   else if (k === 'w') { e.preventDefault(); menuAction('close-tab'); }

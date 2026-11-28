@@ -13,6 +13,7 @@ function buildAppMenu({ browser }) {
       submenu: [
         { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => activeTab('new-tab') },
         { label: 'New window', accelerator: 'CmdOrCtrl+N', click: () => browser.newWindow() },
+        { label: 'New private window', accelerator: 'CmdOrCtrl+Shift+P', click: () => browser.newPrivateWindow() },
         { label: 'Bookmark this page', accelerator: 'CmdOrCtrl+D', click: () => activeTab('bookmark') },
         { label: 'Bookmark all tabs', accelerator: 'CmdOrCtrl+Shift+D', click: () => activeTab('bookmark-all-tabs') },
         { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: () => activeTab('close-tab') },
