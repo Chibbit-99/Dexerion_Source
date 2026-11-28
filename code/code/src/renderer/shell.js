@@ -1178,42 +1178,100 @@ const workspaceDialog = $('#workspace-dialog');
 const workspaceInput = $('#workspace-input');
 const workspaceError = $('#workspace-error');
 const workspaceForm = $('#workspace-create');
-let workspaceBusy = false;
+const workspaceEdit = $('#workspace-edit');
+const workspaceEditName = $('#workspace-edit-name');
+const workspaceRemove = $('#workspace-remove');
+let workspaceBusy = false, workspaceMode = 'picker', managedWorkspace;
 
 function workspaceErrorText(message) {
   workspaceError.textContent = message;
   workspaceError.hidden = !message;
 }
-async function changeWorkspace(action, value) {
-  if (workspaceBusy) return;
-  workspaceBusy = true;
+function showWorkspaceMode(mode) {
+  workspaceMode = mode;
+  $('#workspace-picker').hidden = mode !== 'picker';
+  workspaceEdit.hidden = mode !== 'edit';
+  workspaceRemove.hidden = mode !== 'remove';
   workspaceErrorText('');
-  try {
-    const result = await window.dexerion.invoke(action, value);
-    if (!result || result.error) return workspaceErrorText(result?.error || 'Workspace is no longer available.');
-    workspaceDialog.close();
-  } catch {
-    workspaceErrorText('Could not update the workspace.');
-  } finally { workspaceBusy = false; }
 }
-$('#workspace-btn').onclick = () => {
-  if (!S || commandDialog.open || workspaceDialog.open) return;
+function showWorkspacePicker(focusId = S?.activeWorkspace, manage = false) {
+  showWorkspaceMode('picker');
   const list = $('#workspace-list');
-  list.replaceChildren(...(S.workspaces || []).map(w => {
+  const rows = [];
+  let focus;
+  for (const w of S?.workspaces || []) {
+    const row = document.createElement('div');
+    row.className = 'workspace-row';
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = w.name;
     if (w.id === S.activeWorkspace) button.setAttribute('aria-current', 'true');
-    button.onclick = () => changeWorkspace('dex:workspace-switch', w.id);
-    return button;
-  }));
-  workspaceInput.value = '';
+    button.onclick = () => changeWorkspace('dex:workspace-switch', [w.id]);
+    row.append(button);
+    if (w.id === focusId) focus = button;
+    if (w.id !== 'main') {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'workspace-manage';
+      edit.setAttribute('aria-label', 'Manage workspace: ' + w.name);
+      edit.title = 'Manage workspace';
+      edit.textContent = '⋯';
+      edit.onclick = () => {
+        if (workspaceBusy) return;
+        managedWorkspace = w;
+        showWorkspaceMode('edit');
+        workspaceEditName.value = w.name;
+        workspaceEditName.focus();
+        workspaceEditName.select();
+      };
+      row.append(edit);
+      if (w.id === focusId && manage) focus = edit;
+    }
+    rows.push(row);
+  }
+  list.replaceChildren(...rows);
+  (focus || list.querySelector('[aria-current]') || workspaceInput).focus();
+}
+async function changeWorkspace(action, args, returnToPicker) {
+  if (workspaceBusy) return;
+  workspaceBusy = true;
+  workspaceDialog.setAttribute('aria-busy', 'true');
   workspaceErrorText('');
+  try {
+    const result = await window.dexerion.invoke(action, ...args);
+    if (!result || result.error) return workspaceErrorText(result?.error || 'Workspace is no longer available.');
+    if (returnToPicker) {
+      await refresh();
+      showWorkspacePicker(action === 'dex:workspace-rename' ? args[0] : undefined);
+    } else workspaceDialog.close();
+  } catch {
+    workspaceErrorText('Could not update the workspace.');
+  } finally {
+    workspaceBusy = false;
+    workspaceDialog.removeAttribute('aria-busy');
+  }
+}
+function workspaceGoBack() {
+  if (workspaceMode === 'remove') {
+    showWorkspaceMode('edit');
+    $('#workspace-remove-open').focus();
+  } else showWorkspacePicker(managedWorkspace?.id, true);
+}
+$('#workspace-btn').onclick = () => {
+  if (!S || commandDialog.open || workspaceDialog.open) return;
+  managedWorkspace = null;
+  workspaceInput.value = '';
   workspaceDialog.showModal();
+  showWorkspacePicker();
   window.dexerion.invoke('dex:command-palette-visible', true).catch(() => {});
-  list.querySelector('[aria-current]')?.focus();
 };
-$('#workspace-close').onclick = () => workspaceDialog.close();
+$('#workspace-close').onclick = () => { if (!workspaceBusy) workspaceDialog.close(); };
+workspaceDialog.addEventListener('cancel', e => {
+  if (workspaceBusy || workspaceMode !== 'picker') {
+    e.preventDefault();
+    if (!workspaceBusy) workspaceGoBack();
+  }
+});
 workspaceDialog.addEventListener('close', () => {
   if (!workspaceDialog.open && !commandDialog.open) {
     window.dexerion.invoke('dex:command-palette-visible', false).catch(() => {});
@@ -1222,8 +1280,24 @@ workspaceDialog.addEventListener('close', () => {
 });
 workspaceForm.addEventListener('submit', e => {
   e.preventDefault();
-  changeWorkspace('dex:workspace-create', workspaceInput.value);
+  changeWorkspace('dex:workspace-create', [workspaceInput.value]);
 });
+workspaceEdit.addEventListener('submit', e => {
+  e.preventDefault();
+  if (managedWorkspace) changeWorkspace('dex:workspace-rename', [managedWorkspace.id, workspaceEditName.value], true);
+});
+$('#workspace-edit-back').onclick = () => { if (!workspaceBusy) workspaceGoBack(); };
+$('#workspace-remove-open').onclick = () => {
+  if (workspaceBusy || !managedWorkspace) return;
+  const note = $('#workspace-remove-note');
+  note.textContent = 'Remove “' + managedWorkspace.name + '”? All its tabs will move to Main. No tabs will close.';
+  showWorkspaceMode('remove');
+  note.focus();
+};
+$('#workspace-remove-cancel').onclick = () => { if (!workspaceBusy) workspaceGoBack(); };
+$('#workspace-remove-confirm').onclick = () => {
+  if (managedWorkspace) changeWorkspace('dex:workspace-remove', [managedWorkspace.id], true);
+};
 
 const commandDialog = $('#command-dialog');
 const commandQuery = $('#command-query');

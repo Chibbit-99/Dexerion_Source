@@ -154,3 +154,143 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     }
   }
 });
+
+test('workspaces can be renamed or safely removed without closing or waking their tabs', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-workspace-manage-'));
+  const research = '11221122-1100-1100-1100-112211221122';
+  const other = '33443344-3300-3300-3300-334433443344';
+  const hits = [];
+  const titles = { '/main': 'Main fixture', '/group-a': 'Group A', '/group-b': 'Group B', '/pin': 'Shared pin', '/current': 'Current fixture' };
+  const server = http.createServer((req, res) => {
+    if (titles[req.url]) hits.push(req.url);
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+    res.end('<!doctype html><title>' + (titles[req.url] || 'Fixture') + '</title><p>Workspace fixture</p>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+    onboardingDecision: 'finished', restoreSession: true, welcomeDaily: false,
+  }));
+  const tab = (url, workspaceId, extra = {}) => ({ url: base + url, workspaceId, title: titles[url], ...extra });
+  fs.writeFileSync(path.join(profile, 'tabs.json'), JSON.stringify({ windows: [{
+    accountId: 'default', activeIndex: 4, activeWorkspace: other,
+    workspaces: [
+      { id: 'main', name: 'Main', activeIndex: 0 }, { id: research, name: 'Research', activeIndex: 2 },
+      { id: other, name: 'Other', activeIndex: 4 },
+    ],
+    tabs: [tab('/main', 'main'), tab('/group-a', research, { groupId: 'same' }),
+      tab('/group-b', research, { groupId: 'same' }), tab('/pin', research, { pinned: true }), tab('/current', other)],
+    groups: [{ id: 'same', name: 'Keep this group', color: 'blue' }],
+  }] }));
+
+  let run;
+  const invoke = (channel, ...args) => run.win.evaluate(([name, values]) => window.dexerion.invoke(name, ...values), [channel, args]);
+  const state = () => invoke('dex:get-state');
+  const active = async () => { const s = await state(); return s.tabs.find(t => t.id === s.active)?.url; };
+  const currentPageId = () => run.app.evaluate(({ webContents }, url) =>
+    webContents.getAllWebContents().find(wc => wc.getURL() === url)?.id, base + '/current');
+  const dialog = () => run.win.getByRole('dialog', { name: 'Workspaces' });
+  const picker = () => run.win.getByRole('button', { name: 'Workspaces', exact: true });
+  const manage = name => dialog().getByRole('button', { name: 'Manage workspace: ' + name, exact: true });
+  const removePrompt = () => dialog().getByRole('region', { name: 'Confirm workspace removal' });
+  const editRemove = () => dialog().getByRole('button', { name: 'Remove workspace…', exact: true });
+  async function open() {
+    await picker().click();
+    await expect(dialog()).toBeVisible();
+  }
+  async function dismiss() {
+    await dialog().getByRole('button', { name: 'Close workspaces' }).click();
+    await expect(dialog()).toBeHidden();
+    await expect(picker()).toBeFocused();
+  }
+  async function switchTo(name) {
+    await open();
+    await dialog().getByRole('button', { name, exact: true }).click();
+    await expect(dialog()).toBeHidden();
+    await expect(picker()).toHaveAttribute('title', 'Workspaces: ' + name);
+  }
+  async function launch() {
+    hits.length = 0;
+    run = await launchDexerion({ attempts: 1, profile });
+    await expect.poll(active).toBe(base + '/current');
+    await expect.poll(() => hits.slice()).toEqual(['/current']);
+  }
+  async function restart() {
+    await run.app.close();
+    run = null;
+    await launch();
+  }
+
+  try {
+    await launch();
+    await open();
+    await expect(manage('Main')).toHaveCount(0);
+    await manage('Research').focus();
+    await manage('Research').press('Enter');
+    const nameInput = dialog().getByRole('textbox', { name: 'Workspace name' });
+    await expect(nameInput).toBeFocused();
+    await nameInput.fill('  main  ');
+    await nameInput.press('Enter');
+    await expect(dialog().getByRole('status')).toHaveText('A workspace already has that name.');
+    await nameInput.fill('  Renamed research  ');
+    await nameInput.press('Enter');
+    await expect(dialog().getByRole('button', { name: 'Renamed research', exact: true })).toBeFocused();
+    expect((await state()).workspaces).toContainEqual({ id: research, name: 'Renamed research' });
+    await dismiss();
+    await restart();
+    const before = await currentPageId();
+    await open();
+    await manage('Renamed research').click();
+    await editRemove().click();
+    await expect(removePrompt()).toContainText('All its tabs will move to Main. No tabs will close.');
+    await removePrompt().getByRole('button', { name: 'Keep workspace', exact: true }).click();
+    await expect(editRemove()).toBeFocused();
+    await dialog().getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(manage('Renamed research')).toBeFocused();
+    await manage('Renamed research').click();
+    await editRemove().click();
+    await removePrompt().getByRole('button', { name: 'Remove workspace', exact: true }).click();
+    await expect(manage('Renamed research')).toHaveCount(0);
+    await expect(dialog().getByRole('button', { name: 'Other', exact: true })).toBeFocused();
+    await dismiss();
+    expect(await currentPageId()).toBe(before);
+    expect(hits).toEqual(['/current']);
+    expect((await state()).activeWorkspace).toBe(other);
+
+    await switchTo('Main');
+    await expect.poll(active).toBe(base + '/main');
+    expect((await state()).tabs.map(t => [t.url, t.pinned, t.groupId])).toEqual([
+      [base + '/pin', true, null], [base + '/main', false, null],
+      [base + '/group-a', false, 'same'], [base + '/group-b', false, 'same'],
+    ]);
+    expect((await state()).groups).toContainEqual({ id: 'same', name: 'Keep this group', color: 'blue' });
+    await expect.poll(() => hits.slice()).toEqual(['/current', '/main']);
+    await switchTo('Other');
+    await switchTo('Main');
+    await switchTo('Other');
+
+    await open();
+    await manage('Other').click();
+    await editRemove().click();
+    await removePrompt().getByRole('button', { name: 'Remove workspace', exact: true }).click();
+    await expect(dialog().getByRole('button', { name: 'Main', exact: true })).toBeFocused();
+    await dismiss();
+    expect((await state()).activeWorkspace).toBe('main');
+    expect(await active()).toBe(base + '/current');
+    expect(await currentPageId()).toBe(before);
+    expect(hits).toEqual(['/current', '/main']);
+    await restart();
+    const final = await state();
+    expect(final.workspaces).toEqual([{ id: 'main', name: 'Main' }]);
+    expect(final.tabs).toHaveLength(5);
+    expect(final.tabs[0]).toMatchObject({ pinned: true, url: base + '/pin' });
+    expect(final.tabs.filter(t => t.groupId === 'same').map(t => t.url)).toEqual([base + '/group-a', base + '/group-b']);
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+});
