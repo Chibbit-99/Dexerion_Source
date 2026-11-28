@@ -275,17 +275,30 @@
       const s = selection(options, item.title + ' placement', [['off', 'Off'], ['inline', 'Inline'], ['popup', 'Icon / popup']]);
       s.parentElement.firstChild.textContent = item.title;
       controls.set(item.id, s);
-      s.addEventListener('change', () => {
-        prefs = preferences({ ...prefs, [item.id]: s.value });
-        try { win.localStorage.setItem(storeKey, JSON.stringify(prefs)); status.hidden = true; }
-        catch { status.hidden = false; status.textContent = 'Tool choices could not be saved on this device.'; }
-        render();
-      });
+      s.addEventListener('change', () => save({ [item.id]: s.value }));
+    }
+    function paint() {
+      for (const [id, el] of controls) el.value = prefs[id] || 'off';
+      render();
+    }
+    function save(changes) {
+      const next = preferences({ ...prefs, ...changes });
+      try {
+        win.localStorage.setItem(storeKey, JSON.stringify(next));
+        prefs = next;
+        status.hidden = true;
+        paint();
+        return true;
+      } catch {
+        status.hidden = false;
+        status.textContent = 'Tool choices could not be saved on this device.';
+        paint();
+        return false;
+      }
     }
     function read() {
       try { prefs = preferences(JSON.parse(win.localStorage.getItem(storeKey) || '{}')); } catch { prefs ||= {}; }
-      for (const [id, el] of controls) el.value = prefs[id] || 'off';
-      render();
+      paint();
     }
     closeButton.onclick = () => dismiss();
     tabstrip.addEventListener('dexerion:rail-layout', e => { expanded = e.detail.expanded; render(); });
@@ -300,6 +313,7 @@
     });
     win.addEventListener('storage', e => { if (e.key === storeKey || e.key === null) read(); });
     read();
+    return Object.freeze({ read: () => ({ ...prefs }), apply: save });
   }
 
   const api = { catalog, preferences, calculate, convert, textCounts, mount };

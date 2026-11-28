@@ -978,7 +978,7 @@ $('#rm-sound').onclick = () => {
   window.dexerion.invoke('dex:pomo-configure', { sound: cur === 'off' ? 'white' : 'off' }).catch(() => {});
 };
 const tabRail = window.DexTabRail.mount(document, window, reportChrome);
-window.DexSidebarTools.mount(document, window, tabRail, {
+window.DexSidebarToolSettings = window.DexSidebarTools.mount(document, window, tabRail, {
   timer() { if (S) updateTimer(S); },
   tasks() { queueMicrotask(() => renderTasks()); },
 });

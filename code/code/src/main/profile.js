@@ -69,6 +69,7 @@ const DEFAULT_SETTINGS = {
   memoryCapMB: 2048,
   // Show the welcome page when Dexerion launches (Settings > Appearance).
   welcomeDaily: true,
+  onboardingDecision: null, // null | skipped | finished (independent of the daily welcome)
   // GPU policy: a single Adaptive mode (src/main/adaptive-power.js). Legacy
   // off/balanced/full preferences are migrated to 'adaptive' on load.
   gpuMode: 'adaptive',
