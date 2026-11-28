@@ -4039,6 +4039,12 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       return { ok: true, message: next === prev ? 'Already in your reading list' : 'Saved to reading list' };
     }
+    if (action === 'json-view') {
+      const tabId = st.active;
+      if (st.preview || st.private || st.htmlFullscreen) return { ok: false, error: 'JSON view is unavailable in this window.' };
+      return require('./json-view').showJsonView(wc, () =>
+        st.active === tabId && st.tabs.get(tabId)?.view?.webContents === wc && !st.htmlFullscreen);
+    }
     if (action === 'print') { wc.print(); return { ok: true }; }
     if (['zoom-in', 'zoom-out', 'zoom-reset'].includes(action)) {
       const delta = action === 'zoom-in' ? 0.1 : -0.1;

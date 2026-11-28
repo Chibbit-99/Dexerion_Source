@@ -1493,7 +1493,7 @@ const commandQuery = $('#command-query');
 const commandResults = $('#command-results');
 let commandActions;
 let commandTabsOnly = false, commandTabs = [], commandFetch = 0, commandItems = [], commandIndex = 0, commandStatusTimer, commandReturnFocus;
-const browserCommands = new Set(['bookmark-all-tabs', 'reader', 'save-reading', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
+const browserCommands = new Set(['bookmark-all-tabs', 'reader', 'save-reading', 'json-view', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
 
 function commandStatus(text) {
   if (!text) return;
