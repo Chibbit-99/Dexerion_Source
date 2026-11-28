@@ -9,6 +9,8 @@ on:
       - 'code/build/electron-builder.json'
       - 'code/build/installer/**'
       - 'code/build/e2e/app.js'
+      - 'code/build/e2e/appimage-smoke.spec.js'
+      - 'code/build/scripts/test-appimage-smoke.sh'
       - 'code/build/e2e/sidebar-tools.spec.js'
       - 'code/build/e2e/sidebar-settings.js'
       - 'code/build/e2e/bookmark-bar.spec.js'
@@ -192,6 +194,9 @@ jobs:
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" DEX_E2E_DESKTOP_PIXELS=1 xvfb-run -a sh -c 'openbox & npx --no-install playwright test e2e/split-view.spec.js'
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
+      - name: Smoke-test the actual Ubuntu AppImage launcher without FUSE
+        if: runner.os == 'Linux'
+        run: bash scripts/test-appimage-smoke.sh ./dist/*.AppImage
       - name: Install and smoke-test the Windows package
         if: runner.os == 'Windows'
         shell: pwsh
@@ -227,7 +232,7 @@ jobs:
       - name: Install the package and desktop test prerequisites
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends xvfb xauth openbox python3 libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation dbus-x11 gnome-keyring libsecret-1-0 ./linux-packages/*.deb
+          apt-get install -y --no-install-recommends xvfb xauth openbox python3 libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation dbus-x11 gnome-keyring libsecret-1-0 libfuse2 ./linux-packages/*.deb
           test -x "$(command -v dexerion)"
       - name: Launch the installed app and exercise the sidebar
         working-directory: code/build
@@ -236,6 +241,9 @@ jobs:
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" DEX_E2E_DESKTOP_PIXELS=1 xvfb-run -a sh -c 'openbox & npx --no-install playwright test e2e/split-view.spec.js'
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
+      - name: Smoke-test the actual Debian AppImage launcher without FUSE
+        working-directory: code/build
+        run: bash scripts/test-appimage-smoke.sh ../../linux-packages/*.AppImage
 
   release:
     name: Publish GitHub Release
