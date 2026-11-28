@@ -4,6 +4,7 @@ const { expect } = require('@playwright/test');
 const http = require('node:http');
 const fs = require('node:fs');
 const { launchDexerion } = require('./app');
+const { compareDesktopPixel } = require('./desktop-pixel-fixture');
 
 // A synthetic first response waits for the browser to detach its view. A
 // distinct paint color and document title prevent a stale pre-navigation
@@ -82,6 +83,20 @@ async function checkBackgroundPaint({ minimize = false } = {}) {
       if (flag) owner.minimize();
       else { owner.restore(); owner.focus(); }
     }, minimize);
+    const reportDesktop = async (stage, current) => {
+      if (!minimize) return; // Linux uses a real WM for this variant.
+      const url = origin + '/pending';
+      let result = await compareDesktopPixel(app, url, current.pixel);
+      if (result?.status === 'mismatch') {
+        // Do not call a single late desktop frame evidence of a persistent gap.
+        await new Promise(resolve => setTimeout(resolve, 200));
+        const repeat = await compareDesktopPixel(app, url, current.pixel);
+        if (repeat && repeat.status !== 'unavailable') {
+          result = { ...repeat, firstStatus: result.status, firstDesktop: result.desktop };
+        }
+      }
+      if (result) console.log('Desktop pixel diagnostic:', JSON.stringify({ stage, ...result }));
+    };
     const expectFit = ({ bounds, content }) => {
       expect(bounds.x).toBeGreaterThan(0);
       expect(bounds.y).toBeGreaterThan(0);
@@ -133,14 +148,18 @@ async function checkBackgroundPaint({ minimize = false } = {}) {
     await expect.poll(() => snapshot('/pending', true), { message: 'switching back paints the new green tab surface' }).toMatchObject({
       id: original.id, title: 'Committed in the background', attached: true, visible: true, color: 'green',
     });
-    expectFit(await snapshot('/pending'));
+    const selected = await snapshot('/pending', true);
+    expectFit(selected);
+    await reportDesktop('restored and selected', selected);
     expect(await snapshot('/other')).toMatchObject({ attached: false, visible: false });
 
     await win.getByRole('button', { name: 'Reload page' }).click();
     await expect.poll(() => snapshot('/pending', true), { message: 'reload commits and paints an independent amber response' }).toMatchObject({
       id: original.id, title: 'Fresh response after reload', attached: true, visible: true, loading: false, color: 'amber',
     });
-    expectFit(await snapshot('/pending'));
+    const refreshed = await snapshot('/pending', true);
+    expectFit(refreshed);
+    await reportDesktop('refreshed', refreshed);
     expect(requests).toBe(2);
   } finally {
     fixture.closeAllConnections();
