@@ -1,0 +1,73 @@
+name: Dexerion paired resource benchmark
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/resource-benchmark.yml'
+      - 'code/build/scripts/bench-resources.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-latest
+            target: win
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      RELEASE_VERSION: '1.0.0-benchmark'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 716a4529b601f26f81b91448c74f0707c5fe46a5
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            candidate/code/build/package-lock.json
+            baseline/code/build/package-lock.json
+      - name: Install Linux desktop and packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libarchive-tools libfuse2t64 rpm
+      - name: Build both revisions with identical tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          for revision in baseline candidate; do
+            echo "::group::Build $revision"
+            (
+              cd "$revision/code/build"
+              npm ci --no-audit --no-fund
+              node ../../../candidate/.github/packaging/config.cjs
+              npx --no-install electron-builder --${{ matrix.target }} --x64 --config electron-builder.ci.json --publish never
+            )
+            echo '::endgroup::'
+          done
+      - name: Measure both Linux packages on the same runner
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node candidate/code/build/scripts/bench-resources.cjs
+      - name: Measure both Windows packages on the same runner
+        if: runner.os == 'Windows'
+        run: node candidate/code/build/scripts/bench-resources.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dexerion-resources-${{ matrix.target }}
+          path: dexerion-resources.json
+          if-no-files-found: warn
+          retention-days: 14
