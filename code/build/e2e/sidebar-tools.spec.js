@@ -137,3 +137,89 @@ test('the local tool catalog opens from compact mode', async () => {
     fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+test('Now Playing uses native audio for the current window only while its tool is visible', async () => {
+  const http = require('node:http');
+  const rate = 16000;
+  const tone = Buffer.alloc(44 + rate * 2);
+  tone.write('RIFF', 0); tone.writeUInt32LE(tone.length - 8, 4); tone.write('WAVEfmt ', 8);
+  tone.writeUInt32LE(16, 16); tone.writeUInt16LE(1, 20); tone.writeUInt16LE(1, 22);
+  tone.writeUInt32LE(rate, 24); tone.writeUInt32LE(rate * 2, 28);
+  tone.writeUInt16LE(2, 32); tone.writeUInt16LE(16, 34); tone.write('data', 36);
+  tone.writeUInt32LE(tone.length - 44, 40);
+  for (let i = 0; i < rate; i++) tone.writeInt16LE(Math.round(Math.sin(i * Math.PI * 880 / rate) * 7000), 44 + i * 2);
+  const fixture = http.createServer((req, res) => {
+    if (req.url === '/tone.wav') { res.writeHead(200, { 'Content-Type': 'audio/wav' }); res.end(tone); return; }
+    const quiet = req.url === '/quiet';
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<!doctype html><title>' + (quiet ? 'Muted fixture' : 'Audio fixture') +
+      '</title><audio preload="auto" loop ' + (quiet ? 'muted ' : '') + 'src="/tone.wav"></audio>');
+  });
+  await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + fixture.address().port;
+  let run;
+  try {
+    run = await launchDexerion({ attempts: 1 });
+    const { app, win } = run;
+    const settings = sidebarSettings(run);
+    const invoke = (ch, ...args) => win.evaluate(([name, values]) => window.dexerion.invoke(name, ...values), [ch, args]);
+    const nativeAudio = (path, command) => app.evaluate(({ webContents }, [url, command]) => {
+      const wc = webContents.getAllWebContents().find(item => item.getURL() === url);
+      if (!wc) return null;
+      if (command === 'play') return wc.executeJavaScript('document.querySelector("audio").play().then(() => true)', true);
+      if (command === 'pause') return wc.executeJavaScript('document.querySelector("audio").pause()');
+      return { audible: wc.isCurrentlyAudible(), muted: wc.isAudioMuted(), listeners: wc.listenerCount('audio-state-changed') };
+    }, [origin + path, command]);
+    await settings.open();
+    expect(await settings.get('Now Playing placement')).toBe('off');
+    await settings.set('Sidebar mode', 'expanded');
+    await settings.set('Now Playing placement', 'popup');
+    await settings.close();
+    const icon = win.getByRole('button', { name: 'Open Now Playing', exact: true });
+    const dialog = win.getByRole('dialog', { name: 'Now Playing' });
+    await expect(icon).toBeVisible();
+
+    const audio = await invoke('dex:new-tab', origin + '/play', false);
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ listeners: 0 });
+    expect(await nativeAudio('/play', 'play')).toBe(true);
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ audible: true, listeners: 0 });
+    await invoke('dex:new-tab', origin + '/quiet', false);
+    await expect.poll(() => nativeAudio('/quiet')).not.toBeNull();
+    expect(await nativeAudio('/quiet', 'play')).toBe(true);
+    await invoke('dex:new-tab', 'about:blank', false);
+
+    await icon.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Audio fixture');
+    await expect(dialog).not.toContainText('Muted fixture');
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ listeners: 1 });
+    await dialog.getByRole('button', { name: 'Mute Audio fixture' }).click();
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ muted: true });
+    await expect(dialog).toContainText('Muted');
+    await dialog.getByRole('button', { name: 'Unmute Audio fixture' }).click();
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ audible: true, muted: false });
+    await dialog.getByRole('button', { name: 'Switch to Audio fixture' }).click();
+    await expect.poll(async () => (await invoke('dex:get-state')).active).toBe(audio);
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ listeners: 0 });
+
+    await settings.open();
+    await settings.set('Now Playing placement', 'inline');
+    await settings.close();
+    const panel = win.locator('#sidebar-tool-inline').getByRole('region', { name: 'Now Playing' });
+    await expect(panel).toContainText('Audio fixture');
+    await nativeAudio('/play', 'pause');
+    await expect(panel.getByRole('status')).toHaveText('No tabs are playing audio in this window.');
+    await settings.open();
+    await settings.set('Now Playing placement', 'off');
+    await settings.close();
+    await expect(panel).toBeHidden();
+    await expect.poll(() => nativeAudio('/play')).toMatchObject({ listeners: 0 });
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      if (run) fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      await new Promise(resolve => fixture.close(resolve));
+    }
+  }
+});

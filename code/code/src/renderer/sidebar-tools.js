@@ -11,6 +11,7 @@
     ['clock', 'World clock', 'M3 12h18m-9-9c2 2 3 5 3 9s-1 7-3 9c-2-2-3-5-3-9s1-7 3-9Zm9 9a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'],
     ['random', 'Dice and coin', 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 4h.01M12 12h.01M16 16h.01'],
     ['text', 'Text tools', 'M3 5h18M12 5v14m-4 0h8'],
+    ['nowPlaying', 'Now Playing', 'M3 12h2m2-4v8m4-12v16m4-12v8m4-6v4m2-2h1'],
   ].map(([id, title, iconPath]) => Object.freeze({ id, title, iconPath })));
   const storeKey = 'dexerion.sidebarTools.v1';
   const notesKey = 'dexerion.sidebarTools.notes.v1';
@@ -188,8 +189,64 @@
       button(actions, 'UPPERCASE', () => { t.value = t.value.toLocaleUpperCase().slice(0, t.maxLength); update(); });
       button(actions, 'lowercase', () => { t.value = t.value.toLocaleLowerCase().slice(0, t.maxLength); update(); });
     }
+    function nowPlayingBody(body) {
+      const status = make('div', 'No tabs are playing audio in this window.');
+      status.className = 'sidebar-media-status';
+      status.setAttribute('role', 'status');
+      const list = make('ul');
+      list.className = 'sidebar-media-list';
+      body.append(status, list);
+      const rows = new Map();
+      let watching = false;
+      const bridge = win.dexerion;
+      const run = (id, action) => bridge.invoke('dex:now-playing-action', id, action)
+        .then(ok => { if (ok && action === 'switch' && active === 'nowPlaying') dismiss(false); })
+        .catch(() => {});
+      bridge.on('dex:now-playing-state', items => {
+        if (!watching) return;
+        const keep = new Set(items.map(item => item.id));
+        for (const [id, row] of rows) {
+          if (!keep.has(id)) { row.root.remove(); rows.delete(id); }
+        }
+        for (const item of items) {
+          let row = rows.get(item.id);
+          if (!row) {
+            const root = make('li'), title = make('strong'), detail = make('span');
+            const actions = make('div');
+            actions.className = 'sidebar-tool-actions';
+            root.append(title, detail, actions);
+            const go = button(actions, 'Switch tab', () => run(item.id, 'switch'));
+            const mute = button(actions, 'Mute', () => run(item.id, row.muted ? 'unmute' : 'mute'));
+            row = { root, title, detail, go, mute, muted: false };
+            rows.set(item.id, row);
+            list.append(root);
+          }
+          row.muted = item.muted;
+          row.title.textContent = item.title;
+          row.title.title = item.title;
+          row.detail.textContent = (item.muted ? 'Muted' : 'Playing audio') + (item.active ? ' · Current tab' : '');
+          row.mute.textContent = item.muted ? 'Unmute' : 'Mute';
+          row.mute.setAttribute('aria-label', row.mute.textContent + ' ' + item.title);
+          row.go.disabled = item.active;
+          row.go.setAttribute('aria-label', 'Switch to ' + item.title);
+        }
+        status.textContent = items.length ? '' : 'No tabs are playing audio in this window.';
+        status.hidden = items.length > 0;
+      });
+      return show => {
+        const next = show && !doc.hidden;
+        if (next === watching) return;
+        watching = next;
+        status.hidden = false;
+        status.textContent = next ? 'Checking for audio…' : '';
+        if (!next) { rows.clear(); list.replaceChildren(); }
+        bridge.invoke('dex:now-playing-watch', next).catch(() => {
+          if (watching && next) status.textContent = 'Audio controls are unavailable.';
+        });
+      };
+    }
     const builders = { notes: notesBody, calculator: calculatorBody, units: unitsBody, stopwatch: stopwatchBody,
-      clock: worldClockBody, random: randomBody, text: textBody };
+      clock: worldClockBody, random: randomBody, text: textBody, nowPlaying: nowPlayingBody };
     function record(item) {
       if (records.has(item.id)) return records.get(item.id);
       const wrapper = make('section'); wrapper.className = 'sidebar-tool-panel'; wrapper.hidden = true;

@@ -275,6 +275,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
   const windows = new Map(); // winId -> { win, tabs: Map, order: [], active }
+  const nowPlaying = require('./now-playing').createNowPlaying(
+    (st, rows) => { if (!st.win.isDestroyed()) st.win.webContents.send('dex:now-playing-state', rows); },
+    (st, tabId) => activateTab(st.id, tabId),
+  );
   const credentialVault = createCredentialVault(safeStorage);
   const credentialSubmissions = new WeakMap(); // real normal tab WebContents
   const credentialPrompts = new Map(); // window id -> one explicit consent
@@ -1009,6 +1013,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     win.on('close', () => { try { persistAll(); } catch {} });
     win.on('closed', () => {
       clearCredentialChoice(state, null, false);
+      nowPlaying.setVisible(state, false);
       closeOptionsMenu(state);
       // Child views die with the window; drop the overlay record so a stale
       // entry can never resolve a sender to a dead window.
@@ -1053,6 +1058,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       windows.delete(id);
     });
     win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if ((_event.isMainFrame ?? mainFrame) && !(_event.isSameDocument ?? inPlace)) nowPlaying.setVisible(state, false);
       if (!mainFrame || inPlace) return;
       closeOptionsMenu(state);
       if (state.commandPaletteOpen) {
@@ -1517,6 +1523,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!background) activateTab(winId, tabId);
     layout(winId);
     pushState(winId);
+    if (background) nowPlaying.sync(st);
     return tabId;
   }
 
@@ -1562,6 +1569,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       cur.loading = true;
       try { cur.view.webContents.loadURL(cur.url).catch(() => {}); } catch {}
     }
+    nowPlaying.sync(st);
     pushState(winId);
   }
 
@@ -1576,6 +1584,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     view.setVisible(false);
     layout(winId);
     pushState(winId);
+    nowPlaying.sync(st);
     return t;
   }
 
@@ -1782,6 +1791,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (st.active) activateTab(winId, st.active);
     if (st.order.length === 0) newTab(winId, 'dexerion://newtab', false);
     else pushState(winId);
+    nowPlaying.sync(st);
     persistSoon();
   }
 
@@ -2870,6 +2880,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (!(event.isMainFrame ?? oldMainFrame)) return;
       clearCredentialChoice(windows.get(winId), wc);
       if (event.isSameDocument ?? oldInPlace) return;
+      nowPlaying.forgetDocument(wc);
       clearCredentialPrompt(windows.get(winId), wc);
       advanceTabCredential(wc, 'start', url);
       if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
@@ -2880,6 +2891,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (tab && (!tab.loading || tab.failure || tab.stalledNavigation)) {
         tabPatch(winId, tabId, { loading: true, failure: null, stalledNavigation: false });
       }
+      nowPlaying.sync(windows.get(winId));
       // A replacement navigation may begin while WebContents is already
       // loading, in which case did-start-loading need not fire again.
       armWatchdog();
@@ -2917,6 +2929,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const st = windows.get(winId);
       if (st?.htmlFullscreenTab === tabId) exitHtmlFullscreen(winId);
       markFailure('renderer', target);
+      nowPlaying.sync(st);
     });
     wc.on('did-fail-load', (_event, code, _description, failedUrl, isMainFrame) => {
       // Ignore subframe failures, displaced navigations and downloads
@@ -3904,6 +3917,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return st;
   }
 
+  function nowPlayingSender(e) {
+    const k = chromeSender(e);
+    if (!k.shell || e.senderFrame !== e.sender.mainFrame) throw new Error('denied');
+    return k.st;
+  }
+  ipcMain.handle('dex:now-playing-watch', (e, visible) => {
+    if (typeof visible !== 'boolean') return false;
+    nowPlaying.setVisible(nowPlayingSender(e), visible);
+    return true;
+  });
+  ipcMain.handle('dex:now-playing-action', (e, id, action) =>
+    nowPlaying.action(nowPlayingSender(e), id, action));
   ipcMain.handle('dex:sidebar-settings', async (e, patch = null) => {
     const st = parityPage(e, 'settings');
     const { defaults } = require('../renderer/tab-rail');
