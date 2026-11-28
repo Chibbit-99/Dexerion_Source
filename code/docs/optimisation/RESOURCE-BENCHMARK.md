@@ -8,17 +8,26 @@ both revisions. The artifacts are benchmark data only; it does not publish.
 - **Startup:** a fresh profile each time, from the test harness starting the
   packaged executable to the first request for a loopback fixture passed on the
   command line. This includes normal packaged initialization, plus harness launch
-  overhead. It is not system cold boot or time to first paint.
+  overhead. It is not system cold boot or time to first paint. A second launch
+  uses the same warmed profile and a fresh local URL; OS caches are not reset,
+  so this is a warmed restart, not an isolated measurement of Chromium caches.
 - **Memory:** at one and ten loaded tabs, after a fixed 2.5-second settling
-  interval. The workload uses ten distinct loopback hostnames and no outside
-  traffic. Linux sums PSS (shared pages are apportioned); Windows sums working
+  interval, and again after 20 seconds of inactivity with ten tabs open. The
+  workload uses ten distinct loopback hostnames and mixes rendered article
+  cards, styled charts and a table/form view without external traffic.
+  The idle checkpoint is not assumed to cross Dexerion's longer tab-sleep
+  threshold. Linux sums PSS (shared pages are apportioned); Windows sums working
   set and reports private bytes in a separate column. Compare within each OS,
   not across OSes.
+- **Recent tab switch:** time from the harness's selection command to an
+  attached, visible native view whose local document is ready. This includes
+  automation overhead and is not time to the first visible pixel.
 - **Storage:** compressed package size, unpacked application file bytes
   (excluding filesystem overhead, shortcuts and installer bookkeeping), and
   throwaway profile bytes after the trial. These are separate measurements.
 - **Repeatability:** three trials per revision with alternating order. Read the
-  raw values in the job artifacts and compare paired medians. Treat small
+  raw values in the job artifacts and compare the per-build medians alongside
+  the alternating raw pairs. Treat small
   changes within the trial spread as noise; don't extrapolate from synthetic CI
   pages to arbitrary websites or real desktop workloads.
 
@@ -61,6 +70,6 @@ outliers: Ubuntu baseline trials were 2474/230/223 ms and candidate trials
 baseline trial also reported fewer live processes at the one-tab sample.
 Treat these as initial observations, not release-wide speed claims or
 regression thresholds. Rebenchmark several runs before diagnosing the startup
-delta or claiming a memory improvement. The next methodological step is
-separating warm engine/page-cache starts from cold hosts and adding idle and
-realistic workloads.
+delta or claiming a memory improvement. This older table is the plain-page
+workload and is not directly comparable with the mixed-workload benchmark
+above.
