@@ -1162,6 +1162,7 @@ function menuAction(m) {
     .then(result => commandStatus(result?.error || result?.message)).catch(err => commandStatus(err.message));
   if (m === 'new-tab') window.dexerion.invoke('dex:new-tab', 'dexerion://newtab', false);
   if (m === 'new-window') window.dexerion.invoke('dex:new-window');
+  if (m === 'new-private-window') window.dexerion.invoke('dex:new-private-window').catch(() => {});
   if (m === 'close-tab') window.dexerion.invoke('dex:close-tab', S.active);
   if (m === 'reopen-tab') window.dexerion.invoke('dex:reopen-closed');
   if (m === 'reload') window.dexerion.invoke('dex:nav', S.active, 'reload');
@@ -1220,7 +1221,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'l') { e.preventDefault(); menuAction('focus-url'); }
   else if (k === 'r' && !e.shiftKey) { e.preventDefault(); menuAction('reload'); }
   else if (e.shiftKey && k === 'r') { e.preventDefault(); menuAction('hard-reload'); }
-  else if (k === 'n' && !e.shiftKey) { e.preventDefault(); menuAction('new-window'); }
+  else if (k === 'n') { e.preventDefault(); menuAction(e.shiftKey ? 'new-private-window' : 'new-window'); }
   else if (k === 'd') { e.preventDefault(); menuAction(e.shiftKey ? 'bookmark-all-tabs' : 'bookmark'); }
   else if (k === 's' && e.shiftKey) { e.preventDefault(); menuAction('snip'); }
   else if (k === 'a' && e.shiftKey) { e.preventDefault(); menuAction('ai-panel'); }

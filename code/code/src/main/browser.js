@@ -849,6 +849,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return tpl.replace('%s', encodeURIComponent(t));
   }
 
+  // Private browsing does not register with the normal windows or profile.
+  // Delay loading the implementation and allocating a session until requested.
+  let privateWindows;
+  function newPrivateWindow() {
+    if (!privateWindows) {
+      privateWindows = require('./private-window').createPrivateWindows(() => ({
+        ...appearancePatch(S.settings), searchEngine: S.settings.searchEngine,
+      }));
+    }
+    return privateWindows.open();
+  }
+
   // ---------- windows (each window belongs to one account) ----------
   function newWindow(urls, accountId, saved, opts = {}) {
     const id = ++winSeq;
@@ -2675,7 +2687,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         const mod = process.platform === 'darwin' ? input.meta : input.control;
         const key = input.key.toLowerCase();
         const command = !input.alt && (mod
-          ? (input.shift ? ({ d: 'bookmark-all-tabs', e: 'tab-search', '+': 'zoom-in' })[key] : ({
+          ? (input.shift ? ({ d: 'bookmark-all-tabs', e: 'tab-search', n: 'new-private-window', '+': 'zoom-in' })[key] : ({
             f: 'find-page', k: 'command-palette', p: 'print', s: 'save-page',
             '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset',
           })[key])
@@ -4144,6 +4156,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (action === 'reload') (wasSleeping ? wc.loadURL(t.url).catch(() => {}) : wc.reload());
     if (action === 'hard-reload') wc.reloadIgnoringCache();
     if (action === 'stop') wc.stop();
+  });
+  ipcMain.handle('dex:new-private-window', e => {
+    parityShell(e);
+    return newPrivateWindow();
   });
   ipcMain.handle('dex:new-window', (e, url) => { needChrome(e); return newWindow(url ? [resolveInput(url)] : undefined); });
   ipcMain.handle('dex:omnibox-suggest', (e, q) => { const { A } = Aof(e); return suggest(A, q); });
@@ -10293,7 +10309,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
 
   return {
-    newWindow, newTab, openExternalUrl, windowCount, closeWindow, focusWindow, registerInternalProtocol, openSkinPreview, capturePreviewShots, skinDirections: () => SKIN_DIRECTIONS.map(d => ({ ...d })),
+    newWindow, newPrivateWindow, newTab, openExternalUrl, windowCount, closeWindow, focusWindow, registerInternalProtocol, openSkinPreview, capturePreviewShots, skinDirections: () => SKIN_DIRECTIONS.map(d => ({ ...d })),
     setupDownloadHandling, restoreSessionOrNewTab, persistAll, syncTheme, openExtensionPopup,
     openPopup, handleWindowOpen, popupCount() { return popupWindows.size; },
     closePopups() { for (const w of [...popupWindows]) { try { if (!w.isDestroyed()) w.close(); } catch {} } },

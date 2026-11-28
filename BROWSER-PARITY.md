@@ -7,6 +7,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Tool | Where to find it |
 | --- | --- |
 | Sidebar tools | Tab sidebar settings → Sidebar tools. Enable Focus timer, Tasks, Quick notes, Calculator, Unit converter, Stopwatch, World clock, Dice and coin, or Text tools. Pick Inline or Icon / popup. No tools are enabled by default. |
+| Private windows | Browser menu or Ctrl+Shift+N. In-memory tabs, cookies and site storage stay separate from normal browsing. No profile tools, downloads, or anonymity promise. |
 | Quick setup tour | Opens once for unseen profiles; replay from Settings. Preview appearance and choose optional sidebar tools. |
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
@@ -27,7 +28,7 @@ scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it 
 
 This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
 
-- **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
+- **Windows and tabs:** independent containers, workspaces and scheduling, split view, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
 - **Library and settings:** general-purpose nested bookmark folders and cleanup of existing duplicates, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, autoplay, notifications and site-data controls, cookie-banner rejection, password vault and autofill parity, two-factor codes, update/rollback UX, release testing and macOS packaging.
