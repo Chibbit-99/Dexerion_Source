@@ -190,6 +190,17 @@ class ProfileStore {
     }
   }
 
+  saveAccountLogins(id, logins) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'logins.json'), logins);
+      return true;
+    } catch {
+      return false; // no site, username, or credential contents in logs
+    }
+  }
+
   // Returns true when every account file was written, false when any write
   // failed (the reason stays in lastError). A silent empty catch here would
   // hide a full disk or a locked profile — the person quitting Dexerion would

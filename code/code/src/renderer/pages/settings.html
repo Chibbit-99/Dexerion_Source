@@ -420,10 +420,17 @@ function buildSkins(){
       const r=document.createElement('div');r.className='dx-row';
       const tx=document.createElement('div');tx.className='tx';
       const b=document.createElement('b');b.textContent=l.origin;
-      const sm=document.createElement('small');sm.textContent=l.username||'(no username)';
+      const sm=document.createElement('small');sm.textContent=(l.username||'(no username)')+
+        (l.legacy?' · Older entry; sign in again to enable secure autofill.':'');
       tx.append(b,sm);
       const del=document.createElement('button');del.className='btn danger';del.textContent='Delete';
-      del.onclick=async()=>{await window.dexerion.invoke('dex:login-delete',{origin:l.origin,username:l.username});loadLogins();};
+      del.onclick=async()=>{
+        try{
+          const ok=await window.dexerion.invoke('dex:login-delete',{origin:l.origin,username:l.username});
+          if(!ok)throw new Error('Could not delete this password');
+          loadLogins();
+        }catch(e){toast(e.message||'Could not delete this password',true);}
+      };
       const ctl=document.createElement('div');ctl.className='ctl';ctl.appendChild(del);
       r.append(tx,ctl);box.appendChild(r);
     });

@@ -21,6 +21,11 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 ## Next after the bug fixes
 
 - [ ] Match scTerra’s password-saving and autofill experience. Prompt automatically after a successful sign-in, save only with consent, and store encrypted credentials within the active Dexerion profile. Never share saved logins across profiles; verify origin isolation and no saving from private windows. Fix regressions in the existing manager rather than replacing what works.
+  - In progress: isolated top-level autofill, exact origin/profile scoping, an explicit save/update prompt after a qualifying login navigation, and mandatory OS-protected storage. Keep older entries visible and deletable rather than trusting their previous storage. Requires Windows, Ubuntu and Debian 12 source/installer tests with real protected storage and a separate Linux no-keyring test.
+  - Follow up on identifier-first flows and sites that sign in without a new document; do not guess that a submit event means a successful sign-in.
+
+## UI and platform compatibility
+
 
 ## UI and platform compatibility
 

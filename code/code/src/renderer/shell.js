@@ -1012,22 +1012,46 @@ $('#rm-sound').onclick = () => {
   const cur = S && S.pomodoro && S.pomodoro.sound;
   window.dexerion.invoke('dex:pomo-configure', { sound: cur === 'off' ? 'white' : 'off' }).catch(() => {});
 };
-// save-password prompt from the password manager
-window.dexerion.on('dex:login-prompt', ({ host, username }) => {
-  const bar = $('#loginbar');
-  $('#loginbar-tx').textContent = `Save password for ${username || 'this login'} on ${host}?`;
-  bar.hidden = false;
+// Consent belongs to this browser window, tab and one submitted document.
+let loginToken = null;
+let loginBarRevision = 0;
+function hideLoginBar() {
+  loginBarRevision++;
+  loginToken = null;
+  $('#loginbar').hidden = true;
+  reportChrome();
+}
+window.dexerion.on('dex:login-prompt', ({ token, host, username, update }) => {
+  loginBarRevision++;
+  loginToken = token;
+  $('#loginbar-tx').textContent = `${update ? 'Update' : 'Save'} password for ${username || 'this login'} on ${host}?`;
+  $('#loginbar-save').textContent = update ? 'Update password' : 'Save password';
+  $('#loginbar-save').hidden = false;
+  $('#loginbar').hidden = false;
   reportChrome();
 });
-$('#loginbar-save').onclick = async () => {
-  $('#loginbar').hidden = true;
+window.dexerion.on('dex:login-dismiss', token => {
+  if (token === loginToken) hideLoginBar();
+});
+$('#loginbar-save').onclick = async event => {
+  const token = loginToken;
+  if (!event.isTrusted || !token) return;
+  hideLoginBar();
+  const revision = loginBarRevision;
+  let result;
+  try { result = await window.dexerion.invoke('dex:login-save', { token, save: true }); } catch {}
+  if (revision !== loginBarRevision || result?.ok || result?.reason === 'expired') return;
+  $('#loginbar-tx').textContent = result?.reason === 'vault'
+    ? 'Password not saved. Unlock or set up your system keyring and sign in again.'
+    : 'Password not saved. Check that your Dexerion profile can be written to.';
+  $('#loginbar-save').hidden = true;
+  $('#loginbar').hidden = false;
   reportChrome();
-  await window.dexerion.invoke('dex:login-save', true).catch(() => {});
 };
 $('#loginbar-x').onclick = () => {
-  $('#loginbar').hidden = true;
-  window.dexerion.invoke('dex:login-save', false).catch(() => {});
-  reportChrome();
+  const token = loginToken;
+  hideLoginBar();
+  if (token) window.dexerion.invoke('dex:login-save', { token, save: false }).catch(() => {});
 };
 
 const findBox = $('#page-find'), findQuery = $('#page-find-query'), findCount = $('#page-find-count');
