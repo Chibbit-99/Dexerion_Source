@@ -29,6 +29,14 @@ it. Removing a workspace moves all its tabs and groups to **Main** without
 closing anything. Workspaces follow each normal window when restoring your
 session; they do not share data with private windows.
 
+## Split view
+
+Open both tabs once, then right-click the other tab in your current workspace
+and choose **Split with current tab**. Click either pane to make it the toolbar
+and keyboard target. The toolbar shows which pane is focused; click that button
+to return to one pane without closing either tab. Split view is not restored
+after a restart and ends when you choose a different tab or workspace.
+
 ## Self-test (automated, needs a display + network)
 
 ```powershell

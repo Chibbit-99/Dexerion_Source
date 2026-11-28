@@ -17,6 +17,13 @@ const login = action => '<title>Fixture sign-in</title><form method="post" actio
   '<label>Password <input id="pass" type="password" name="password" autocomplete="current-password" required></label>' +
   '<button>Sign in</button></form>';
 
+const identifierStep = (action, title = 'Sign in') => '<main><h1>' + title + '</h1><form method="post" action="' + action + '">' +
+  '<label>Email <input id="user" type="email" name="email" autocomplete="username" required></label>' +
+  '<button>Continue</button></form></main>';
+const passwordStep = '<main><h1>Sign in</h1><form method="post" action="/two-finish">' +
+  '<label>Password <input id="pass" type="password" name="password" autocomplete="current-password" required></label>' +
+  '<button>Sign in</button></form></main>';
+
 async function serve(handler) {
   const server = http.createServer(handler);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -27,22 +34,38 @@ test('explicit permission protects saved passwords, with origin, profile and pri
   const opts = process.platform === 'linux' ? { args: ['--password-store=' +
     (process.env.DEX_E2E_REQUIRE_OS_VAULT ? 'gnome-libsecret' : 'basic')] } : {};
   const secure = process.platform !== 'linux' || Boolean(process.env.DEX_E2E_REQUIRE_OS_VAULT);
+  let other;
+  const stagePosts = [];
   const endpoint = await serve((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     if (req.method === 'POST') {
-      req.resume();
+      const parts = [];
+      req.on('data', data => parts.push(data));
       req.on('end', () => {
         switch (req.url) {
+          case '/two-start':
+            stagePosts.push([...new URLSearchParams(Buffer.concat(parts).toString())]);
+            res.writeHead(303, { Location: '/two-password' }); res.end(); break;
+          case '/two-external':
+            res.writeHead(303, { Location: other.origin + '/two-password' }); res.end(); break;
+          case '/two-finish': stagePosts.push('auto-submit'); res.end('<title>Done</title>'); break;
           case '/denied': res.writeHead(401); res.end('<title>Denied</title><main>Unauthorized</main>'); break;
           case '/rejected': res.end('<title>Rejected</title><main role="alert">Incorrect password</main>' + login('/rejected')); break;
           default: res.writeHead(303, { Location: '/signed-in' }); res.end();
         }
       });
-    } else if (req.url === '/signed-in') res.end('<title>Signed in</title><main>Account home</main>');
+    } else if (req.url === '/two-password') res.end(passwordStep);
+    else if (req.url === '/two-sign-in') res.end(identifierStep('/two-start'));
+    else if (req.url === '/two-sign-in-external') res.end(identifierStep('/two-external'));
+    else if (req.url === '/newsletter') res.end(identifierStep('/two-start', 'Newsletter signup'));
+    else if (req.url === '/signed-in') res.end('<title>Signed in</title><main>Account home</main>');
     else res.end(login(req.url === '/fail' ? '/denied' : req.url === '/again' ? '/rejected' : '/accept'));
   });
-  const other = await serve((_req, res) => { res.setHeader('Content-Type', 'text/html'); res.end(login('/accept')); });
+  other = await serve((req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(req.url === '/two-password' ? passwordStep : login('/accept'));
+  });
   let run;
   try {
     run = await launchDexerion(opts);
@@ -93,7 +116,7 @@ test('explicit permission protects saved passwords, with origin, profile and pri
       return true;
     }, [url, operation, data, privateWindow]);
     const keys = (url) => active(url, 'submit', { fields: [['#user', USER], ['#pass', SECRET]] });
-    const fields = (url) => active(url, 'eval', '[document.querySelector("#user")?.value, document.querySelector("#pass")?.value]');
+    const fields = (url) => active(url, 'eval', '[document.querySelector("#user")?.value ?? null, document.querySelector("#pass")?.value ?? null]');
     const saved = () => JSON.parse(fs.readFileSync(path.join(profile, 'Accounts', 'default', 'logins.json'), 'utf8'));
     const bar = win.locator('#loginbar');
     const loginUrl = origin + '/login';
@@ -133,6 +156,86 @@ test('explicit permission protects saved passwords, with origin, profile and pri
     expect(saved()[0]).toMatchObject({ origin, username: USER, secret: { format: 'dex-os-credential-v1' } });
     expect(JSON.stringify(saved())).not.toContain(SECRET);
     expect(JSON.stringify(saved())).not.toContain(Buffer.from(SECRET).toString('base64'));
+    await navigate(win, loginUrl);
+    await expect.poll(() => fields(loginUrl)).toEqual([USER, SECRET]);
+    const choice = win.locator('#loginchoice');
+    const users = choice.getByRole('combobox');
+    const first = origin + '/two-sign-in';
+    const secondStep = origin + '/two-password';
+    const ready = url => expect.poll(() => active(url, 'eval', 'document.readyState')).toBe('complete');
+    const explicitFirst = async (url, who) => {
+      await expect.poll(() => fields(url)).toEqual(['', null]);
+      expect(await active(url, 'click', '#user')).toBe(true);
+      await expect(choice).toBeVisible();
+      const fillUsername = choice.getByRole('button', { name: 'Fill username' });
+      if (who) await users.selectOption({ label: who });
+      await fillUsername.click();
+      await expect(choice).toBeHidden();
+      await expect.poll(() => fields(url)).toEqual([who || USER, null]);
+    };
+    const finishFirst = async (url, next = secondStep) => {
+      expect(await active(url, 'click', 'form button')).toBe(true);
+      await ready(next);
+      await expect.poll(() => fields(next)).toEqual([null, '']);
+    };
+    const offerPassword = async () => {
+      expect(await active(secondStep, 'click', '#pass')).toBe(true);
+      await expect(choice).toBeVisible();
+      return choice.getByRole('button', { name: 'Fill password' });
+    };
+
+    // A real usable record already exists. Neither a direct password-only
+    // visit nor an email-only marketing form can use it.
+    await navigate(win, secondStep);
+    await expect.poll(() => fields(secondStep)).toEqual([null, '']);
+    await active(secondStep, 'click', '#pass');
+    await expect(choice).toBeHidden();
+    await navigate(win, origin + '/newsletter');
+    await active(origin + '/newsletter', 'click', '#user');
+    await expect(choice).toBeHidden();
+    expect(await fields(origin + '/newsletter')).toEqual(['', null]);
+
+    await navigate(win, first);
+    expect(await active(first, 'eval', `(async () => {
+      window.leakedStep = false;
+      window.dexerion.on('dex:credential-choice-fill', () => { window.leakedStep = true; });
+      window.dexerion.on('dex:login-choice', () => { window.leakedStep = true; });
+      document.querySelector('#user').click();
+      const denied = await window.dexerion.invoke('dex:login-choice-pick', {index: 0}).then(() => false, () => true);
+      return denied && !window.leakedStep;
+    })()`)).toBe(true);
+    await expect(choice).toBeHidden();
+    await explicitFirst(first);
+    expect(await active(first, 'eval', 'window.leakedStep')).toBe(false);
+    expect(stagePosts).toEqual([]); // clicking Fill username never submits
+    await finishFirst(first);
+    expect(stagePosts).toEqual([[['email', USER]]]); // no password ever sent from the first form
+    await active(secondStep, 'eval', 'document.querySelector("#pass").click()');
+    await expect(choice).toBeHidden();
+    const fillPassword = await offerPassword();
+    await fillPassword.click();
+    await expect(choice).toBeHidden();
+    await expect.poll(() => fields(secondStep)).toEqual([null, SECRET]);
+    expect(stagePosts).toEqual([[['email', USER]]]); // clicking Fill password never submits
+
+    // Browser navigation/GET doesn't carry the recorded selection.
+    await navigate(win, first);
+    await explicitFirst(first);
+    await navigate(win, secondStep);
+    await active(secondStep, 'click', '#pass');
+    await expect(choice).toBeHidden();
+    expect(await fields(secondStep)).toEqual([null, '']);
+
+    // A same-tab server redirect to a different origin (different port)
+    // does not carry the selected credential.
+    const cross = origin + '/two-sign-in-external';
+    const external = other.origin + '/two-password';
+    await navigate(win, cross);
+    await explicitFirst(cross);
+    await finishFirst(cross, external);
+    await active(external, 'click', '#pass');
+    await expect(choice).toBeHidden();
+
     await navigate(win, loginUrl);
     await expect.poll(() => fields(loginUrl)).toEqual([USER, SECRET]);
     // The same real local login page and a usable existing secret are visible
@@ -207,8 +310,6 @@ test('explicit permission protects saved passwords, with origin, profile and pri
     await expect.poll(() => saved().length).toBe(2);
     expect(JSON.stringify(saved())).not.toContain(ALTERNATE_SECRET);
 
-    const choice = win.locator('#loginchoice');
-    const users = choice.getByRole('combobox');
     const fill = choice.getByRole('button', { name: 'Fill login' });
     const multiplePrivateOpened = app.waitForEvent('window');
     await invoke(win, 'dex:new-private-window');
@@ -278,6 +379,33 @@ test('explicit permission protects saved passwords, with origin, profile and pri
     await expect.poll(() => fields(other.origin + '/login')).toEqual(['', '']);
     await active(other.origin + '/login', 'click', '#pass');
     await expect(choice).toBeHidden();
+    await navigate(win, loginUrl);
+    await offer(loginUrl);
+    // Switching tabs between the two pages invalidates a handoff even when
+    // the exact same tab/document regains focus. Also verify multiple records
+    // require the username choice and never select the first array item.
+    await navigate(win, first);
+    await explicitFirst(first, ALTERNATE_USER);
+    await finishFirst(first);
+    await offerPassword();
+    const transient = await invoke(win, 'dex:new-tab', 'about:blank', false);
+    await expect(choice).toBeHidden();
+    await invoke(win, 'dex:activate-tab', tabId);
+    await invoke(win, 'dex:close-tab', transient);
+    await active(secondStep, 'click', '#pass');
+    await expect(choice).toBeHidden();
+    expect(await fields(secondStep)).toEqual([null, '']);
+
+    await navigate(win, first);
+    await explicitFirst(first, ALTERNATE_USER);
+    await finishFirst(first);
+    const stale = await offerPassword();
+    await active(secondStep, 'eval', 'void (document.querySelector("#pass").value = "retain my input")');
+    await stale.click();
+    await expect(choice).toBeHidden();
+    expect(await fields(secondStep)).toEqual([null, 'retain my input']);
+    expect(stagePosts).not.toContain('auto-submit');
+
     await navigate(win, loginUrl);
     await offer(loginUrl);
     const account = await invoke(win, 'dex:account-create', { name: 'Isolated test profile' });

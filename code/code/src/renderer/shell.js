@@ -152,11 +152,19 @@ function render(s) {
   const activeWorkspace = s.workspaces?.find(w => w.id === s.activeWorkspace);
   $('#workspace-name').textContent = activeWorkspace?.name || 'Main';
   $('#workspace-btn').title = 'Workspaces: ' + (activeWorkspace?.name || 'Main');
+  const exitSplit = $('#split-exit');
+  exitSplit.hidden = !s.split;
+  if (s.split) {
+    const side = s.split[0] === s.active ? 'Left' : 'Right';
+    $('#split-side').textContent = side + ' pane';
+    exitSplit.title = 'Exit split view';
+    exitSplit.setAttribute('aria-label', 'Exit split view (' + side.toLowerCase() + ' pane focused)');
+  }
   // The design-preview query wins; otherwise follow the saved Theme setting.
   applySkin(SKIN || (s.ui && s.ui.skin) || '');
   // tabs — diffed: rebuilding mid-drag or mid-click eats the gesture, so
   // only touch the DOM when something actually changed.
-  const key = s.tabs.map(t => t.id + '|' + (t.title || '') + '|' + (t.url || '') + '|' + (t.loading ? 1 : 0) + '|' + (t.sleeping ? 1 : 0) + '|' + (t.pinned ? 1 : 0) + '|' + (t.favicon || '') + '|' + (t.groupId || '')).join('~') + '@' + s.active + '#' + ((s.groups || []).map(g => g.id + '|' + (g.name || '') + '|' + g.color).join('~'));
+  const key = s.tabs.map(t => t.id + '|' + (t.title || '') + '|' + (t.url || '') + '|' + (t.loading ? 1 : 0) + '|' + (t.sleeping ? 1 : 0) + '|' + (t.pinned ? 1 : 0) + '|' + (t.favicon || '') + '|' + (t.groupId || '')).join('~') + '@' + s.active + ':' + (s.split?.join(',') || '') + '#' + ((s.groups || []).map(g => g.id + '|' + (g.name || '') + '|' + g.color).join('~'));
   if (key !== lastTabKey && !draggingTab) {
     lastTabKey = key;
     buildTabs(s);
@@ -326,7 +334,10 @@ function tabEl(t, i, s, g) {
     title.className = 't'; title.textContent = t.title || t.url || 'New Tab';
     const select = document.createElement('button');
     select.type = 'button'; select.className = 'tab-select'; select.dataset.tabPart = 'select';
-    select.setAttribute('aria-label', title.textContent + (t.pinned ? ' (pinned)' : ''));
+    const pane = s.split?.indexOf(t.id);
+    const side = pane === 0 ? 'left' : pane === 1 ? 'right' : '';
+    if (side) d.dataset.splitSide = side;
+    select.setAttribute('aria-label', title.textContent + (t.pinned ? ' (pinned)' : '') + (side ? ' (' + side + ' pane)' : ''));
     if (t.id === s.active) select.setAttribute('aria-current', 'page');
     select.append(fav, title);
     select.onclick = () => window.dexerion.invoke('dex:activate-tab', t.id);
@@ -1090,8 +1101,9 @@ function closeLoginChoice(index) {
   hideLoginChoice();
   if (token) window.dexerion.invoke('dex:login-choice-pick', { token, index }).catch(() => {});
 }
-window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard }) => {
+window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard, mode }) => {
   loginChoiceToken = token;
+  loginChoiceFill.textContent = mode === 'identifier' ? 'Fill username' : mode === 'password' ? 'Fill password' : 'Fill login';
   $('#loginchoice-label').textContent = 'Saved logins for ' + host;
   loginChoiceUser.length = 1;
   usernames.forEach((name, index) => {
@@ -1100,8 +1112,8 @@ window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard }) =>
     option.textContent = name.replace(/[\p{Bidi_Control}\p{Cc}]/gu, '�') || 'Saved login without a username';
     loginChoiceUser.appendChild(option);
   });
-  loginChoiceUser.value = '';
-  loginChoiceFill.disabled = true;
+  loginChoiceUser.value = usernames.length === 1 ? '0' : '';
+  loginChoiceFill.disabled = !loginChoiceUser.value;
   loginChoice.hidden = false;
   reportChrome();
   if (keyboard) loginChoiceUser.focus();
@@ -1187,6 +1199,8 @@ $('#page-find-close').onclick = () => hidePageFind();
 window.dexerion.on('dex:state', state => {
   if (state?.active !== findTab) hidePageFind(false);
 });
+
+$('#split-exit').onclick = () => window.dexerion.invoke('dex:split-exit').catch(() => {});
 
 const workspaceDialog = $('#workspace-dialog');
 const workspaceInput = $('#workspace-input');
