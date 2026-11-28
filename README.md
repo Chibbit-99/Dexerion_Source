@@ -19,6 +19,14 @@ titlebar. If your desktop hides a caption button, press Alt to reach the
 **Window** menu. To switch back to the system titlebar, launch with
 `--native-titlebar` (e.g. `dexerion --native-titlebar` on Linux).
 
+## Tab workspaces
+
+Open **Workspaces** in the sidebar to name a workspace or switch to an existing
+one. Right-click an ordinary tab and choose **Move to workspace**. Pinned tabs
+stay visible in every workspace in that window, and tab search can find tabs
+across workspaces. Workspaces follow each normal window when restoring your
+session; they do not share data with private windows.
+
 ## Self-test (automated, needs a display + network)
 
 ```powershell

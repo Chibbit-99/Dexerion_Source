@@ -121,3 +121,70 @@ describe('bookmark all tabs', () => {
     assert.deepEqual(bookmarkData.tabFolders.map(f => f.name), [second.name]);
   });
 });
+
+describe('nested bookmark folders', () => {
+  const bookmarkTree = require('../../code/assets/bookmark-tree');
+  const bar = { id: 'bar-item', title: 'Toolbar favorite', url: 'https://example.com/bar/' };
+  const entry = { id: 'item', title: 'Preserve me', url: 'https://example.com/browse?q=1#about', favicon: 'data:image/png;base64,fixture' };
+  const blank = () => ({ roots: { bar: [{ ...bar }], other: [{ ...entry }] }, tabFolders: [] });
+  const create = (bookmarks, name, parentId = null) => parity.editBookmarkFolder(bookmarks, { action: 'create', name, parentId });
+  const update = (bookmarks, id, name, parentId) => parity.editBookmarkFolder(bookmarks, { action: 'update', id, name, parentId });
+
+  it('creates, renames and moves a folder subtree without rewriting the links inside it', () => {
+    const original = blank(), parent = create(original, ' Work '), child = create(parent.bookmarks, 'Reports', parent.folder.id);
+    const destination = create(child.bookmarks, 'Travel');
+    const organized = parity.placeBookmark(destination.bookmarks, entry.id, child.folder.id);
+    const changed = update(organized, parent.folder.id, 'Research', destination.folder.id);
+    const tree = bookmarkTree.build(changed.bookmarks.tabFolders);
+    assert.equal(tree.path(child.folder.id), 'Travel › Research › Reports');
+    assert.equal(changed.folder.id, parent.folder.id);
+    assert.deepEqual(changed.bookmarks.roots.other, [{ ...entry, tabFolderId: child.folder.id }]);
+    assert.deepEqual(changed.bookmarks.roots.bar, [bar]);
+    assert.deepEqual(original, blank());
+    const html = parity.exportBookmarkHtml(changed.bookmarks.roots, changed.bookmarks.tabFolders);
+    assert.match(html, /<H3>Travel<\/H3>\n<DL><p>\n<DT><H3>Research<\/H3>\n<DL><p>\n<DT><H3>Reports<\/H3>\n<DL><p>\n<DT><A HREF="https:\/\/example.com\/browse\?q=1#about">Preserve me/);
+    assert.match(html, /<H3>Bookmarks bar<\/H3>\n<DL><p>\n<DT><A HREF="https:\/\/example.com\/bar\/">Toolbar favorite/);
+    const pinned = parity.placeBookmark(changed.bookmarks, entry.id, 'bar');
+    assert.deepEqual(pinned.roots, { bar: [bar, entry], other: [] });
+    assert.equal(pinned.tabFolders.length, 3, 'user-created empty folders survive');
+    assert.equal(parity.placeBookmark(pinned, entry.id, 'bar'), pinned);
+  });
+
+  it('refuses cycles, immutable system roots, missing destinations, unsafe names and over-depth moves', () => {
+    const parent = create(blank(), 'Parent');
+    const child = create(parent.bookmarks, 'Child', parent.folder.id);
+    const data = child.bookmarks;
+    assert.throws(() => update(data, parent.folder.id, 'Parent', child.folder.id), /inside itself or one of its subfolders/);
+    assert.throws(() => update(data, parent.folder.id, 'Parent', parent.folder.id), /inside itself/);
+    for (const root of ['bar', 'other']) assert.throws(() => update(data, root, 'Moved', null), /editable/);
+    assert.throws(() => create(data, 'New', 'bar'), /destination/);
+    assert.throws(() => create(data, 'New', 'missing'), /destination/);
+    assert.throws(() => create(data, 'PARENT'), /already exists/);
+    assert.throws(() => create(data, 'Bad\u0000title'), /folder name/);
+    assert.throws(() => create(data, 'x'.repeat(121)), /folder name/);
+    assert.throws(() => parity.placeBookmark(data, entry.id, null), /destination/);
+    assert.throws(() => parity.placeBookmark(data, 'other-profile-bookmark', 'bar'), /no longer exists/);
+    let branch = child;
+    for (let depth = 3; depth <= bookmarkTree.MAX_DEPTH; depth++) branch = create(branch.bookmarks, 'Level ' + depth, branch.folder.id);
+    assert.throws(() => create(branch.bookmarks, 'Too far', branch.folder.id), /too deeply/);
+    const detached = create(branch.bookmarks, 'Detached');
+    assert.throws(() => update(detached.bookmarks, detached.folder.id, 'Detached', branch.folder.id), /too deeply/);
+  });
+
+  it('keeps a legacy parent needed by a custom child, and projects corrupt paths without losing export links', () => {
+    const data = blank();
+    data.tabFolders.push({ id: 'legacy', name: 'Saved tabs' }, { id: 'loose-legacy', name: 'Old empty' });
+    const child = create(data, 'My folder', 'legacy');
+    parity.pruneBookmarkFolders(child.bookmarks);
+    assert.deepEqual(child.bookmarks.tabFolders.map(folder => folder.id), ['legacy', child.folder.id]);
+    const corrupt = [{ id: 'bad1', name: 'First', parentId: 'bad2' }, { id: 'bad2', name: 'Second', parentId: 'bad1' }];
+    const roots = { bar: [bar], other: [{ ...entry, tabFolderId: 'bad1' }] };
+    const tree = bookmarkTree.build(corrupt);
+    assert.deepEqual(tree.children.get(null), ['bad1', 'bad2']);
+    assert.throws(() => create({ roots, tabFolders: corrupt }, 'No cycle', 'bad1'), /destination/);
+    const html = parity.exportBookmarkHtml(roots, corrupt);
+    assert.match(html, /<H3>First<\/H3>[\s\S]*Preserve me/);
+    assert.match(html, /<H3>Second<\/H3>/);
+    assert.deepEqual(parity.importBookmarkHtml(html, []).map(b => b.url).sort(), [bar.url, entry.url].sort());
+  });
+});

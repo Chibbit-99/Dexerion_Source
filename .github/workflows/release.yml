@@ -18,6 +18,7 @@ on:
       - 'code/build/scripts/test-credential-keyring.sh'
       - 'code/build/e2e/private-window.spec.js'
       - 'code/build/e2e/autoplay.spec.js'
+      - 'code/build/e2e/workspaces.spec.js'
       - 'code/code/src/main/autoplay*.js'
       - 'code/code/src/main/private-*.js'
       - 'code/code/src/renderer/private.*'
@@ -178,7 +179,7 @@ jobs:
           desktop=/usr/share/applications/dexerion.desktop
           desktop-file-validate "$desktop"
           xvfb-run -a node ../../.github/packaging/test-desktop-links.cjs "$desktop"
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
       - name: Install and smoke-test the Windows package
         if: runner.os == 'Windows'
@@ -192,7 +193,7 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)" }
           $env:DEX_E2E_PACKAGED_EXECUTABLE = Join-Path $installDir 'Dexerion.exe'
           if (!(Test-Path -LiteralPath $env:DEX_E2E_PACKAGED_EXECUTABLE)) { throw 'Installed Dexerion executable not found' }
-          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js
+          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   debian:
@@ -218,7 +219,7 @@ jobs:
         working-directory: code/build
         run: |
           npm ci --no-audit --no-fund
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
 
   release:
