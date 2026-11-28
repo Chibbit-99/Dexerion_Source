@@ -91,6 +91,7 @@ it('Bookmarks displays saved-tab folders and refreshes without mixing ordinary b
     url: 'https://fixture.invalid/', runScripts: 'outside-only',
   });
   const bookmarks = { roots: { bar: [], other: [item, grouped] }, tabFolders: [{ id: 'f1', name: 'Tabs, today' }] };
+  dom.window.eval(fs.readFileSync(path.join(source, 'assets/bookmark-tree.js'), 'utf8'));
   let onChange;
   let moved;
   dom.window.DexPage = { guard: task => task() };

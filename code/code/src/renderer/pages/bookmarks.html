@@ -3,9 +3,21 @@
 <style>
 #bar,#other{min-height:0}
 #tab-folders:empty{display:none}
-.bookmark-folder{margin-block:0 1rem}
-.bookmark-folder summary{cursor:pointer;color:var(--pfg);font-weight:600;padding:.5rem 0}
-.bookmark-folder summary small{font-weight:400;margin-inline-start:.4rem}
+.bookmark-folder{margin-block:0 .7rem}
+.bookmark-folder summary{cursor:pointer;color:var(--pfg);font-weight:600;padding:.5rem 0;overflow-wrap:anywhere}
+.bookmark-folder summary small{font-weight:400;margin-inline-start:.45rem}
+.folder-body{border-inline-start:1px solid var(--pborder-2);padding-inline-start:clamp(.35rem,1.25vw,1rem)}
+.folder-actions{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.45rem}
+#folder-editor{width:min(430px,calc(100% - 2rem));border:1px solid var(--pborder-2);border-radius:12px;padding:1.1rem;color:var(--pfg);background:var(--pcard)}
+#folder-editor::backdrop{background:rgba(0,0,0,.36)}
+#folder-editor h2{font-size:1.05rem;margin:0 0 .8rem}
+#folder-editor form{display:grid;gap:.65rem}
+#folder-editor label:not([hidden]){display:grid;gap:.2rem}
+#folder-editor input,#folder-editor select{width:100%;max-width:100%;min-width:0}
+#folder-editor-buttons{display:flex;flex-wrap:wrap;justify-content:end;gap:.4rem}
+#folder-editor-error{margin:0;color:var(--err)}
+@media(max-width:620px){.dx-item .actions{flex-wrap:wrap;justify-content:flex-end}.folder-body{padding-inline-start:.35rem}}
+#bookmarks-organizer-status:empty{display:none}
 .dx-item .bookmark-link{font:inherit;color:inherit;text-align:start;background:none;border:0;padding:0;cursor:pointer}
 .dx-item .bookmark-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 </style>
@@ -24,14 +36,95 @@
 <div class="dx-section"><h2>Bookmarks bar</h2></div>
 <div class="dx-list" id="bar"></div>
 
-<div class="dx-section"><h2>Other bookmarks</h2></div>
+<div class="dx-section"><h2>Other bookmarks</h2><button type="button" class="btn ghost" id="bookmark-folder-new">New folder</button></div>
+<p id="bookmarks-organizer-status" role="status"></p>
 <div id="tab-folders"></div>
 <div class="dx-list" id="other"></div>
 </div>
+<dialog id="folder-editor" aria-labelledby="folder-editor-title">
+  <h2 id="folder-editor-title"></h2>
+  <form id="folder-editor-form">
+    <label id="folder-name-label">Folder name <input id="folder-name" maxlength="120" autocomplete="off"></label>
+    <label id="folder-destination-label">Destination <select id="folder-destination"></select></label>
+    <p id="folder-editor-error" role="alert" hidden></p>
+    <div id="folder-editor-buttons"><button type="button" class="btn ghost" id="folder-cancel">Cancel</button><button type="submit" class="btn" id="folder-submit">Save</button></div>
+  </form>
+</dialog>
 <script src="dexerion://assets/page-theme.js"></script>
+<script src="dexerion://assets/bookmark-tree.js"></script>
 <script>
 function hueOf(h){let n=0;for(const c of h)n=(n*31+c.charCodeAt(0))%360;return n;}
 function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,'');}catch{return u||'';}}
+const $=id=>document.getElementById(id);
+const editor=$('folder-editor'), nameField=$('folder-name'), destination=$('folder-destination');
+const formError=$('folder-editor-error'), folderSubmit=$('folder-submit');
+let tree=window.DexBookmarkTree.build(), edit=null, revealFolder=null;
+function addDestination(text,id){const option=document.createElement('option');option.value=id;option.textContent=text;destination.append(option);}
+function setDestinations({bar=false, excluded=null, selected='other'}={}){
+  destination.replaceChildren();
+  if(bar)addDestination('Bookmarks bar','bar');
+  addDestination('Other bookmarks','other');
+  function attach(parent){
+    for(const id of tree.children.get(parent)||[]){
+      if(id===excluded)continue; // Skip this folder's entire subtree too.
+      addDestination(tree.path(id),id);
+      attach(id);
+    }
+  }
+  attach(null);
+  destination.value=[...destination.options].some(o=>o.value===selected)?selected:'other';
+}
+function openEditor(mode, options={}){
+  if(editor.open)return;
+  edit={mode,id:options.id};
+  const moving=mode==='bookmark';
+  $('folder-editor-title').textContent=moving?'Move bookmark':mode==='create'?'New folder':'Edit folder';
+  $('folder-name-label').hidden=moving;
+  nameField.required=!moving;
+  nameField.value=moving?'':tree.label(options.id);
+  if(mode==='create')nameField.value='';
+  setDestinations({bar:moving,excluded:mode==='update'?options.id:null,selected:options.destination||'other'});
+  formError.hidden=true;
+  folderSubmit.textContent=moving?'Move bookmark':mode==='create'?'Create folder':'Save folder';
+  editor.showModal();
+  (moving?destination:nameField).focus();
+}
+$('bookmark-folder-new').onclick=()=>openEditor('create');
+$('folder-cancel').onclick=()=>editor.close();
+editor.addEventListener('cancel',event=>{if(folderSubmit.disabled)event.preventDefault();});
+$('folder-editor-form').onsubmit=async event=>{
+  event.preventDefault();
+  const current=edit;
+  if(!current||folderSubmit.disabled)return;
+  const chosen=destination.value;
+  formError.hidden=true;
+  folderSubmit.disabled=true;
+  $('folder-cancel').disabled=true;
+  try {
+    if(current.mode==='bookmark'){
+      await window.dexerion.invoke('dex:bookmark-move',current.id,chosen);
+      revealFolder=tree.folders.has(chosen)?chosen:null;
+      $('bookmarks-organizer-status').textContent='Bookmark moved.';
+    }else{
+      const folder=await window.dexerion.invoke('dex:bookmark-folder-edit',{
+        action:current.mode,id:current.id,name:nameField.value,parentId:chosen==='other'?null:chosen,
+      });
+      revealFolder=folder.id;
+      $('bookmarks-organizer-status').textContent=current.mode==='create'?'Folder created.':'Folder saved.';
+    }
+    const focusFolder=revealFolder;
+    editor.close();
+    await load();
+    if(current.mode==='bookmark'){
+      const row=[...document.querySelectorAll('[data-bookmark]')].find(el=>el.dataset.bookmark===current.id);
+      row?.querySelector('.bookmark-link')?.focus();
+    }else{
+      const folder=[...document.querySelectorAll('[data-folder]')].find(el=>el.dataset.folder===focusFolder);
+      folder?.querySelector('summary')?.focus();
+    }
+  }catch(error){formError.textContent=error.message;formError.hidden=false;}
+  finally{folderSubmit.disabled=false;$('folder-cancel').disabled=false;}
+};
 
 for (const action of ['import','export']) {
   document.getElementById('bookmark-' + action).onclick = async () => {
@@ -53,32 +146,48 @@ async function load(){
   const s=await window.DexPage.guard(()=>window.dexerion.invoke('dex:get-state'),()=>load());
   if(!s||version!==loadVersion)return;
   const {roots,tabFolders}=s.bookmarks;
-  put(document.getElementById('bar'),roots.bar,'bar');
-  const folderBox=document.getElementById('tab-folders');
-  const folded=new Set(Array.from(folderBox.querySelectorAll('details:not([open])'),d=>d.dataset.folder));
-  const folders=Array.isArray(tabFolders)?tabFolders.filter(f=>f?.id):[];
-  const groups=new Map(folders.map(f=>[f.id,[]]));
-  const other=[];
+  tree=window.DexBookmarkTree.build(tabFolders);
+  put($('bar'),roots.bar,'bar');
+  const folderBox=$('tab-folders');
+  const folded=new Set([...folderBox.querySelectorAll('details[data-folder]:not([open])')].map(d=>d.dataset.folder));
+  const revealed=new Set(tree.ancestors(revealFolder));
+  revealFolder=null;
+  const groups=new Map(), other=[];
   for(const bookmark of roots.other){
-    const group=groups.get(bookmark.tabFolderId);
-    if(group)group.push(bookmark);else other.push(bookmark);
+    const id=bookmark.tabFolderId;
+    if(!tree.folders.has(id)){other.push(bookmark);continue;}
+    const group=groups.get(id)||[];group.push(bookmark);groups.set(id,group);
   }
-  folderBox.replaceChildren();
-  for(const folder of folders){
-    const group=groups.get(folder.id);
-    if(!group.length)continue;
+  function folderView(id){
+    const name=tree.label(id), group=groups.get(id)||[];
+    const descendants=tree.children.get(id)||[];
     const details=document.createElement('details');details.className='bookmark-folder';
-    details.dataset.folder=folder.id;details.open=!folded.has(folder.id);
+    details.dataset.folder=id;details.open=revealed.has(id)||!folded.has(id);
     const summary=document.createElement('summary');
-    summary.textContent=folder.name||'Saved tabs';
-    const count=document.createElement('small');count.textContent=group.length+' '+(group.length===1?'bookmark':'bookmarks');
+    summary.textContent=name;
+    const count=document.createElement('small');
+    const bookmarkCount=group.length+' '+(group.length===1?'bookmark':'bookmarks');
+    count.textContent=descendants.length?bookmarkCount+' · '+descendants.length+(descendants.length===1?' subfolder':' subfolders'):bookmarkCount;
     summary.appendChild(count);
+    const body=document.createElement('section');body.className='folder-body';body.setAttribute('aria-label',name);
+    const actions=document.createElement('div');actions.className='folder-actions';
+    const manage=document.createElement('button');
+    manage.type='button';manage.className='btn ghost';manage.textContent='Edit folder';
+    manage.setAttribute('aria-label','Edit folder '+name);
+    manage.onclick=()=>openEditor('update',{id,destination:tree.parents.get(id)});
+    const child=document.createElement('button');
+    child.type='button';child.className='btn ghost';child.textContent='New subfolder';
+    child.setAttribute('aria-label','New subfolder in '+name);
+    child.onclick=()=>openEditor('create',{destination:id});
+    actions.append(manage,child);
     const list=document.createElement('div');list.className='dx-list';
-    put(list,group,'other');
-    details.append(summary,list);
-    folderBox.appendChild(details);
+    put(list,group,'folder',!descendants.length);
+    body.append(actions,list,...descendants.map(folderView));
+    details.append(summary,body);
+    return details;
   }
-  put(document.getElementById('other'),other,'other',!folderBox.childElementCount);
+  folderBox.replaceChildren(...(tree.children.get(null)||[]).map(folderView));
+  put($('other'),other,'other',!folderBox.childElementCount);
 }
 
 function put(box,list,folder,showEmpty=true){
@@ -90,13 +199,14 @@ function put(box,list,folder,showEmpty=true){
     d.querySelector('b').textContent=folder==='bar'?'Nothing pinned yet':'Nothing saved here yet';
     d.querySelector('span').textContent=folder==='bar'
       ? 'Press ☆ in the toolbar on any page to pin it to the bar.'
-      : 'Starred pages land here until you move them to the bar.';
+      : folder==='folder'?'Use Move… on a bookmark to add it here.'
+      : 'Move starred pages to folders or pin them to the bar.';
     box.appendChild(d);
     return;
   }
   for(const b of list){
     const host=hostOf(b.url);
-    const row=document.createElement('div');row.className='dx-item';
+    const row=document.createElement('div');row.className='dx-item';row.dataset.bookmark=b.id;
 
     const fav=document.createElement('span');fav.className='fav';
     fav.style.setProperty('--h',hueOf(host));
@@ -111,12 +221,22 @@ function put(box,list,folder,showEmpty=true){
 
     const mv=document.createElement('button');mv.className='btn ghost';
     mv.textContent=folder==='bar'?'Move to Other':'Pin to bar';
-    mv.onclick=async()=>{await window.dexerion.invoke('dex:bookmark-move',b.id,folder==='bar'?'other':'bar');load();};
+    mv.onclick=async()=>{
+      try{await window.dexerion.invoke('dex:bookmark-move',b.id,folder==='bar'?'other':'bar');load();}
+      catch(error){$('bookmarks-organizer-status').textContent=error.message;}
+    };
 
     const del=document.createElement('button');del.className='btn ghost';del.textContent='Remove';
     del.onclick=async()=>{await window.dexerion.invoke('dex:bookmark-remove',b.url);load();};
 
-    const acts=document.createElement('div');acts.className='actions';acts.append(mv,del);
+    const acts=document.createElement('div');acts.className='actions';acts.append(mv);
+    if(tree.folders.size){
+      const organize=document.createElement('button');organize.type='button';organize.className='btn ghost';
+      organize.textContent='Move…';organize.setAttribute('aria-label','Move bookmark '+(b.title||host));
+      organize.onclick=()=>openEditor('bookmark',{id:b.id,destination:folder==='bar'?'bar':b.tabFolderId});
+      acts.append(organize);
+    }
+    acts.append(del);
     row.append(fav,main,acts);
     box.appendChild(row);
   }

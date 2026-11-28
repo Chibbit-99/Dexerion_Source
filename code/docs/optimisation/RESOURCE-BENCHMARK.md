@@ -135,3 +135,24 @@ to an epoch. Compare the signed ordering and phase differences on the same
 runner, not single-digit milliseconds across machines, and do not treat the
 first request or shell load event as visible paint. This is a diagnosis for
 external-link startup, not a measurement of a launch from the app icon.
+
+[The first completed phase run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46134920393)
+measured the candidate **before Workspaces**. Each entry again represents the
+median over three paired observations, in milliseconds:
+
+| Warmed phase | Ubuntu baseline → candidate | Windows baseline → candidate |
+| --- | ---: | ---: |
+| Harness start → first local request | 349 → 534 | 849 → 969 |
+| Harness start → CLI URL dispatch | 266.5 → 477.3 | 487.2 → 646.1 |
+| CLI URL dispatch relative to restored tabs | −290.3 → +2.2 | −228.8 → +1.2 |
+| CLI URL dispatch → first local request | 86.2 → 49.7 | 346.9 → 341.4 |
+| Shell load start → DOM ready | 264.7 → 185.7 | 224.2 → 148.2 |
+| Electron ready → profile read starts | 3.2 → 0.0 | 283.4 → 266.5 |
+
+The added wait was before URL dispatch, not a slower measured shell DOM or
+post-dispatch request. The old browser requested the target during shell
+startup; the newer one waits for the session-safe launch sequence.
+This supports investigating the dispatch dependency without reverting that
+correctness fix. The Windows pre-profile startup budget is substantial on
+both versions and is a separate opportunity. These are medians per phase,
+so adding them need not reproduce the median of the full observation.

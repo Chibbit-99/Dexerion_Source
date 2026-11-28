@@ -46,11 +46,14 @@ function makeProbe(reportName, expectedMarks) {
 
 // Fail fast if a revision has a different startup shape: no partial timing
 // or silent substitution with non-comparable phases.
-function insert(source, anchor, snippet, before = true) {
+function replaceOnce(source, anchor, replacement) {
   const first = source.indexOf(anchor);
   assert.ok(first !== -1 && source.indexOf(anchor, first + anchor.length) === -1,
     'Expected one startup anchor: ' + anchor);
-  return source.replace(anchor, before ? snippet + anchor : anchor + snippet);
+  return source.replace(anchor, () => replacement);
+}
+function insert(source, anchor, snippet, before = true) {
+  return replaceOnce(source, anchor, before ? snippet + anchor : anchor + snippet);
 }
 
 function instrument(checkout) {
@@ -90,7 +93,7 @@ function instrument(checkout) {
   }
   main = main.replace(browserCreate, browserCreate.replace(' ai });', ' ai, dexResourceStartupProbe });'));
   const signature = 'function createBrowser({ profile, extensions, permissions, sessionModule, ai }) {';
-  browser = insert(browser, signature, '').replace(signature, signature.replace(' ai })', ' ai, dexResourceStartupProbe })'));
+  browser = replaceOnce(browser, signature, signature.replace(' ai })', ' ai, dexResourceStartupProbe })'));
   browser = insert(browser, "    win.loadFile(\n      path.join(__dirname, '../renderer/shell.html'),",
     '    dexResourceStartupProbe?.mark("shellLoadStarted");\n' +
     '    if (dexResourceStartupProbe) win.webContents.once("dom-ready", () => dexResourceStartupProbe.mark("shellDomReady"));\n');
@@ -98,8 +101,16 @@ function instrument(checkout) {
     '\n      dexResourceStartupProbe?.mark("shellLoaded");', false);
   browser = insert(browser, "      if (typeof opts.onReady === 'function') { try { opts.onReady(id); } catch {} }",
     '      dexResourceStartupProbe?.mark("restoredTabsReady");\n');
-  browser = insert(browser, '    if (!lazy) wc.loadURL(target).catch(() => {});',
-    '    if (!lazy) dexResourceStartupProbe?.dispatched(target);\n');
+  const legacyDispatch = '    if (!lazy) wc.loadURL(target).catch(() => {});';
+  if (browser.includes(legacyDispatch)) {
+    browser = insert(browser, legacyDispatch, '    if (!lazy) dexResourceStartupProbe?.dispatched(target);\n');
+  } else {
+    // Workspaces avoid constructing a view for a lazy tab. The requested
+    // external tab still takes this immediate foreground load path.
+    const workspaceDispatch = '      view.setVisible(false);\n      view.webContents.loadURL(target).catch(() => {});';
+    browser = replaceOnce(browser, workspaceDispatch, workspaceDispatch.replace(
+      '      view.webContents.loadURL', '      dexResourceStartupProbe?.dispatched(target);\n      view.webContents.loadURL'));
+  }
   // Write only after all shared anchors were validated.
   fs.writeFileSync(mainFile, main);
   fs.writeFileSync(browserFile, browser);
