@@ -25,7 +25,7 @@ test('private windows use only temporary shared state and never join the normal 
     const { app, win, profile } = run;
     const ipc = (channel, ...args) => win.evaluate(([name, a]) => window.dexerion.invoke(name, ...a), [channel, args]);
     const page = (url, script) => app.evaluate(async ({ webContents }, [address, source]) => {
-      const w = webContents.getAllWebContents().find(wc => wc.getURL() === address && !wc.isDestroyed());
+      const w = webContents.getAllWebContents().find(wc => !wc.isDestroyed() && wc.getURL() === address);
       return w && w.executeJavaScript(source);
     }, [url, script]);
     const read = url => page(url, '({cookie:document.cookie, normal:localStorage.getItem("normal"), private:localStorage.getItem("private")})');
@@ -35,11 +35,20 @@ test('private windows use only temporary shared state and never join the normal 
     await page(normalURL, 'document.cookie="normal=kept; Path=/"; localStorage.setItem("normal","kept");');
     await expect.poll(async () => (await ipc('dex:history', '/normal')).some(h => h.url === normalURL)).toBe(true);
 
+    // DevTools also reports transient native menu views as pages. Pick the
+    // newly loaded private BrowserWindow, not the first event from the menu.
+    async function nextPrivate(known = []) {
+      let found;
+      await expect.poll(() => {
+        found = app.windows().find(w => !w.isClosed() && !known.includes(w) && w.url().endsWith('/private.html'));
+        return Boolean(found);
+      }).toBe(true);
+      return found;
+    }
     // Exercise the visible browser entry point.
-    const opened = app.waitForEvent('window');
     await win.getByRole('button', { name: 'Open menu' }).click();
     await expect.poll(() => clickOption(app, 'new-private-window')).toBe(true);
-    const p1 = await opened;
+    const p1 = await nextPrivate();
     await expect(p1.getByRole('heading', { name: 'Browse in a private window' })).toBeVisible();
     const address = window => window.getByRole('textbox', { name: 'Private address and search' });
     async function navigate(window, url) {
@@ -73,7 +82,6 @@ test('private windows use only temporary shared state and never join the normal 
 
     // The shortcut is the entry point for another private window, which
     // shares this temporary session but remains separate from the regular one.
-    const openedSecond = app.waitForEvent('window');
     await app.evaluate(({ webContents }, address) => {
       const contents = webContents.getAllWebContents().find(wc => wc.getURL() === address);
       contents.focus();
@@ -81,7 +89,7 @@ test('private windows use only temporary shared state and never join the normal 
       contents.sendInputEvent({ type: 'keyDown', keyCode: 'P', modifiers });
       contents.sendInputEvent({ type: 'keyUp', keyCode: 'P', modifiers });
     }, firstURL);
-    const p2 = await openedSecond;
+    const p2 = await nextPrivate([p1]);
     await navigate(p2, secondURL);
     expect(await read(secondURL)).toEqual({ cookie: 'private=shared', normal: null, private: 'ephemeral' });
     expect(await read(normalURL)).toEqual({ cookie: 'normal=kept', normal: 'kept', private: null });
@@ -93,9 +101,8 @@ test('private windows use only temporary shared state and never join the normal 
     await p2.close();
     await expect.poll(() => app.evaluate(async () => (await globalThis.privateFixtureSession.cookies.get({})).length)).toBe(0);
 
-    const reopened = app.waitForEvent('window');
     await ipc('dex:new-private-window');
-    const p3 = await reopened;
+    const p3 = await nextPrivate([p1, p2]);
     await navigate(p3, reopenedURL);
     expect(await read(reopenedURL)).toEqual({ cookie: '', normal: null, private: null });
     await p3.close();

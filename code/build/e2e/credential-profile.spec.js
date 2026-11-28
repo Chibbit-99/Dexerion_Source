@@ -55,9 +55,11 @@ test('explicit permission protects saved passwords, with origin, profile and pri
     };
     const active = (url, operation, data, privateWindow = false) => app.evaluate(async ({ BrowserWindow }, [wanted, op, args, isolated]) => {
       const ownerPath = isolated ? '/private.html' : '/shell.html';
-      const wc = BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().endsWith(ownerPath))
+      const wc = BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && !w.webContents.isDestroyed() &&
+        w.webContents.getURL().endsWith(ownerPath))
         .flatMap(w => w.contentView.children)
-        .find(v => v.getVisible() && v.webContents?.getURL() === wanted)?.webContents;
+        .find(v => v.webContents && !v.webContents.isDestroyed() && v.getVisible() &&
+          v.webContents.getURL() === wanted)?.webContents;
       if (!wc) return null;
       if (op === 'eval') return wc.executeJavaScript(args);
       // Dispatch trusted Chromium input on the real WebContentsView, not
@@ -141,8 +143,10 @@ test('explicit permission protects saved passwords, with origin, profile and pri
     // boundary even if a bridge is accidentally exposed later. Test both the
     // private site's contents and the private chrome, not only the UI above.
     const boundary = await app.evaluate(async ({ BrowserWindow, ipcMain }, args) => {
-      const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/private.html'));
-      const page = win?.contentView.children.find(v => v.webContents.getURL() === args.loginUrl)?.webContents;
+      const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && !w.webContents.isDestroyed() &&
+        w.webContents.getURL().endsWith('/private.html'));
+      const page = win?.contentView.children.find(v => v.webContents && !v.webContents.isDestroyed() &&
+        v.webContents.getURL() === args.loginUrl)?.webContents;
       if (!page || !ipcMain._invokeHandlers) throw new Error('Missing real private sender or IPC handlers');
       const handlers = ipcMain._invokeHandlers;
       const fakeLogin = { origin: args.origin, action: args.origin + '/accept', username: args.username, password: args.password };
