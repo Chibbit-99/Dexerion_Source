@@ -13,6 +13,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Private windows | Browser menu or Ctrl+Shift+P. In-memory tabs, cookies and site storage stay separate from normal browsing. No saved passwords, other profile tools, downloads, or anonymity promise. |
 | Quick setup tour | Opens once for unseen profiles; replay from Settings. Preview appearance and choose optional sidebar tools. |
 | Workspaces | Sidebar → Workspaces. Name, switch, rename, or remove a workspace. Ordinary tabs can move by right-click, while pinned tabs stay visible throughout the window. Restoring a session does not start hidden tabs. |
+| Tab multi-select | Ctrl-click toggles visible ordinary tabs; Shift-click selects a range. The sidebar actions bookmark or move selected tabs without waking a hidden workspace. Pinned tabs and bulk closing are excluded. |
 | Split view | Right-click an already-loaded tab in the current workspace and choose **Split with current tab**. Click either pane to focus it. The toolbar pane indicator exits to one view without closing tabs. Split does not persist across restart. |
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
@@ -20,6 +21,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source |
 | Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
 | Tracking protection and HTTPS-only browsing, with exact hostname exceptions | Browser menu → Privacy controls; both are opt-in |
+| Block pop-up windows for one site | Browser menu → Privacy controls → Site pop-ups. Applies to the exact scheme, hostname and port of the top-level opener in this profile. Links that normally open a tab, other profiles and private windows keep their existing behavior. Blocking can stop a sign-in window; **Use default** reverses the rule. |
 | Autoplay preferences | Privacy controls → Autoplay, or browser menu → Autoplay for this site. Default and exact-host exceptions hold audible HTML media until interaction on ordinary top-level pages; frames and Web Audio are not covered. |
 | Bookmark all tabs | Ctrl+Shift+D, browser menu, command palette or tab context menu. Saves unique web URLs from the current window into a dated folder in the current account’s Bookmarks. |
 | Bookmark HTML import and export | Bookmarks page; imports and exports nested Netscape HTML folders and toolbar placement, without moving existing bookmarks or adding duplicate URLs. Toolbar folder shortcuts open the folder in the Library. Direct browser-profile import remains separate |
@@ -34,10 +36,10 @@ scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it 
 
 This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
 
-- **Windows and tabs:** reusable isolated containers, scheduling, adjustable or persistent split pairs, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
+- **Windows and tabs:** reusable isolated containers, scheduling, adjustable or persistent split pairs, a horizontal tab strip, recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
 - **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
-- **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, same-document sign-in saving, native playback controls, two-factor codes, update/rollback UX, release testing and macOS packaging.
+- **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, popup exceptions beyond blocking separate windows, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, same-document sign-in saving, native playback controls, two-factor codes, update/rollback UX, release testing and macOS packaging.
 
 The known intermittent black screen that can occur without opening a menu remains tracked in [TODO.md](TODO.md). A passing synthetic test does not identify that cause.
 

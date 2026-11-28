@@ -193,6 +193,22 @@ class ProfileStore {
     }
   }
 
+  loadAccountPopupBlocks(id) {
+    try {
+      const file = path.join(this.accountDir(id), 'popup-blocks.json');
+      return fs.statSync(file).size <= 128 * 1024 ? readJson(file) : [];
+    } catch { return []; }
+  }
+
+  saveAccountPopupBlocks(id, origins) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'popup-blocks.json'), origins);
+      return true;
+    } catch { return false; }
+  }
+
   saveAccountLogins(id, logins) {
     try {
       const dir = this.accountDir(id);

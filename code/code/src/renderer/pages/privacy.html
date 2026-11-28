@@ -1,7 +1,12 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Privacy controls · Dexerion</title>
 <link rel="stylesheet" href="dexerion://assets/page-theme.css">
-<style>section{margin:2rem 0}label{display:block;margin:.6rem 0}textarea{display:block;width:100%;max-width:32rem;min-height:5em;resize:vertical}textarea,select{font:inherit;color:inherit;background:var(--bg2);border:1px solid var(--hair2);border-radius:6px;padding:.5em}</style></head><body><main class="dx-page">
-<div class="dx-head"><div class="eyebrow">Settings</div><h1>Privacy controls</h1><p>These settings apply to all Dexerion accounts on this computer.</p></div>
+<style>section{margin:2rem 0}label{display:block;margin:.6rem 0}textarea{display:block;width:100%;max-width:32rem;min-height:5em;resize:vertical}textarea,select,input[type=url]{font:inherit;color:inherit;background:var(--bg2);border:1px solid var(--hair2);border-radius:6px;padding:.5em}
+#popup-origin{display:block;width:100%;max-width:32rem;margin:.5rem 0 .8rem}
+#popup-rules{margin:1rem 0 0;padding:0;list-style:none;max-width:48rem}
+#popup-rules li{display:flex;align-items:center;justify-content:space-between;gap:.75rem;border-bottom:1px solid var(--hair);padding:.55rem 0}
+#popup-rules span{overflow-wrap:anywhere;min-width:0}
+#popup-rules button{flex:none}</style></head><body><main class="dx-page">
+<div class="dx-head"><div class="eyebrow">Settings</div><h1>Privacy controls</h1><p>Tracking, HTTPS and autoplay settings apply to all Dexerion accounts. Pop-up rules below are only for this profile.</p></div>
 <form id="privacy">
 <fieldset id="controls" disabled>
 <section><h2>Tracking protection</h2>
@@ -29,6 +34,19 @@
 <button class="btn" type="submit">Save privacy settings</button>
 </fieldset>
 </form><button id="refresh" class="btn ghost" type="button">Refresh blocked count</button><p id="status" role="status"></p>
+<section id="site-popups"><h2>Site pop-ups</h2>
+<p>Block separate pop-up windows from a site without changing links that open in tabs. This can block a site's sign-in window. Private windows keep their own behavior.</p>
+<form id="popup-form">
+<fieldset id="popup-controls" disabled>
+<label for="popup-origin">Site origin</label>
+<p id="popup-help">Include the scheme and port if needed, for example https://example.com:8443. Do not include a path or wildcard.</p>
+<input id="popup-origin" type="url" required maxlength="512" spellcheck="false" aria-describedby="popup-help" placeholder="https://example.com">
+<button class="btn" type="submit" id="popup-block">Block pop-ups</button>
+</fieldset>
+</form>
+<p id="popup-empty" hidden>No site pop-up blocks are set for this profile.</p><ul id="popup-rules" aria-label="Sites with blocked pop-ups"></ul>
+<p id="popup-status" role="status"></p>
+</section>
 </main><script src="dexerion://assets/page-theme.js"></script><script>
 const el = id => document.getElementById(id);
 const lines = id => el(id).value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
@@ -80,5 +98,43 @@ el('refresh').onclick = async () => {
   try { count(await window.dexerion.invoke('dex:privacy-settings')); }
   catch (err) { el('status').textContent = err.message; }
 };
+const pendingOrigin = new URLSearchParams(location.search).get('popupOrigin') || '';
+if (pendingOrigin.length <= 512) el('popup-origin').value = pendingOrigin;
+let updatingPopups = false;
+async function updatePopups(patch = null) {
+  if (updatingPopups) return;
+  updatingPopups = true;
+  for (const button of el('popup-rules').querySelectorAll('button')) button.disabled = true;
+  el('popup-controls').disabled = true;
+  try {
+    const origins = await window.dexerion.invoke('dex:popup-site-settings', patch);
+    el('popup-empty').hidden = origins.length > 0;
+    el('popup-rules').replaceChildren(...origins.sort().map(origin => {
+      const item = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = origin;
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'btn ghost';
+      reset.textContent = 'Use default';
+      reset.setAttribute('aria-label', 'Use default for ' + origin);
+      reset.onclick = () => updatePopups({ action: 'default', origin });
+      item.append(name, reset);
+      return item;
+    }));
+    if (patch?.action === 'block') el('popup-origin').value = '';
+    el('popup-status').textContent = patch ? 'Pop-up settings saved for this profile.' : '';
+  } catch (err) { el('popup-status').textContent = err.message; }
+  finally {
+    updatingPopups = false;
+    for (const button of el('popup-rules').querySelectorAll('button')) button.disabled = false;
+    el('popup-controls').disabled = false;
+  }
+}
+el('popup-form').onsubmit = event => {
+  event.preventDefault();
+  updatePopups({ action: 'block', origin: el('popup-origin').value });
+};
+updatePopups();
 update();
 </script></body></html>

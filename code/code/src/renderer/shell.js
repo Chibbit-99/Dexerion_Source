@@ -165,6 +165,7 @@ function render(s) {
   // tabs — diffed: rebuilding mid-drag or mid-click eats the gesture, so
   // only touch the DOM when something actually changed.
   const key = s.tabs.map(t => t.id + '|' + (t.title || '') + '|' + (t.url || '') + '|' + (t.loading ? 1 : 0) + '|' + (t.sleeping ? 1 : 0) + '|' + (t.pinned ? 1 : 0) + '|' + (t.favicon || '') + '|' + (t.groupId || '')).join('~') + '@' + s.active + ':' + (s.split?.join(',') || '') + '#' + ((s.groups || []).map(g => g.id + '|' + (g.name || '') + '|' + g.color).join('~'));
+  reconcileTabSelection(s);
   if (key !== lastTabKey && !draggingTab) {
     lastTabKey = key;
     buildTabs(s);
@@ -243,6 +244,154 @@ document.addEventListener('drop', () => { draggingTab = false; lastTabKey = ''; 
 // Tab-group colors (names match the main-process GROUP_COLORS).
 const G_COLORS = { grey: '#8b91ab', blue: '#35c4ff', red: '#ff6b6d', yellow: '#ffd75e', green: '#3ddc84', pink: '#ff6b9d', purple: '#8b7bff', cyan: '#4de3ff', orange: '#ffb020' };
 const collapsedGroups = new Set();
+
+const bulk = $('#tab-bulk');
+const bulkDestination = $('#tab-bulk-destination');
+const selectedTabs = new Set();
+let selectionAnchor = null, selectionWorkspace = null, bulkBusy = false, lastDestinations = '';
+
+function selectableTabs(s = S) {
+  return (s?.tabs || []).filter(t => !t.pinned && !collapsedGroups.has(t.groupId)).map(t => t.id);
+}
+function paintTabSelection(row) {
+  const button = row.querySelector('.tab-select');
+  const selected = selectedTabs.has(row.dataset.tabId);
+  row.toggleAttribute('data-multi-selected', selected);
+  if (selected) button.setAttribute('aria-description', 'Selected for tab actions.');
+  else button.removeAttribute('aria-description');
+}
+function paintBulkControls(s = S) {
+  const n = selectedTabs.size;
+  bulk.hidden = !n;
+  if (!n) return;
+  const plural = n === 1 ? ' tab' : ' tabs';
+  const announcement = n + plural + ' selected';
+  if ($('#tab-bulk-status').textContent !== announcement) $('#tab-bulk-status').textContent = announcement;
+  const count = $('#tab-bulk-count');
+  if (count.firstElementChild.textContent !== String(n)) count.firstElementChild.textContent = n;
+  const workspaces = (s?.workspaces || []).filter(w => w.id !== s.activeWorkspace);
+  const signature = JSON.stringify(workspaces);
+  if (lastDestinations !== signature) {
+    lastDestinations = signature;
+    const prompt = new Option('Move to workspace…', '');
+    prompt.disabled = true;
+    bulkDestination.replaceChildren(prompt, ...workspaces.map(w => new Option(w.name, w.id)));
+    bulkDestination.value = '';
+  }
+  $('#tab-bulk-move').hidden = !workspaces.length;
+  $('#tab-bulk-save').disabled = bulkBusy;
+  bulkDestination.disabled = bulkBusy;
+  const confirmMove = $('#tab-bulk-confirm');
+  const destination = workspaces.find(w => w.id === bulkDestination.value);
+  confirmMove.hidden = !destination;
+  confirmMove.disabled = bulkBusy;
+  const countDestination = count.lastElementChild;
+  const destinationLabel = destination ? ' → ' + destination.name : '';
+  if (countDestination.textContent !== destinationLabel) countDestination.textContent = destinationLabel;
+  if (destination) {
+    const label = 'Move ' + n + plural + ' to ' + destination.name;
+    confirmMove.title = label;
+    confirmMove.setAttribute('aria-label', label);
+  }
+  $('#tab-bulk-clear').disabled = bulkBusy;
+}
+function paintSelection() {
+  for (const row of document.querySelectorAll('#tabs .tab')) paintTabSelection(row);
+  paintBulkControls();
+}
+function reconcileTabSelection(s) {
+  if (selectionWorkspace !== s.activeWorkspace) {
+    bulkDestination.value = '';
+    selectionWorkspace = s.activeWorkspace;
+    selectedTabs.clear();
+    selectionAnchor = null;
+  }
+  if (selectedTabs.size || selectionAnchor) {
+    const visible = new Set(selectableTabs(s));
+    for (const id of selectedTabs) {
+      if (!visible.has(id)) { selectedTabs.delete(id); bulkDestination.value = ''; }
+    }
+    if (!visible.has(selectionAnchor)) selectionAnchor = null;
+  }
+  paintBulkControls(s);
+}
+function clearTabSelection(focus = false) {
+  const anchor = selectionAnchor;
+  if (selectedTabs.size) {
+    bulkDestination.value = '';
+    selectedTabs.clear();
+    paintSelection();
+  }
+  if (focus) {
+    const id = selectableTabs().includes(anchor) ? anchor : S?.active;
+    const row = [...document.querySelectorAll('#tabs .tab')].find(el => el.dataset.tabId === id);
+    (row?.querySelector('.tab-select') || $('#newtab-btn')).focus();
+  }
+}
+function pickTabForBulk(id, range, additive) {
+  if (bulkBusy) return;
+  const visible = selectableTabs();
+  const target = visible.indexOf(id);
+  if (target < 0) return;
+  bulkDestination.value = '';
+  if (!range) {
+    if (selectedTabs.has(id)) selectedTabs.delete(id);
+    else selectedTabs.add(id);
+    selectionAnchor = id;
+  } else {
+    const start = visible.includes(selectionAnchor) ? selectionAnchor
+      : visible.includes(S?.active) ? S.active : id;
+    const anchorIndex = visible.indexOf(start);
+    if (!additive) selectedTabs.clear();
+    for (const selected of visible.slice(Math.min(target, anchorIndex), Math.max(target, anchorIndex) + 1)) {
+      selectedTabs.add(selected);
+    }
+    selectionAnchor = start;
+  }
+  paintSelection();
+}
+function tabClick(event, tab) {
+  const multi = event.ctrlKey || event.metaKey;
+  if (multi || event.shiftKey) {
+    event.preventDefault();
+    pickTabForBulk(tab.id, event.shiftKey, multi);
+    return;
+  }
+  clearTabSelection();
+  selectionAnchor = tab.pinned ? null : tab.id;
+  window.dexerion.invoke('dex:activate-tab', tab.id).catch(() => {});
+}
+async function runBulk(action, destination) {
+  if (bulkBusy || !selectedTabs.size) return;
+  const workspace = selectionWorkspace;
+  bulkBusy = true;
+  paintBulkControls();
+  try {
+    const result = await window.dexerion.invoke('dex:tabs-bulk', action, workspace, [...selectedTabs], destination);
+    if (result?.ok && workspace === selectionWorkspace) {
+      if (action === 'move') await refresh();
+      if (workspace === selectionWorkspace) clearTabSelection(true);
+    }
+    commandStatus(result?.message || result?.error || 'Could not update the selected tabs.');
+  } catch {
+    commandStatus('Could not update the selected tabs.');
+  } finally {
+    bulkBusy = false;
+    bulkDestination.value = '';
+    paintBulkControls();
+  }
+}
+$('#tab-bulk-save').onclick = () => runBulk('bookmark');
+bulkDestination.onchange = () => paintBulkControls();
+$('#tab-bulk-confirm').onclick = () => { if (bulkDestination.value) runBulk('move', bulkDestination.value); };
+$('#tab-bulk-clear').onclick = () => clearTabSelection(true);
+$('#tabstrip').addEventListener('keydown', e => {
+  if (e.key === 'Escape' && selectedTabs.size && !bulkBusy) {
+    e.preventDefault();
+    e.stopPropagation();
+    clearTabSelection(true);
+  }
+});
 
 function buildTabs(s) {
   const tabsEl = $('#tabs');
@@ -340,7 +489,8 @@ function tabEl(t, i, s, g) {
     select.setAttribute('aria-label', title.textContent + (t.pinned ? ' (pinned)' : '') + (side ? ' (' + side + ' pane)' : ''));
     if (t.id === s.active) select.setAttribute('aria-current', 'page');
     select.append(fav, title);
-    select.onclick = () => window.dexerion.invoke('dex:activate-tab', t.id);
+    if (!t.pinned) select.setAttribute('aria-keyshortcuts', 'Control+Space Shift+Space');
+    select.onclick = event => tabClick(event, t);
     const pin = document.createElement('button');
     pin.type = 'button'; pin.className = 'tab-pin-btn'; pin.dataset.tabPart = 'pin';
     pin.title = t.pinned ? 'Unpin tab' : 'Pin tab';
@@ -350,6 +500,7 @@ function tabEl(t, i, s, g) {
     const bar = document.createElement('span');
     bar.className = 'loadbar';
     d.append(select, pin);
+    paintTabSelection(d);
     if (!t.pinned) {
       const x = document.createElement('button');
       x.type = 'button'; x.className = 'x'; x.dataset.tabPart = 'close'; x.title = 'Close tab';
@@ -367,19 +518,29 @@ function tabEl(t, i, s, g) {
       d.appendChild(zzz);
     }
     d.title = t.url || '';
-    d.onclick = (e) => { if (!e.target.closest('button')) window.dexerion.invoke('dex:activate-tab', t.id); };
-    d.ondblclick = (e) => { if (!e.target.closest('.x, .tab-pin-btn')) window.dexerion.invoke('dex:duplicate-tab', t.id); };
+    d.onclick = e => { if (!e.target.closest('button')) tabClick(e, t); };
+    d.ondblclick = e => {
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.target.closest('.x, .tab-pin-btn')) {
+        window.dexerion.invoke('dex:duplicate-tab', t.id).catch(() => {});
+      }
+    };
     d.oncontextmenu = (e) => {
       e.preventDefault();
       window.dexerion.invoke('dex:tab-menu', t.id).catch(() => {});
     };
     select.onkeydown = (e) => {
+      const multi = e.ctrlKey || e.metaKey;
+      if (e.key === ' ' && (multi || e.shiftKey) && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) pickTabForBulk(t.id, e.shiftKey, multi);
+        return;
+      }
       if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
         e.preventDefault();
         window.dexerion.invoke('dex:tab-menu', t.id).catch(() => {});
       }
     };
-    d.ondragstart = (e) => { e.dataTransfer.setData('text/tab', t.id); if (t.pinned) e.dataTransfer.setData('text/tab-pin', '1'); d.classList.add('dragging'); };
+    d.ondragstart = (e) => { clearTabSelection(); e.dataTransfer.setData('text/tab', t.id); if (t.pinned) e.dataTransfer.setData('text/tab-pin', '1'); d.classList.add('dragging'); };
     d.ondragend = () => { d.classList.remove('dragging'); clearDropMarks(); };
     // Drop zones: the centre of a tab joins its group; the leading/trailing edge
     // reorders — left/right horizontally, up/down in the vertical rail. The
@@ -1427,7 +1588,17 @@ function menuAction(m) {
   const url = act && act.url;
   if (m === 'find-page') openPageFind();
   if (m === 'command-palette' || m === 'tab-search') openCommands(m === 'tab-search');
-  if (m === 'privacy' || m === 'reading') window.dexerion.invoke('dex:new-tab', 'dexerion://' + m, false).catch(err => commandStatus(err.message));
+  if (m === 'privacy' || m === 'reading') {
+    let origin = '';
+    if (m === 'privacy') {
+      try {
+        const source = new URL(url);
+        if (['http:', 'https:'].includes(source.protocol)) origin = source.origin;
+      } catch {}
+    }
+    const target = 'dexerion://' + m + (origin ? '?popupOrigin=' + encodeURIComponent(origin) : '');
+    window.dexerion.invoke('dex:new-tab', target, false).catch(err => commandStatus(err.message));
+  }
   if (m === 'site-autoplay') {
     let host = '';
     try {
