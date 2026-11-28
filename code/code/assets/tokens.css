@@ -168,6 +168,12 @@
   --dx-shadow-3: 0 0 0 1px var(--dx-border), 0 4px 8px rgb(0 0 0 / 0.25), 0 20px 48px rgb(0 0 0 / 0.5);
 }
 
+/* The user's accent can be very light or very dark. Use the high-contrast
+   foreground for solid controls rather than guessing from the window mode. */
+@supports (color: contrast-color(#fff)) {
+  :root { --dx-accent-ink: contrast-color(var(--accent)); }
+}
+
 @media (prefers-contrast: more) {
   :root {
     --dx-border: var(--dx-border-strong);

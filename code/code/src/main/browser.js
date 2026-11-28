@@ -9,6 +9,7 @@ const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
 const pinnedTabs = require('./pinned-tabs');
+const { appearancePatch } = require('./appearance');
 // ---------- B3: lazy main-process AI/module stack ----------
 // Boot only needs the browsing core. The AI/report/agent stack below is
 // required on first use instead of at load: every accessor hands back the
@@ -5530,7 +5531,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
   ipcMain.handle('dex:settings-save', (e, patch) => {
     needChrome(e);
-    const allowed = ['searchEngine', 'customSearchUrl', 'homepage', 'restoreSession', 'showBookmarksBar', 'downloadDir', 'theme', 'accent', 'aiModel', 'uiDensity'];
+    const oldAppearance = appearancePatch(S.settings);
+    Object.assign(S.settings, appearancePatch(patch));
+    const allowed = ['searchEngine', 'customSearchUrl', 'homepage', 'restoreSession', 'showBookmarksBar', 'downloadDir', 'aiModel', 'uiDensity'];
     for (const k of allowed) if (patch[k] !== undefined) S.settings[k] = patch[k];
     // Search With Dexerion AI: bounds live in ai-search.js so every read path
     // (settings page, search run) agrees on 4-12 sources and 2-6 adaptations.
@@ -5545,19 +5548,20 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (patch.gpuMode !== undefined) S.settings.gpuMode = adaptivePower.normalizeGpuMode(patch.gpuMode);
     // Daily welcome toggle (Settings > Appearance).
     if (patch.welcomeDaily !== undefined) S.settings.welcomeDaily = Boolean(patch.welcomeDaily);
-    // Theme: whitelisted, because the value becomes a stylesheet path.
+    // Skin: whitelisted, because the value becomes a stylesheet path.
     if (patch.skin !== undefined && UI_SKINS.includes(String(patch.skin))) S.settings.skin = String(patch.skin);
     // The Settings page tells the user "Saved" the moment this returns, so
     // the write has to have happened. saveSoon() is deferred and swallows a
     // disk failure, which would leave the page claiming a change that is not
     // on disk. saveNow() writes it synchronously and reports the failure.
     if (!profile.saveNow()) {
+      Object.assign(S.settings, oldAppearance);
       throw new Error('Could not save your settings: ' + (profile.lastError || 'the profile could not be written'));
     }
     syncTheme();
     applySelectionAccentAll();
     for (const id of windows.keys()) { layout(id); pushState(id); }
-    broadcastUiTheme();
+    if (S.settings.theme !== oldAppearance.theme || S.settings.accent !== oldAppearance.accent) broadcastUiTheme();
     return S.settings;
   });
   // ---------- Focus Timer (Pomodoro) ----------

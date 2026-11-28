@@ -4,6 +4,7 @@ const { app } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const adaptivePower = require('./adaptive-power');
+const { DEFAULT_THEME, DEFAULT_ACCENT, appearancePatch } = require('./appearance');
 
 // Read one profile JSON file. A file written by another tool (PowerShell's
 // -Encoding UTF8, some editors) can carry a byte-order mark, and JSON.parse
@@ -48,8 +49,8 @@ const DEFAULT_SETTINGS = {
   trackingExceptions: [],
   httpsOnly: false,
   httpsExceptions: [],
-  theme: 'dark', // dark | light (dark is the default)
-  accent: '#35c4ff',
+  theme: DEFAULT_THEME, // dark | light
+  accent: DEFAULT_ACCENT,
   // V51+ interface density: compact | comfortable | spacious.
   uiDensity: 'comfortable',
   verticalTabs: true, // Dexerion is vertical-tabs only (migrated on launch)
@@ -211,7 +212,9 @@ class ProfileStore {
         if (fs.existsSync(p)) {
           const raw = readJson(p);
           if (key === 'settings') {
-            this.data.settings = { ...DEFAULT_SETTINGS, ...raw };
+            this.data.settings = {
+              ...DEFAULT_SETTINGS, ...raw, theme: DEFAULT_THEME, accent: DEFAULT_ACCENT, ...appearancePatch(raw),
+            };
             // One-time migration of the old off/balanced/full GPU picker:
             // 'off' keeps its meaning (legal choice again), balanced/full map
             // to Adaptive. The write is deferred to the end of load() (after

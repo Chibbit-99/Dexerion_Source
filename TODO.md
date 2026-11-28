@@ -5,11 +5,13 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 ## UI and platform compatibility
 
 - [x] Land the sidebar fix: keep it open while hovered, focused or being dragged; cancel stray hover; resize the page once per transition. Merged in [PR #3](https://github.com/Chibbit-99/Dexerion_Source/pull/3).
-- [x] Land sidebar settings for auto-expand, always expanded and compact modes; width; hover/close delays; and optional timer and task sections.
+- [x] Land sidebar settings for auto-expand, always expanded and compact modes, width, and hover/close delays.
+- [x] Start with an empty tool dock and offer opt-in sidebar mini apps with inline or icon/pop-up placement.
 - [x] Verify Find in Page, including previous/next and typing a new query before pressing Enter. See [PR #1](https://github.com/Chibbit-99/Dexerion_Source/pull/1).
 - [ ] Continue improving keyboard and focus behavior for the browser menu and command palette.
 - [x] Pass Electron sidebar tests for pinning, mode and width preferences, hover and persistence on Windows and Ubuntu 24.04. See the [desktop run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46092108231).
 - [ ] Verify keyboard and drag behavior, rapid pointer crossings, touch, and narrow windows manually on Windows, Ubuntu and Debian.
+- [x] Make Light/Dark mode and named/custom accent colours accessible, live and persistent. Add appearance checks to Windows, Ubuntu and Debian desktop/package CI.
 - [ ] Continue the scTerra-inspired UI pass for navigation, menus, library and Settings. Use clean hierarchy and familiar placement, while retaining Dexerion’s accent, type, icons and branding.
 - [x] Install and launch the actual Windows NSIS installer and `.deb` on Ubuntu 24.04 and Debian 12. The sidebar smoke test passed on all three in the [artifact-only installer run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46100607206).
 - [x] Verify that the Ubuntu package declares HTTP/HTTPS handling and opens local HTTP links through the installed desktop entry during startup and while already running. See the [packaging run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46105358179).
@@ -36,7 +38,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [x] Pin individual tabs, save them across restarts, and preserve lazy background loading.
 - [ ] Workspaces, split view, multi-select and better tab session/restore behavior.
 - [ ] Nested bookmark folders, bookmark-all, duplicate cleanup and direct browser-profile import.
-- [ ] Site settings for popups, autoplay, notifications, storage and other permissions.
+- [ ] Site settings for popups, notifications, storage, and autoplay exceptions as in [scTerra 1.0.2](https://github.com/sc-simpledev/scBrowser/releases/tag/v1.0.2).
+- [ ] Evaluate scTerra’s Now Playing controls as an optional sidebar tool; keep the dock empty by default.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
 
 Use existing dependencies and avoid waking hidden tabs unnecessarily. Keep PRs small and verify the exact commit on both platforms before merging code changes.

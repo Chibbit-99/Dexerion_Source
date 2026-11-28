@@ -58,6 +58,28 @@ svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
     await expect(win.getByLabel('Sidebar mode')).toBeVisible();
     await win.locator('#omnibox').hover();
     capture('sidebar-settings');
+    await win.locator('#sidebar-tool-settings summary').click();
+    await win.getByLabel('Focus timer placement').selectOption('inline');
+    await win.getByLabel('Calculator placement').selectOption('popup');
+    await win.locator('#rail-settings-btn').click();
+    await invoke('dex:settings-save', { theme: 'light', accent: '#1b7068' });
+    await expect(win.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect.poll(() => win.locator('html').evaluate(el => el.style.getPropertyValue('--accent').trim())).toBe('#1b7068');
+    await win.getByRole('button', { name: 'Open Calculator' }).click();
+    const calculator = win.getByRole('dialog', { name: 'Calculator' });
+    await expect(calculator).toBeVisible();
+    await calculator.getByLabel('First number').fill('7');
+    await calculator.getByLabel('Operation').selectOption('*');
+    await calculator.getByLabel('Second number').fill('6');
+    await expect(calculator.getByLabel('Calculator result')).toHaveText('42');
+    // Let the light-mode transitions and native compositor settle before
+    // asking the X server for its desktop pixels.
+    await expect(win.locator('#omnibox')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await win.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    capture('light-tools');
   } finally {
     try { if (run) await run.app.close(); }
     finally {

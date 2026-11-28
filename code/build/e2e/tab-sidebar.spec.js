@@ -20,7 +20,7 @@ test('tab sidebar pins, saves settings, and cancels hover and collapse reliably'
     await mode.selectOption('compact');
     await win.getByLabel('Expanded width (px)').fill('240');
     await win.getByLabel('Expanded width (px)').press('Tab');
-    await win.getByLabel('Show tasks').uncheck();
+    await expect(win.locator('#sidebar-tool-dock')).toBeHidden();
     await expect(win.locator('#rail-tasks')).toBeHidden();
     await settings.click();
     await expect(rail).toHaveClass(/rail-collapsed/);
@@ -50,10 +50,19 @@ test('tab sidebar pins, saves settings, and cancels hover and collapse reliably'
     await leave();
     await expect(rail).toHaveClass(/rail-collapsed/);
 
-    // Preferences remain available after browser chrome reload.
-    await win.reload();
+    // Check saved preferences after reload, then drive fresh pointer input
+    // from outside the rail. Hidden-by-default content alone is not a ready
+    // signal: it can pass before the reloaded shell attaches the handlers.
+    await win.reload({ waitUntil: 'load' });
+    await expect(win.getByLabel('Sidebar mode')).toHaveValue('auto');
+    await expect(win.getByLabel('Expanded width (px)')).toHaveValue('240');
+    await expect(win.getByLabel('Open delay (ms)')).toHaveValue('80');
     await expect(win.locator('#rail-tasks')).toBeHidden();
+    await omnibox.hover();
+    await omnibox.focus();
+    await expect(omnibox).toBeFocused();
     await leave();
+    await expect(rail).toHaveClass(/rail-collapsed/);
     await enter();
     await expect(rail).toHaveClass(/rail-open/);
     await expect.poll(() => rail.evaluate(el => Math.round(el.getBoundingClientRect().width))).toBe(240);

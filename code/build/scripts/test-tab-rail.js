@@ -81,7 +81,7 @@ it('respects compact, expanded and explicit dismissal', () => {
 });
 
 it('validates preference patches and supports intentional zero delays', () => {
-  const base = preferences({ railMode: 'compact', railShowTasks: false });
+  const base = preferences({ railMode: 'compact' });
   const result = preferences({ railMode: 'bad', railWidth: 2000, railHoverDelay: 0, railCloseDelay: -1, railShowTasks: 'true' }, base);
   assert.deepEqual(result, { ...base, railWidth: 300, railHoverDelay: 0, railCloseDelay: 0 });
 });

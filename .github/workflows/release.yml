@@ -9,6 +9,8 @@ on:
       - 'code/build/electron-builder.json'
       - 'code/build/installer/**'
       - 'code/build/e2e/app.js'
+      - 'code/build/e2e/sidebar-tools.spec.js'
+      - 'code/code/src/renderer/sidebar-tools.*'
       - 'code/code/src/main/defaultbrowser.js'
       - 'code/build/scripts/test-desktop-launch-args.js'
   workflow_dispatch:
@@ -163,7 +165,7 @@ jobs:
           desktop=/usr/share/applications/dexerion.desktop
           desktop-file-validate "$desktop"
           xvfb-run -a node ../../.github/packaging/test-desktop-links.cjs "$desktop"
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js
       - name: Install and smoke-test the Windows package
         if: runner.os == 'Windows'
         shell: pwsh
@@ -176,7 +178,7 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)" }
           $env:DEX_E2E_PACKAGED_EXECUTABLE = Join-Path $installDir 'Dexerion.exe'
           if (!(Test-Path -LiteralPath $env:DEX_E2E_PACKAGED_EXECUTABLE)) { throw 'Installed Dexerion executable not found' }
-          npx --no-install playwright test e2e/tab-sidebar.spec.js
+          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   debian:
@@ -200,7 +202,7 @@ jobs:
         working-directory: code/build
         run: |
           npm ci --no-audit --no-fund
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js
 
   release:
     name: Publish GitHub Release
