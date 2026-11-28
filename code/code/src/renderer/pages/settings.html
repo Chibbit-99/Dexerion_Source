@@ -12,13 +12,12 @@
   overflow:hidden;transition:border-color var(--dur) var(--ease),box-shadow var(--dur) var(--ease),transform var(--dur) var(--ease);
 }
 .themeopt:hover{border-color:var(--pborder-2);transform:translateY(-2px)}
-.themeopt.sel{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+.themeopt.sel{border-color:var(--appearance-indicator,var(--accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
 /* The mock is a miniature of the chrome: a strip, a toolbar, a page. Every part
    reads its colour and shape from --m-* variables, so one markup shape draws all
    six previews and each theme is shown by its own geometry (squared key, rising
    card, floating lozenge, printed block) rather than described in a caption. The
-   Dark/Light tiles set no variables, so they fall back to the live page tokens
-   and keep showing this theme in either mode. */
+   Dark/Light tiles use their own colours so both previews stay legible. */
 .mock{height:74px;padding:7px 8px;display:flex;flex-direction:column;gap:5px;
   --m-bg:var(--pbg);--m-line:var(--pborder);--m-page:var(--phover);
   --m-tab:var(--pbtn);--m-on:var(--accent);--m-onmark:inset 0 2px 0 var(--accent);
@@ -61,8 +60,15 @@
 /* the theme grid flows so five tiles never leave a hole in the row */
 .themes.pick{grid-template-columns:repeat(auto-fill,minmax(176px,1fr))}
 .themeopt .tick{width:15px;height:15px;border-radius:50%;border:1px solid var(--pborder-2)}
-.themeopt.sel .tick{background:var(--accent);border-color:transparent;
+.themeopt.sel .tick{background:var(--appearance-indicator,var(--accent));border-color:transparent;
   box-shadow:inset 0 0 0 3px var(--pcard)}
+
+.appearance-card{--appearance-indicator:color-mix(in srgb,var(--accent) 48%,var(--pfg))}
+.dx-row .accent-controls{display:grid;gap:10px}
+.accent-custom{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.accent-custom input[type=color]{height:30px;width:36px;padding:3px;cursor:pointer}
+.accent-custom input[type=text]{width:88px;font-family:var(--font-mono)}
+.appearance-card :is(.themeopt,.dx-swatch,input):focus-visible{outline-color:var(--appearance-indicator)}
 
 /* provider status block inside the AI card */
 .statusdot{width:7px;height:7px;border-radius:50%;background:var(--pfaint);flex:none;display:inline-block}
@@ -103,15 +109,23 @@
   </div>
 </div>
 
-<div class="dx-card">
-  <div class="dx-card-head"><h3>Appearance</h3><p>The accent is a signal colour — it marks focus, the active tab and primary actions.</p></div>
+<div class="dx-card appearance-card">
+  <div class="dx-card-head"><h3>Appearance</h3><p>Choose Light or Dark mode and a highlight colour for the browser.</p></div>
   <div class="dx-card-body">
-    <div class="themes">
-      <button class="themeopt" data-theme-opt="dark"><div class="mock"><div class="mrow"><span class="mtab on"></span><span class="mtab"></span><span class="mtab"></span></div><div class="mbar"></div><div class="mbody"></div></div><span class="lbl">Dark <span class="tick"></span></span></button>
-      <button class="themeopt" data-theme-opt="light"><div class="mock light"><div class="mrow"><span class="mtab on"></span><span class="mtab"></span><span class="mtab"></span></div><div class="mbar"></div><div class="mbody"></div></div><span class="lbl">Light <span class="tick"></span></span></button>
+    <div class="themes" role="group" aria-label="Colour mode">
+      <button type="button" class="themeopt" data-theme-opt="dark" aria-pressed="false" disabled><div class="mock dark" aria-hidden="true"><div class="mrow"><span class="mtab on"></span><span class="mtab"></span><span class="mtab"></span></div><div class="mbar"></div><div class="mbody"></div></div><span class="lbl">Dark <span class="tick"></span></span></button>
+      <button type="button" class="themeopt" data-theme-opt="light" aria-pressed="false" disabled><div class="mock light" aria-hidden="true"><div class="mrow"><span class="mtab on"></span><span class="mtab"></span><span class="mtab"></span></div><div class="mbar"></div><div class="mbody"></div></div><span class="lbl">Light <span class="tick"></span></span></button>
     </div>
     <div class="dx-row"><div class="tx"><b>Accent colour</b><small>Tints the active tab rail, focus rings and primary buttons</small></div>
-      <div class="ctl"><div class="dx-swatches" id="swatches"></div></div></div>
+      <div class="ctl accent-controls">
+        <div class="dx-swatches" id="swatches" role="group" aria-label="Accent presets"></div>
+        <div class="accent-custom">
+          <input id="customAccent" type="color" aria-label="Choose a custom accent colour" disabled>
+          <input id="accentHex" type="text" spellcheck="false" maxlength="7" aria-label="Accent hex colour" disabled>
+          <button id="resetAccent" type="button" class="btn ghost" disabled>Reset accent</button>
+        </div>
+      </div>
+    </div>
     <div class="dx-row"><div class="tx"><b>Bookmarks bar</b><small>Show pinned bookmarks under the toolbar</small></div>
       <div class="ctl"><label class="dx-sw"><input type="checkbox" id="bar"><i></i></label></div></div>
     <div class="dx-row"><div class="tx"><b>Welcome page</b><small>Show a welcome page each time Dexerion opens</small></div>
@@ -189,10 +203,11 @@
 </div>
 
 </div>
-<div id="saved" class="dx-toast">Saved</div>
+<div id="saved" class="dx-toast" role="status" aria-live="polite"></div>
 <script src="dexerion://assets/page-theme.js"></script>
 <script>
-const PRESETS=['#35c4ff','#8b7bff','#3ddc84','#ffb020','#ff6b9d'];
+const DEFAULT_ACCENT='#35c4ff';
+const PRESETS=[['Dexerion blue',DEFAULT_ACCENT],['Violet','#8b7bff'],['Mint','#3ddc84'],['Amber','#ffb020'],['Rose','#ff6b9d']];
 /* Browser themes. 'dexerion' is the shipped look — no stylesheet at all — and
    each entry's caption says what the theme does to the chrome, so the choice is
    legible before it is made. The tile itself is drawn by .mock rules further up. */
@@ -203,7 +218,8 @@ const SKINS=[
   ['halo','Halo','Deep indigo, floating tabs'],
   ['riso','Riso','Newsprint, two spot inks'],
 ];
-let theme='light', accent=PRESETS[0];
+let theme='dark', accent=DEFAULT_ACCENT;
+let appearanceRequest=0;
 let skin='dexerion';
 function toast(msg,err){
   const t=document.getElementById('saved');
@@ -211,7 +227,7 @@ function toast(msg,err){
   t.classList.toggle('err',!!err);
   t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),err?4200:1700);
 }
-async function collect(){return{searchEngine:document.getElementById('se').value,showBookmarksBar:document.getElementById('bar').checked,theme,accent,skin,downloadDir:document.getElementById('dl').value,aiSearchSuggest:document.getElementById('aisuggest').checked,aiSearchSources:Number(document.getElementById('aisources').value),aiSearchAdaptations:Number(document.getElementById('aiadapt').value)};}
+async function collect(){return{searchEngine:document.getElementById('se').value,showBookmarksBar:document.getElementById('bar').checked,skin,downloadDir:document.getElementById('dl').value,aiSearchSuggest:document.getElementById('aisuggest').checked,aiSearchSources:Number(document.getElementById('aisources').value),aiSearchAdaptations:Number(document.getElementById('aiadapt').value)};}
 async function save(){
   // The page shows "Saved" only when the change is on disk. If the write
   // failed, say so instead - an optimistic "Saved" on a full disk is a
@@ -223,11 +239,44 @@ async function save(){
     toast((e&&e.message)||'Could not save your settings',true);
   }
 }
-function paintTheme(){document.querySelectorAll('[data-theme-opt]').forEach(o=>o.classList.toggle('sel',o.dataset.themeOpt===theme));document.documentElement.dataset.theme=theme;}
+function paintTheme(){
+  document.querySelectorAll('[data-theme-opt]').forEach(o=>{
+    const active=o.dataset.themeOpt===theme;
+    o.classList.toggle('sel',active);
+    o.setAttribute('aria-pressed',String(active));
+  });
+  document.documentElement.dataset.theme=theme;
+}
 function paintAccent(){
   document.documentElement.style.setProperty('--accent',accent);
-  document.querySelectorAll('#swatches .dx-swatch').forEach(s=>s.classList.toggle('sel',s.dataset.c===accent));
-  const custom=document.getElementById('customAccent');if(custom)custom.value=accent;
+  document.querySelectorAll('#swatches .dx-swatch').forEach(s=>{
+    const active=s.dataset.c===accent;
+    s.classList.toggle('sel',active);
+    s.setAttribute('aria-pressed',String(active));
+  });
+  document.getElementById('customAccent').value=accent;
+  const hex=document.getElementById('accentHex');
+  hex.value=accent;
+  hex.removeAttribute('aria-invalid');
+}
+function syncAppearance(value){
+  if(!value)return;
+  if(value.theme==='dark'||value.theme==='light')theme=value.theme;
+  if(/^#[0-9a-f]{6}$/i.test(value.accent))accent=value.accent.toLowerCase();
+  paintTheme();paintAccent();
+}
+async function saveAppearance(patch){
+  const request=++appearanceRequest;
+  try{
+    const saved=await window.dexerion.invoke('dex:settings-save',patch);
+    if(request===appearanceRequest){syncAppearance(saved);toast('Appearance saved');}
+  }catch(err){
+    if(request!==appearanceRequest)return;
+    const saved=await window.dexerion.invoke('dex:settings').catch(()=>null);
+    if(request!==appearanceRequest)return;
+    syncAppearance(saved);
+    toast(err.message||'Could not save appearance',true);
+  }
 }
 function paintSkin(){
   document.querySelectorAll('[data-skin-opt]').forEach(o=>{
@@ -265,15 +314,43 @@ function buildSkins(){
   // stored value is normalised to 'adaptive' in the main process; nothing to
   // read or save here.
   document.getElementById('welcome').checked=s.welcomeDaily!==false;
-  theme=s.theme||'light';accent=s.accent||PRESETS[0];
   skin=s.skin||'dexerion';
   const box=document.getElementById('swatches');
-  PRESETS.forEach(c=>{const b=document.createElement('button');b.className='dx-swatch';b.dataset.c=c;b.style.background=c;b.title=c;
-    b.onclick=async()=>{accent=c;paintAccent();await save();};box.appendChild(b);});
-  const custom=document.createElement('input');custom.type='color';custom.id='customAccent';custom.title='Custom colour';
-  custom.oninput=async()=>{accent=custom.value;paintAccent();};
-  custom.onchange=save;box.appendChild(custom);
-  document.querySelectorAll('[data-theme-opt]').forEach(o=>o.onclick=async()=>{theme=o.dataset.themeOpt;paintTheme();await save();});
+  PRESETS.forEach(([name,c])=>{
+    const b=document.createElement('button');
+    b.type='button';b.className='dx-swatch';b.dataset.c=c;b.style.background=c;
+    b.title=name+' ('+c+')';b.setAttribute('aria-label',name);
+    b.onclick=()=>saveAppearance({accent:c});
+    box.appendChild(b);
+  });
+  const custom=document.getElementById('customAccent');
+  const hex=document.getElementById('accentHex');
+  const reset=document.getElementById('resetAccent');
+  custom.oninput=()=>{
+    document.documentElement.style.setProperty('--accent',custom.value);
+    hex.value=custom.value;
+    hex.removeAttribute('aria-invalid');
+  };
+  custom.onchange=()=>saveAppearance({accent:custom.value});
+  hex.onchange=()=>{
+    const next='#'+hex.value.trim().replace(/^#/,'').toLowerCase();
+    if(!/^#[0-9a-f]{6}$/.test(next)){
+      hex.setAttribute('aria-invalid','true');
+      toast('Enter six hex digits, such as #35c4ff.',true);
+      return;
+    }
+    if(next===accent){paintAccent();return;}
+    saveAppearance({accent:next});
+  };
+  hex.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();hex.blur();}};
+  reset.onclick=()=>saveAppearance({accent:DEFAULT_ACCENT});
+  document.querySelectorAll('[data-theme-opt]').forEach(o=>{
+    o.onclick=()=>saveAppearance({theme:o.dataset.themeOpt});
+    o.disabled=false;
+  });
+  custom.disabled=hex.disabled=reset.disabled=false;
+  syncAppearance(s);
+  window.dexerion.on('dex:ui-theme',syncAppearance);
   document.getElementById('se').onchange=save;
   document.getElementById('bar').onchange=save;
   document.getElementById('dl').onchange=save;
@@ -289,7 +366,6 @@ function buildSkins(){
   document.getElementById('memsaver').onchange=async()=>{await savePatch({memorySaver:document.getElementById('memsaver').checked});paintMem();};
   document.getElementById('memcap').onchange=async()=>{await savePatch({memoryCapMB:Number(document.getElementById('memcap').value)});paintMem();};
   document.getElementById('welcome').onchange=async()=>{await savePatch({welcomeDaily:document.getElementById('welcome').checked});};
-  paintTheme();paintAccent();
   buildSkins();paintSkin();
   document.getElementById('clear').onclick=async()=>{try{if(await window.dexerion.invoke('dex:confirm',{message:'Clear all history?'})){await window.dexerion.invoke('dex:history-clear');toast();}}catch(err){alert(err.message);}};
   async function loadLogins(){

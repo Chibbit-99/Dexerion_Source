@@ -66,7 +66,7 @@
   --dur-slow: var(--dx-dur-slow);
 
   --accent: var(--dx-accent);
-  --accent-ink: var(--dx-on-accent);
+  --accent-ink: var(--dx-accent-ink, var(--dx-on-accent));
 
   /* compatibility aliases used by the existing dexerion:// pages */
   --pbg: var(--paper);

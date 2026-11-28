@@ -38,6 +38,7 @@
   --hair: var(--dx-border); --hair2: var(--dx-border-strong); --hl: transparent;
   --sh1: var(--dx-shadow-1); --sh2: var(--dx-shadow-2); --sh3: var(--dx-shadow-3); --shpop: var(--dx-shadow-3);
   --accent: var(--dx-accent);
+  --accent-ink: var(--dx-accent-ink, var(--dx-on-accent));
 }
 /* Native form controls (select popups, checkboxes, date fields) are painted
    by Chromium from color-scheme, not from CSS: without this the model/effort
