@@ -2774,24 +2774,39 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         try { exitHtmlFullscreen(winId); } catch {}
       }
     });
-    // Safety net: no load may spin the UI indicator forever (failed /
-    // stalled loads that never emit did-stop-loading).
-    let loadTimer = null;
-    const armWatchdog = () => {
-      clearTimeout(loadTimer);
-      loadTimer = setTimeout(() => tabPatch(winId, tabId, { loading: false }), 30000);
-    };
-    let navigation = 0, requestedUrl;
+    // Chrome's loading signal also covers subresources after the document
+    // has committed. Keep that old spinner cap separate from the case where
+    // the user is still waiting for the first main-frame response.
+    let loadTimer = null, navigation = 0, requestedUrl, awaitingDocument = false;
     const currentTab = () => {
-      const st = windows.get(winId);
-      const tab = st?.tabs.get(tabId);
+      const tab = windows.get(winId)?.tabs.get(tabId);
       return tab?.view?.webContents === wc ? tab : null;
     };
+    const clearWatchdog = () => { clearTimeout(loadTimer); loadTimer = null; };
+    const armWatchdog = () => {
+      clearWatchdog();
+      const seen = navigation;
+      loadTimer = setTimeout(() => {
+        loadTimer = null;
+        const tab = currentTab();
+        if (!tab || wc.isDestroyed() || seen !== navigation) return;
+        if (awaitingDocument && wc.isLoadingMainFrame()) {
+          // Keep Stop available. Do not replace the previous content, issue
+          // another request, or assume a response will never arrive.
+          if (!tab.stalledNavigation) tabPatch(winId, tabId, { stalledNavigation: true, loading: true });
+        } else if (tab.loading) {
+          tabPatch(winId, tabId, { loading: false });
+        }
+      }, 30000);
+      loadTimer.unref();
+    };
+    wc.once('destroyed', clearWatchdog);
     function markFailure(kind, target) {
       const tab = currentTab();
       if (!tab) return;
-      clearTimeout(loadTimer);
-      tabPatch(winId, tabId, { failure: { kind, target }, loading: false });
+      clearWatchdog();
+      awaitingDocument = false;
+      tabPatch(winId, tabId, { failure: { kind, target }, stalledNavigation: false, loading: false });
     }
     wc.on('did-start-navigation', (event, oldUrl, oldInPlace, oldMainFrame) => {
       const url = event.url ?? oldUrl;
@@ -2799,16 +2814,30 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
       navigation += 1;
       requestedUrl = url;
-      if (currentTab()?.failure) tabPatch(winId, tabId, { failure: null });
+      awaitingDocument = /^https?:\/\//i.test(url);
+      const tab = currentTab();
+      if (tab && (!tab.loading || tab.failure || tab.stalledNavigation)) {
+        tabPatch(winId, tabId, { loading: true, failure: null, stalledNavigation: false });
+      }
+      // A replacement navigation may begin while WebContents is already
+      // loading, in which case did-start-loading need not fire again.
+      armWatchdog();
     });
     wc.on('did-redirect-navigation', (event, url, _inPlace, mainFrame) => {
-      if (event.isMainFrame ?? mainFrame) requestedUrl = event.url ?? url;
+      if (event.isMainFrame ?? mainFrame) {
+        requestedUrl = event.url ?? url;
+        awaitingDocument = /^https?:\/\//i.test(requestedUrl || '');
+      }
     });
     wc.on('did-start-loading', () => { tabPatch(winId, tabId, { loading: true }); armWatchdog(); });
     wc.on('did-stop-loading', () => {
-      clearTimeout(loadTimer);
-      const hasFailure = Boolean(currentTab()?.failure);
-      tabPatch(winId, tabId, hasFailure ? { loading: false } : { loading: false, url: wc.getURL() });
+      const tab = currentTab();
+      if (!tab || (awaitingDocument && wc.isLoadingMainFrame())) return;
+      clearWatchdog();
+      awaitingDocument = false;
+      const patch = { loading: false, stalledNavigation: false };
+      if (!tab.failure) patch.url = wc.getURL();
+      tabPatch(winId, tabId, patch);
     });
     wc.on('page-title-updated', (e, title) => { tabPatch(winId, tabId, { title }); });
     wc.on('page-favicon-updated', (e, favs) => {
@@ -2834,8 +2863,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const safeTarget = retryTarget(target);
       const requested = retryTarget(requestedUrl);
       if (safeTarget && requested && safeTarget.split('#')[0] !== requested.split('#')[0]) return;
-      clearTimeout(loadTimer);
-      tabPatch(winId, tabId, { loading: false });
+      clearWatchdog();
+      awaitingDocument = false;
+      tabPatch(winId, tabId, { loading: false, stalledNavigation: false });
       // Pomodoro restriction and existing connecting/offline UX take priority.
       if (pomoBlocked(target)) {
         wc.loadURL(blockedUrl(target, pomodoro.blockInfo(target))).catch(() => {});
@@ -2858,14 +2888,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       } else fail();
     });
     wc.on('did-navigate', (e, url) => {
+      awaitingDocument = false;
       // The user went somewhere themselves: stop waiting on the old target.
       const navSt = windows.get(winId);
       const navTab = navSt && navSt.tabs.get(tabId);
       const net = tabNet(navTab);
       if (net && net.state === 'waiting' && !/^dexerion:\/\/(connecting|offline)/i.test(url)) clearNet(navTab);
-      if (currentTab()?.failure) return; // Chromium may commit its fallback frame
+      if (!navTab || navTab.view?.webContents !== wc || navTab.failure) return;
+      // Late success clears the notice. Give any subresources the same
+      // bounded spinner window without presenting a stalled-page notice.
+      if (navTab.stalledNavigation) armWatchdog();
       // Drop the previous page's favicon immediately so it never lingers.
-      tabPatch(winId, tabId, { url, favicon: undefined });
+      tabPatch(winId, tabId, { url, favicon: undefined, stalledNavigation: false });
       if (shouldRecord(url)) addHistory(winId, { url, title: wc.getTitle() });
       trackTopSite(winId, url);
     });
@@ -3417,6 +3451,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return {
       winId, active,
       memNotice: st.memNotice ? { ...st.memNotice } : null,
+      navigationWaiting: Boolean(st.tabs.get(active)?.stalledNavigation),
       tabFailure: (() => {
         const failure = st.tabs.get(active)?.failure;
         // Never expose the failed URL, request body, or Chromium's detail to

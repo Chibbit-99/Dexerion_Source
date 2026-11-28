@@ -369,8 +369,8 @@ body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
   border-inline-start:3px solid var(--err); border-radius:var(--r-sm);
   font-size:12px;
 }
-#tab-failure[hidden], #tab-retry[hidden] { display:none; }
-#tab-retry { flex:none; }
+#tab-failure[hidden], #tab-failure [hidden] { display:none; }
+#tab-failure button { flex:none; }
 
 
 #bookmark-btn.disabled { opacity:.4; cursor:default; }

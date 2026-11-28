@@ -158,7 +158,7 @@ function render(s) {
     lastTabKey = key;
     buildTabs(s);
   }
-  updateTabFailure(s.tabFailure);
+  updateTabFailure(s.tabFailure, s.navigationWaiting);
   updateChromeRest(s);
   updateTimer(s);
   updateTasks(s);
@@ -166,17 +166,21 @@ function render(s) {
   updateMemBar(s);
 }
 
-function updateTabFailure(failure) {
+function updateTabFailure(failure, navigationWaiting) {
   const bar = $('#tab-failure');
   if (!bar) return;
-  bar.hidden = !failure;
+  const waiting = !failure && Boolean(navigationWaiting);
+  bar.hidden = !failure && !waiting;
+  const label = $('#tab-failure-message');
+  label.hidden = !failure;
+  $('#tab-stall-message').hidden = !waiting;
+  $('#tab-stop-loading').hidden = !waiting;
+  $('#tab-retry').hidden = !failure?.canRetry;
   if (!failure) return;
   const message = failure.kind === 'renderer' ? 'This tab stopped unexpectedly.' :
     failure.kind === 'certificate' ? 'Dexerion could not establish a secure connection.' :
     'This page could not load.';
-  const label = $('#tab-failure-message');
   if (label.textContent !== message) label.textContent = message;
-  $('#tab-retry').hidden = !failure.canRetry;
 }
 
 // Memory notice (Memory Saver): the current tab is over the budget. Allow and
@@ -493,6 +497,7 @@ function updateChromeRest(s) {
     setIcon(rl, loading ? 'stop' : 'reload');
     rl.dataset.mode = loading ? 'stop' : 'reload';
     rl.title = loading ? 'Stop (Esc)' : 'Reload (Ctrl+R)';
+    rl.setAttribute('aria-label', loading ? 'Stop loading' : 'Reload page');
   }
   // connection state: a closed lock only when the transport really is secure
   const lock = $('#lock');
@@ -867,6 +872,7 @@ if (!addressSuggestions) {
 
 // nav + chrome buttons
 $('#tab-retry').onclick = () => window.dexerion.invoke('dex:nav', S?.active, 'reload').catch(() => {});
+$('#tab-stop-loading').onclick = () => window.dexerion.invoke('dex:nav', S?.active, 'stop').catch(() => {});
 window.addEventListener('resize', () => { if (!$('#tab-failure').hidden) reportChrome(); });
 document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
   const mode = b.dataset.mode;
