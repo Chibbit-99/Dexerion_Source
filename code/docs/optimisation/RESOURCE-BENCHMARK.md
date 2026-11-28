@@ -73,3 +73,39 @@ regression thresholds. Rebenchmark several runs before diagnosing the startup
 delta or claiming a memory improvement. This older table is the plain-page
 workload and is not directly comparable with the mixed-workload benchmark
 above.
+
+## Mixed-tab runs, with idle and warm restarts
+
+[CI run 46133391310](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46133391310)
+compares the same pre-parity baseline with the browser as of PRs #42 and #43.
+The benchmark-only candidate commit is `9b17e7ef3e6a4032065b8f4c36c981594972ecdf`.
+Each entry is the median of three paired-run observations on the same runner.
+
+| Runner | Metric | Before | Candidate | Delta |
+| --- | --- | ---: | ---: | ---: |
+| Ubuntu 24.04 | Fresh profile, first local request (ms) | 253 | 386 | +133 |
+| Ubuntu 24.04 | Warmed profile restart (ms) | 247 | 377 | +130 |
+| Ubuntu 24.04 | Recent tab activation (ms) | 17 | 18 | +1 |
+| Ubuntu 24.04 | 1 tab memory, PSS (KiB) | 369,792 | 373,449 | +3,657 |
+| Ubuntu 24.04 | 10 tab memory, PSS (KiB) | 789,078 | 806,570 | +17,492 |
+| Ubuntu 24.04 | 10 tabs after 20 seconds idle, PSS (KiB) | 787,970 | 801,843 | +13,873 |
+| Ubuntu 24.04 | Profile bytes | 1,888,866 | 1,889,403 | +537 |
+| Windows | Fresh profile, first local request (ms) | 1,386 | 1,653 | +267 |
+| Windows | Warmed profile restart (ms) | 800 | 937 | +137 |
+| Windows | Recent tab activation (ms) | 26 | 25 | −1 |
+| Windows | 1 tab working set (KiB) | 482,728 | 494,212 | +11,484 |
+| Windows | 10 tab working set (KiB) | 1,662,560 | 1,671,100 | +8,540 |
+| Windows | 10 tabs after 20 seconds idle, working set (KiB) | 1,638,048 | 1,640,476 | +2,428 |
+| Windows | 10 tabs after 20 seconds idle, private bytes (KiB) | 657,148 | 659,248 | +2,100 |
+| Windows | Profile bytes | 4,872,330 | 4,872,858 | +528 |
+
+All three warmed restarts were slower for the candidate on both runners.
+The baseline/candidate warm ranges were 246–268 / 362–381 ms on Ubuntu and
+798–832 / 931–948 ms on Windows. Fresh-profile timings overlapped and had
+more spread: Ubuntu's first baseline trial was 716 ms and had one fewer
+process at the one-tab memory checkpoint; Windows fresh results also varied.
+These are local hosted-runner measurements, not an isolated engine cold start
+or evidence of what made startup slower. Prioritize diagnosing warm startup;
+repeat with more pairs and compare milestones inside startup before changing
+runtime settings or setting a regression budget. Noise in the activation
+check does not justify a tab-switch speed claim.
