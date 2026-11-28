@@ -5,11 +5,11 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { launchDexerion } = require('./app');
 
-test('watchdog evidence: an uncommitted document and a committed page with a stalled image', async () => {
+test('a stalled main-frame navigation keeps Stop without alarming on a stalled image', async () => {
   const held = new Map(), visits = [];
   const fixture = http.createServer((req, res) => {
     visits.push([req.method, req.url]);
-    if (req.url === '/uncommitted' || req.url === '/image-held') {
+    if (['/uncommitted', '/image-held', '/late-response'].includes(req.url)) {
       // Deliberately keep the connection open, without sending headers.
       held.set(req.url, { res, at: Date.now() });
       return;
@@ -54,6 +54,8 @@ test('watchdog evidence: an uncommitted document and a committed page with a sta
       return { title: wc.getTitle(), mainLoading: wc.isLoadingMainFrame(), loading: wc.isLoading(), viewVisible, green };
     }, [origin + route, paint]);
     const pending = win.locator('#tab-failure');
+    const notice = win.locator('#tab-stall-message');
+    const stop = win.locator('#tab-stop-loading');
     const nav = win.locator('[data-nav=reload]');
 
     await expect.poll(async () => Boolean((await state()).active)).toBe(true);
@@ -66,25 +68,51 @@ test('watchdog evidence: an uncommitted document and a committed page with a sta
     await expect.poll(() => peek('/committed')).toMatchObject({ title: 'Already committed', loading: true });
     await expect(nav).toHaveAttribute('data-mode', 'stop');
     expect(await peek('/previous')).toMatchObject({ mainLoading: true, viewVisible: true });
+    const late = await invoke('dex:new-tab', origin + '/late-response', true);
+    await expect.poll(() => held.has('/late-response')).toBe(true);
+    const countHeldForm = () => visits.filter(([, path]) => path === '/uncommitted').length;
     const initialPosts = visits.filter(([method, path]) => method === 'POST' && path === '/uncommitted').length;
     expect(initialPosts).toBeGreaterThan(0);
 
-    await expect.poll(async () => (await getTab(precommit)).loading, { timeout: 36000 }).toBe(false);
-    await expect(nav).toHaveAttribute('data-mode', 'reload');
-    await expect(pending).toBeHidden();
+    // Use the shipping 30s threshold: both independent requests coexist so
+    // their watchers can fire in a single run without a timer test switch.
+    await expect(notice).toBeVisible({ timeout: 36000 });
+    await expect(notice).toHaveText('Still waiting for this page to respond.');
+    await expect(nav).toHaveAttribute('data-mode', 'stop');
+    await expect(nav).toHaveAttribute('aria-label', 'Stop loading');
+    expect((await getTab(precommit)).loading).toBe(true);
     expect(held.get('/uncommitted').res.destroyed).toBe(false);
-    expect(await peek('/previous', true)).toMatchObject({ mainLoading: true, loading: true, viewVisible: true, green: true });
-    expect(visits.filter(([method, path]) => method === 'POST' && path === '/uncommitted')).toHaveLength(initialPosts);
-    console.log('Baseline: header-held main-frame request still pending, previous green view paints, watchdog removed Stop at', Date.now() - held.get('/uncommitted').at, 'ms');
+    await expect.poll(() => peek('/previous', true)).toMatchObject({ mainLoading: true, loading: true, viewVisible: true, green: true });
+    expect(countHeldForm()).toBe(initialPosts);
 
     await invoke('dex:activate-tab', committed);
-    await expect.poll(async () => (await getTab(committed)).loading, { timeout: 36000 }).toBe(false);
+    await expect.poll(async () => (await getTab(committed)).loading, { timeout: 5000 }).toBe(false);
     await expect(pending).toBeHidden();
     expect(held.get('/image-held').res.destroyed).toBe(false);
     await expect.poll(() => peek('/committed', true)).toMatchObject({ loading: true, viewVisible: true, green: true });
-    console.log('Baseline: committed content still paints while its image remains held; no stalled-navigation notice needed');
+
+    // Switch back, stop the exact pending request, and retain the old page.
+    await invoke('dex:activate-tab', precommit);
+    await expect(notice).toBeVisible();
+    await stop.click();
+    await expect(pending).toBeHidden();
+    await expect(nav).toHaveAttribute('data-mode', 'reload');
+    await expect.poll(() => held.get('/uncommitted').res.destroyed).toBe(true);
+    await expect.poll(() => peek('/previous', true)).toMatchObject({ mainLoading: false, loading: false, viewVisible: true, green: true });
+    expect(countHeldForm()).toBe(initialPosts);
+
+    // A slow but successful first response clears the notice on commit.
+    await invoke('dex:activate-tab', late);
+    await expect(notice).toBeVisible({ timeout: 6000 });
+    const lateResponse = held.get('/late-response').res;
+    lateResponse.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    lateResponse.end('<style>html{background:#36b254}</style><title>Eventually loaded</title>');
+    await expect(pending).toBeHidden();
+    await expect.poll(() => peek('/late-response', true)).toMatchObject({ title: 'Eventually loaded', green: true });
+    expect(visits.filter(([, path]) => path === '/late-response')).toHaveLength(1);
   } finally {
     for (const { res } of held.values()) res.destroy();
+    fixture.closeAllConnections();
     if (run) { await run.app.close(); fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
     await new Promise(resolve => fixture.close(resolve));
   }
