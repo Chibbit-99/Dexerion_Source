@@ -1,11 +1,12 @@
 # Dexerion browser parity
 
-Reference: [scTerra 1.0.1 source and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/bae7729c7f060c055af361f0bb1098680f1518ab). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
+Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/v1.0.2). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
 
 ## This change
 
 | Tool | Where to find it |
 | --- | --- |
+| Sidebar tools | Tab sidebar settings → Sidebar tools. Enable Focus timer, Tasks, Quick notes, Calculator, Unit converter, Stopwatch, World clock, Dice and coin, or Text tools. Pick Inline or Icon / popup. No tools are enabled by default. |
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
@@ -17,6 +18,8 @@ Reference: [scTerra 1.0.1 source and acceptance tests](https://github.com/sc-sim
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
 Lightweight design: no new packages, bundled data, background processes, persistent services, or additional browser views. The palette searches tab metadata only, so it does not wake sleeping tabs. Reader extracts a bounded text snapshot on request and uses Dexerion's existing vendored Readability. Snapshots are kept only in memory (up to 25), and restore uses the original URL when it is still available. Tracking uses a small built-in list, not a comprehensive ad-blocking engine. No RAM, startup, or installer-size improvement is claimed without measurement.
+
+scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it to the available layout. Dexerion independently extends that idea to multiple tools and defaults the tool dock to empty.
 
 ## Remaining gaps
 

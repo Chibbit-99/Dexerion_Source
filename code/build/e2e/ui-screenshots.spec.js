@@ -58,6 +58,15 @@ svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
     await expect(win.getByLabel('Sidebar mode')).toBeVisible();
     await win.locator('#omnibox').hover();
     capture('sidebar-settings');
+    await win.locator('#sidebar-tool-settings summary').click();
+    await win.getByLabel('Focus timer placement').selectOption('inline');
+    await win.getByLabel('Calculator placement').selectOption('popup');
+    await win.locator('#rail-settings-btn').click();
+    await invoke('dex:settings-save', { theme: 'light', accent: '#1b7068' });
+    await expect(win.locator('html')).toHaveAttribute('data-theme', 'light');
+    await win.getByRole('button', { name: 'Open Calculator' }).click();
+    await expect(win.getByRole('dialog', { name: 'Calculator' })).toBeVisible();
+    capture('light-tools');
   } finally {
     try { if (run) await run.app.close(); }
     finally {
