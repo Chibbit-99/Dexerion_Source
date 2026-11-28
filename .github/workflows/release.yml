@@ -31,6 +31,8 @@ on:
       - 'code/code/src/renderer/sidebar-tools.*'
       - 'code/code/src/main/defaultbrowser.js'
       - 'code/build/scripts/test-desktop-launch-args.js'
+      - 'code/build/e2e/windows-registration*'
+      - 'code/build/scripts/test-windows-registration.js'
   workflow_dispatch:
     inputs:
       version:
@@ -144,7 +146,7 @@ jobs:
         if: runner.os == 'Linux'
         run: node --test ../../.github/packaging/linux-launcher.test.cjs
       - name: Test desktop launch arguments
-        run: node --test scripts/test-desktop-launch-args.js
+        run: node --test scripts/test-desktop-launch-args.js scripts/test-windows-registration.js
       - name: Install locked dependencies
         run: npm ci
       - name: Generate CI-only packaging configuration
@@ -192,12 +194,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $installer = Join-Path $PWD 'dist/Main_Exe_Dexerion.exe'
-          $installDir = Join-Path $env:RUNNER_TEMP 'Dexerion Smoke'
+          $installDir = Join-Path $env:RUNNER_TEMP 'Dexerion Smoke Ω'
           # NSIS requires its unquoted /D argument to be the last argument.
           $setup = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Installer exited with code $($setup.ExitCode)" }
           $env:DEX_E2E_PACKAGED_EXECUTABLE = Join-Path $installDir 'Dexerion.exe'
           if (!(Test-Path -LiteralPath $env:DEX_E2E_PACKAGED_EXECUTABLE)) { throw 'Installed Dexerion executable not found' }
+          npx --no-install playwright test e2e/windows-registration.spec.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DEX_E2E_DESKTOP_PIXELS = '1'
           npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/split-view.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

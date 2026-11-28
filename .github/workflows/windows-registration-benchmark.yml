@@ -1,0 +1,75 @@
+name: Dexerion Windows registration benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'code/code/src/main/defaultbrowser.js'
+      - 'code/build/e2e/windows-registration*'
+      - 'code/build/scripts/test-windows-registration.js'
+      - '.github/workflows/windows-registration-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_VERSION: '1.0.0-benchmark'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      DEX_RESOURCE_STARTUP_PHASES: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            candidate/code/build/package-lock.json
+            baseline/code/build/package-lock.json
+      - name: Build the PR and its base with identical benchmark instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node candidate/code/build/scripts/instrument-resource-startup.cjs baseline candidate
+          for revision in baseline candidate; do
+            (
+              cd "$revision/code/build"
+              npm ci --no-audit --no-fund
+              node ../../../candidate/.github/packaging/config.cjs
+              npx --no-install electron-builder --win --x64 --config electron-builder.ci.json --publish never
+            )
+          done
+      - name: Measure both Windows packages on the same runner
+        run: node candidate/code/build/scripts/bench-resources.cjs
+      - name: Verify native registration and first and second launches on both packaged revisions
+        shell: pwsh
+        run: |
+          $root = $PWD.Path
+          $failed = $false
+          Push-Location candidate/code/build
+          try {
+            foreach ($revision in 'baseline', 'candidate') {
+              $env:DEX_E2E_PACKAGED_EXECUTABLE = Join-Path $root "$revision/code/build/dist/win-unpacked/Dexerion.exe"
+              Write-Host "Native registration and handoff: $revision"
+              npx --no-install playwright test e2e/windows-registration.spec.js
+              if ($LASTEXITCODE -ne 0) { $failed = $true }
+            }
+          } finally { Pop-Location }
+          if ($failed) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dexerion-windows-registration
+          path: dexerion-resources.json
+          if-no-files-found: warn
+          retention-days: 14
