@@ -21,6 +21,9 @@ on:
       - 'code/code/src/main/site-popups.js'
       - 'code/build/e2e/autoplay.spec.js'
       - 'code/build/e2e/workspaces.spec.js'
+      - 'code/build/e2e/reader-appearance.spec.js'
+      - 'code/code/src/main/reader-appearance.js'
+      - 'code/code/src/preload/reader-controller.js'
       - 'code/build/e2e/tab-selection.spec.js'
       - 'code/code/src/main/tab-selection.js'
       - 'code/build/e2e/split-view.spec.js'
@@ -189,7 +192,7 @@ jobs:
           desktop=/usr/share/applications/dexerion.desktop
           desktop-file-validate "$desktop"
           xvfb-run -a node ../../.github/packaging/test-desktop-links.cjs "$desktop"
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" DEX_E2E_DESKTOP_PIXELS=1 xvfb-run -a sh -c 'openbox & npx --no-install playwright test e2e/split-view.spec.js'
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
       - name: Install and smoke-test the Windows package
@@ -207,7 +210,7 @@ jobs:
           npx --no-install playwright test e2e/windows-registration.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DEX_E2E_DESKTOP_PIXELS = '1'
-          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js e2e/split-view.spec.js
+          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js e2e/split-view.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   debian:
@@ -233,7 +236,7 @@ jobs:
         working-directory: code/build
         run: |
           npm ci --no-audit --no-fund
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" DEX_E2E_DESKTOP_PIXELS=1 xvfb-run -a sh -c 'openbox & npx --no-install playwright test e2e/split-view.spec.js'
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
 

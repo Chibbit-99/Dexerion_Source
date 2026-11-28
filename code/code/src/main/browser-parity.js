@@ -1,6 +1,7 @@
 // Pure helpers for the browser's reader, reading list and privacy controls.
 const { randomUUID } = require('node:crypto');
 const bookmarkTree = require('../../assets/bookmark-tree');
+const { readerSurface } = require('./reader-appearance');
 const { parseBookmarkFile, BOOKMARK_LIMIT, BOOKMARK_FILE_LIMIT } = require('./bookmark-html');
 
 function webUrl(input) {
@@ -15,7 +16,7 @@ const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[c]);
 
-function readerDocument(source, article) {
+function prepareReader(source, article) {
   const url = webUrl(source);
   if (!url || !article || !Array.isArray(article.blocks)) return null;
   const allowed = new Set(['p', 'h2', 'h3', 'blockquote', 'pre', 'li']);
@@ -25,10 +26,59 @@ function readerDocument(source, article) {
     return text.trim() ? `<${tag === 'li' ? 'p' : tag}>${tag === 'li' ? '• ' : ''}${escapeHtml(text)}</${tag === 'li' ? 'p' : tag}>` : '';
   }).join('');
   if (!blocks) return null;
-  const title = escapeHtml(String(article.title || url.hostname).slice(0, 500));
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
-<style>:root{color-scheme:light dark}body{margin:0;padding:2rem 1.25rem;font:1.2rem/1.7 Georgia,serif}main{max-width:67ch;margin:auto}h1,h2,h3{line-height:1.2}a{color:LinkText}pre{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{border-inline-start:3px solid;padding-inline-start:1em;margin-inline:0}small{font-family:system-ui}</style>
-<main><small>Reader view · <a href="${escapeHtml(url.href)}" rel="noreferrer">Open original on ${escapeHtml(url.hostname)}</a></small><h1>${title}</h1>${blocks}</main></html>`;
+  return { title: escapeHtml(String(article.title || url.hostname).slice(0, 500)), source: escapeHtml(url.href), blocks };
+}
+
+function readerPage(article, prefs, systemDark) {
+  if (!article) return null;
+  const { title, source, blocks } = article;
+  const display = readerSurface(prefs, systemDark);
+  // Attributes contain only fixed enum values, never any article/user CSS.
+  const attrs = Object.entries(display).map(([key, value]) => `data-reader-${key}="${value}"`).join(' ');
+  return `<!doctype html><html lang="en" ${attrs}><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<style>
+:root{color-scheme:light;--r-paper:#faf9f5;--r-text:#191b22;--r-dim:#465160;--r-rule:#c4cbd3;--r-field:#fff;--r-link:#175886;--r-size:19px;--r-leading:1.7;--r-measure:67ch}
+:root[data-reader-palette=dark]{color-scheme:dark;--r-paper:#161a24;--r-text:#f0f1f5;--r-dim:#b6c4d5;--r-rule:#536074;--r-field:#202838;--r-link:#8acffc}
+:root[data-reader-size=small]{--r-size:16px}
+:root[data-reader-size=large]{--r-size:22px}
+:root[data-reader-size=larger]{--r-size:25px}
+:root[data-reader-spacing=tight]{--r-leading:1.45}
+:root[data-reader-spacing=relaxed]{--r-leading:1.95}
+:root[data-reader-width=narrow]{--r-measure:52ch}
+:root[data-reader-width=wide]{--r-measure:82ch}
+body{margin:0;padding:clamp(1rem,4vw,2.6rem) clamp(.85rem,5vw,2.4rem);background:var(--r-paper);color:var(--r-text)}
+.reader-tools{max-inline-size:48rem;margin:0 auto 2.2rem;font:500 .875rem/1.4 system-ui,sans-serif}
+.reader-tools p{color:var(--r-dim);margin:.25rem 0 .8rem}
+fieldset{display:flex;flex-wrap:wrap;gap:.65rem;margin:0;border:0;padding:0}
+legend{padding:0;margin-bottom:.55rem;font-weight:700;letter-spacing:.025em}
+label{display:flex;min-inline-size:7.2rem;flex-direction:column;gap:.2rem;color:var(--r-dim)}
+select{font:inherit;font-weight:600;background:var(--r-field);color:var(--r-text);border:1px solid var(--r-rule);border-radius:.4rem;padding:.42rem .4rem}
+select:focus-visible,a:focus-visible{outline:2px solid var(--r-link);outline-offset:2px}
+main{max-inline-size:var(--r-measure);margin-inline:auto;font:var(--r-size)/var(--r-leading) Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
+article h1{margin:0 0 1.1em;font-size:1.85em;letter-spacing:-.022em}h1,h2,h3{line-height:1.2}
+article p{margin:0 0 1em}
+a{color:var(--r-link)}
+pre{white-space:pre-wrap;padding:1em;background:var(--r-field);border-radius:.35rem}
+blockquote{border-inline-start:3px solid var(--r-rule);padding-inline-start:1em;margin-inline:0}
+#reader-feedback:empty{display:none}
+@media print{.reader-tools{display:none}body{background:white;color:black}main{max-inline-size:none}}
+</style>
+<header class="reader-tools">
+  <p>Reader view · <a href="${source}">Open original article</a></p>
+  <fieldset id="reader-appearance" disabled>
+    <legend>Reading appearance</legend>
+    <label>Theme<select id="reader-theme"><option value="system">System at launch</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>Text size<select id="reader-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="larger">Extra large</option></select></label>
+    <label>Line spacing<select id="reader-spacing"><option value="tight">Compact</option><option value="normal">Regular</option><option value="relaxed">Relaxed</option></select></label>
+    <label>Page width<select id="reader-width"><option value="narrow">Narrow</option><option value="medium">Standard</option><option value="wide">Wide</option></select></label>
+  </fieldset>
+  <p id="reader-feedback" role="status"></p>
+</header>
+<main><article><h1>${title}</h1>${blocks}</article></main></html>`;
+}
+
+function readerDocument(source, article, prefs, systemDark) {
+  return readerPage(prepareReader(source, article), prefs, systemDark);
 }
 
 function changeReadingList(items, action, value, title, now = Date.now()) {
@@ -304,4 +354,4 @@ function exportBookmarkHtml(roots, tabFolders = []) {
     folder('Other bookmarks', renderRoot('other'), ' UNFILED_BOOKMARKS_FOLDER="true"') + '\n</DL><p>\n';
 }
 
-module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, mergeBookmarkLibrary, exportBookmarkHtml, bookmarkWindowTabs, pruneBookmarkFolders, editBookmarkFolder, placeBookmark, webUrl, escapeHtml, readerDocument, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };
+module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, mergeBookmarkLibrary, exportBookmarkHtml, bookmarkWindowTabs, pruneBookmarkFolders, editBookmarkFolder, placeBookmark, webUrl, escapeHtml, prepareReader, readerDocument, readerPage, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };

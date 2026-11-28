@@ -59,6 +59,7 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 ## Browser features verified in the desktop app
 
 - [x] Verify Find in Page, Reader View and return to the original article, reading list, tab search, and privacy settings on Windows, Ubuntu 24.04 and Debian 12. See the [parity run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46096573525).
+- [ ] Verify per-account Reader appearance (light/dark/system at launch, size, spacing and width) without running any article scripts. Reading position remains separate.
 - [x] Recheck the sidebar against the integrated browser changes on all three platforms. See the [sidebar run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46096573513).
 - [ ] Smoke-test the bookmark import/export dialogs, command palette, zoom, print, fullscreen, HTML/MHTML save, and picture-in-picture on the packaged builds.
 

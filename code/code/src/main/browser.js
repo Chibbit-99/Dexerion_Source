@@ -12,6 +12,7 @@ const { MAX_RULES: MAX_POPUP_RULES, popupRuleOrigin, popupBlockList, blocksSepar
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
+const readerStyle = require('./reader-appearance');
 const autoplay = require('./autoplay');
 const pinnedTabs = require('./pinned-tabs');
 const workspaceTabs = require('./workspaces');
@@ -264,6 +265,9 @@ function resolvePopupSize(m, bounds) {
 }
 
 function createBrowser({ profile, extensions, permissions, sessionModule, ai }) {
+  // main.js applies the app-wide theme after createBrowser returns. Capture
+  // Electron's unoverridden system preference before that, for Reader only.
+  const readerSystemDark = Boolean(nativeTheme.shouldUseDarkColors);
   const S = profile.data;
   // Dexerion is vertical-tabs only: migrate any stored horizontal preference
   // once, then never consult the setting again.
@@ -808,7 +812,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (page === 'reader') {
         const article = readerPages.get(u.pathname.slice(1));
         if (!article || article.session !== sess) return new Response('Reader view has expired. Return to the original article and reopen Reader view.', { status: 404 });
-        return new Response(article.html, {
+        return new Response(parity.readerPage(article.reader, readerAppearanceFor(article.accountId), readerSystemDark), {
           headers: {
             'content-type': 'text/html; charset=utf-8',
             'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -869,6 +873,13 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       autoplayPreloads.has(e.sender.session) && autoplayPolicy.holds(frame.url));
   });
   const readerPages = new Map();
+  const accountReaderAppearance = new Map();
+  function readerAppearanceFor(accountId) {
+    if (!accountReaderAppearance.has(accountId)) {
+      accountReaderAppearance.set(accountId, readerStyle.readerAppearance(profile.loadAccountReaderAppearance(accountId)));
+    }
+    return accountReaderAppearance.get(accountId);
+  }
   let readerScript;
   let blockedTrackers = 0;
   function blockedUrl(intended, info) {
@@ -1836,7 +1847,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // The inspected target is going away, so the panel goes with it.
     if (st.inspector && st.inspector.open && st.inspector.tabId === tabId) closeInspector(winId);
     const t = st.tabs.get(tabId);
-    if (!isOnboardingUrl(t.url)) pushClosed(winId, { url: restorableTabUrl(t.url), title: t.title });
+    if (!isOnboardingUrl(t.url)) pushClosed(winId, { url: restorableTabUrl(t.url, st.accountId), title: t.title });
     clearNet(t);   // stop any offline wait this tab was running
     try {
       if (t.view) {
@@ -3713,9 +3724,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   const pendingRows = new Map(); // winId -> row of a window closed within the grace
   let lastRowWids = [];          // winId order of the rows written last (row order = window order)
   let shrinkTimer = null;
-  function restorableTabUrl(url) {
+  function restorableTabUrl(url, accountId) {
     const match = /^dexerion:\/\/reader\/([^/?#]+)/.exec(String(url));
-    return match ? readerPages.get(match[1])?.source || 'dexerion://newtab' : url;
+    if (!match) return url;
+    const article = readerPages.get(match[1]);
+    return article?.accountId === accountId ? article.source : 'dexerion://newtab';
   }
   function snapshotRow(st) {
     // Startup-only pages are not part of the browsing session.
@@ -3730,7 +3743,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       workspaces: [...st.workspaces.values()].map(({ id, name, lastTab }) => ({ id, name, activeIndex: keep.indexOf(lastTab) })),
       tabs: keep.map(id => {
         const t = st.tabs.get(id);
-        return { url: restorableTabUrl(t.url), title: t.title, groupId: t.groupId || null, workspaceId: t.workspaceId, ...(t.pinned ? { pinned: true } : {}) };
+        return { url: restorableTabUrl(t.url, st.accountId), title: t.title, groupId: t.groupId || null, workspaceId: t.workspaceId, ...(t.pinned ? { pinned: true } : {}) };
       }),
       groups: [...st.groups.values()],
     };
@@ -3969,10 +3982,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       return { title: result.title, blocks };
     })()` }]).catch(() => null);
     if (wc.isDestroyed() || wc.getURL() !== source || st.tabs.get(st.active)?.view?.webContents !== wc) return { ok: false, error: 'The active page changed. Try again.' };
-    const html = parity.readerDocument(source, article);
-    if (!html) return { ok: false, error: 'No readable article was found on this page.' };
+    const reader = parity.prepareReader(source, article);
+    if (!reader) return { ok: false, error: 'No readable article was found on this page.' };
     const id = crypto.randomUUID();
-    readerPages.set(id, { html, source, session: wc.session });
+    readerPages.set(id, { reader, source, session: wc.session, accountId: st.accountId });
     while (readerPages.size > 25) readerPages.delete(readerPages.keys().next().value);
     await wc.loadURL('dexerion://reader/' + id);
     return { ok: true };
@@ -3985,7 +3998,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (st.accountId !== current.accountId || st.preview) continue;
       for (const id of st.order) {
         const t = st.tabs.get(id);
-        if (t) tabs.push({ winId: st.id, id, title: t.title, url: restorableTabUrl(t.url),
+        if (t) tabs.push({ winId: st.id, id, title: t.title, url: restorableTabUrl(t.url, st.accountId),
           workspaceName: !t.pinned && st.workspaces.size > 1 ? st.workspaces.get(t.workspaceId)?.name : undefined });
       }
     }
@@ -4084,6 +4097,35 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!tab || !frame || frame !== e.sender.mainFrame || (new URL(frame.url).protocol !== 'dexerion:' || new URL(frame.url).host !== host)) throw new Error('denied');
     return st;
   }
+
+  ipcMain.handle('dex:reader-appearance-save', (e, patch) => {
+    const st = parityPage(e, 'reader');
+    const url = new URL(e.senderFrame.url);
+    const article = readerPages.get(url.pathname.slice(1));
+    if (!article || article.session !== e.sender.session || article.accountId !== st.accountId) throw new Error('denied');
+    const change = readerStyle.readerPatch(patch);
+    if (!change) throw new Error('Invalid reading appearance.');
+    const next = { ...readerAppearanceFor(st.accountId), ...change };
+    if (!profile.saveAccountReaderAppearance(st.accountId, next)) throw new Error('Could not save reading appearance.');
+    accountReaderAppearance.set(st.accountId, next);
+    const display = readerStyle.readerSurface(next, readerSystemDark);
+    // Update other open readers only on a deliberate saved change; never
+    // enumerate or start views at boot, and never send account data across.
+    for (const window of windows.values()) {
+      if (window.accountId !== st.accountId) continue;
+      for (const tab of window.tabs.values()) {
+        try {
+          const wc = tab.view?.webContents;
+          if (!wc || wc === e.sender || wc.isDestroyed()) continue;
+          const current = new URL(wc.getURL());
+          if (current.protocol !== 'dexerion:' || current.hostname !== 'reader') continue;
+          const rec = readerPages.get(current.pathname.slice(1));
+          if (rec?.accountId === st.accountId && rec.session === wc.session) wc.send('dex:reader-appearance-changed', display);
+        } catch {}
+      }
+    }
+    return display;
+  });
 
   function nowPlayingSender(e) {
     const k = chromeSender(e);
@@ -6006,7 +6048,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (st.preview) return { ok: false, error: 'Preview tabs cannot be bookmarked.' };
     const data = accData(st.accountId);
     const tabs = ids.map(id => st.tabs.get(id)).filter(Boolean)
-      .map(tab => ({ url: restorableTabUrl(tab.url), title: tab.title }));
+      .map(tab => ({ url: restorableTabUrl(tab.url, st.accountId), title: tab.title }));
     const result = parity.bookmarkWindowTabs(data.bookmarks, tabs);
     if (!result.added) return { ok: true, message: selectedOnly
       ? (result.already ? 'Selected web pages are already bookmarked.' : 'No selected web pages to bookmark.')
@@ -6558,6 +6600,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (S.defaultAccountId === id) S.defaultAccountId = 'default';
     accountCache.delete(id);
     accountPopupBlocks.delete(id);
+    accountReaderAppearance.delete(id);
+    for (const [key, article] of readerPages) if (article.accountId === id) readerPages.delete(key);
     try { fs.rmSync(profile.accountDir(id), { recursive: true, force: true }); } catch {}
     try { fs.unlinkSync(path.join(profile.dir, 'avatar-' + id + '.png')); } catch {}
     try { await sesFor(id).clearStorageData(); } catch {}
