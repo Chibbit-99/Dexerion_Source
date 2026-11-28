@@ -1,7 +1,51 @@
 // Dexerion shell UI: tabstrip, omnibox, nav, bookmarks bar, ext toolbar, menu.
 let S = null; // latest dex:state
+let addressSuggestions;
 let pendingStoreUrl = null;
 const $ = (s) => document.querySelector(s);
+const omni = $('#omnibox');
+
+// Focus isn't the same as editing: a native tab view can take focus while the
+// shell still reports the input as its active element. Only an unsubmitted
+// draft for the current tab should take precedence over the committed URL.
+let editedOmniboxTab = null;
+function renderOmnibox(tab) {
+  if (editedOmniboxTab !== null && editedOmniboxTab === tab?.id) return;
+  if (editedOmniboxTab !== null) {
+    // Discard the old tab's draft (and its suggestions) on a keyboard switch.
+    editedOmniboxTab = null;
+    omni.blur();
+  }
+  const value = displayUrl(tab?.url);
+  // Assigning even the same value risks disturbing a selection or caret.
+  if (omni.value !== value) omni.value = value;
+}
+function restoreOmnibox() {
+  editedOmniboxTab = null;
+  renderOmnibox(S?.tabs?.find(tab => tab.id === S.active));
+}
+function releaseOmnibox() {
+  omni.blur();
+  restoreOmnibox();
+}
+function navigateOmnibox(item, value = omni.value, tabId = S?.active) {
+  if (tabId === S?.active) releaseOmnibox();
+  const input = item ? (item.kind === 'goto' && item.url ? item.url : item.phrase || item.label) : value;
+  return window.dexerion.invoke('dex:navigate', tabId, input);
+}
+omni.addEventListener('input', () => { editedOmniboxTab = S?.active ?? null; });
+omni.addEventListener('blur', restoreOmnibox);
+omni.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0 || document.activeElement === omni) return;
+  // On first entry, prevent Chromium's pointer gesture from dropping the
+  // selection at the clicked character. Later clicks use normal text editing.
+  e.preventDefault();
+  omni.focus();
+  omni.select();
+});
+window.dexerion.on('dex:omnibox-release', tabId => {
+  if (tabId === S?.active) releaseOmnibox();
+});
 
 // ---------- chrome themes ----------
 // The chosen theme (Settings > Theme) arrives with the shell state and swaps
@@ -60,6 +104,19 @@ function setIcon(el, name) {
   if (!el || el._icon === name) return;
   el._icon = name;
   el.innerHTML = ICONS[name] || '';
+}
+
+// Geometry is read-only and comes from Chromium. Windows does not always
+// publish the fullscreen geometry change, so also follow the native state.
+const windowOverlay = navigator.windowControlsOverlay;
+let windowFullscreen = false;
+let windowOverlayHeight = -1;
+function updateWindowOverlay() {
+  const height = !windowFullscreen && windowOverlay?.visible ? windowOverlay.getTitlebarAreaRect().height : 0;
+  if (height === windowOverlayHeight) return; // widths may change continuously while resizing
+  windowOverlayHeight = height;
+  document.documentElement.toggleAttribute('data-window-overlay', height > 0);
+  reportChrome();
 }
 
 async function refresh() {
@@ -412,9 +469,7 @@ function updateChromeRest(s) {
   document.title = SKIN
     ? 'Dexerion — ' + (SKIN_LABELS[SKIN] || SKIN) + (act ? ' · ' + act.title : '')
     : (act ? act.title + ' — ' : '') + 'Dexerion';
-  // omnibox
-  const omni = $('#omnibox');
-  if (document.activeElement !== omni) omni.value = displayUrl(act ? act.url : '');
+  renderOmnibox(act);
   // nav buttons
   document.querySelector('[data-nav=back]').disabled = !(act && act.canBack);
   document.querySelector('[data-nav=forward]').disabled = !(act && act.canForward);
@@ -459,8 +514,6 @@ function updateChromeRest(s) {
     av.style.background = `linear-gradient(150deg, ${(s.account && s.account.color) || '#35c4ff'}, var(--paper-ink))`;
   }
   $('#account-btn').title = `Signed in as ${an}${s.account && s.account.googleEmail ? ' (' + s.account.googleEmail + ')' : ''} — manage accounts`;
-  const dacc = $('#dmenu-acc');
-  if (dacc) dacc.textContent = `${an}${s.defaultAccountId === (s.account && s.account.id) ? ' (default)' : ''}`;
   updateBookmarkStar(act);
   // When enabled, show the bar even if empty, with a way to find older
   // bookmarks that were saved to Other bookmarks.
@@ -690,7 +743,8 @@ function reportChrome() {
   const ts = document.getElementById('tabstrip');
   const extra = (!sb.hidden ? sb.offsetHeight + 12 : 0) + (!lb.hidden ? lb.offsetHeight + 12 : 0)
     + (!mbar || mbar.hidden ? 0 : mbar.offsetHeight + 12);
-  const h = tb.offsetHeight + (bb.style.display === 'none' ? 0 : bb.offsetHeight) + extra;
+  const h = $('#window-titlebar').offsetHeight + tb.offsetHeight
+    + (bb.style.display === 'none' ? 0 : bb.offsetHeight) + extra;
   if (h >= 40 && h <= 600 && h !== lastChromeH) {
     lastChromeH = h;
     document.documentElement.style.setProperty('--chrome-h', h + 'px');
@@ -704,6 +758,7 @@ function reportChrome() {
     document.documentElement.style.setProperty('--rail-w', rw + 'px');
     window.dexerion.invoke('dex:rail-w', rw).catch(() => {});
   }
+  addressSuggestions?.updateAnchor();
 }
 
 function setExtBtnIcon(btn, src) {
@@ -767,68 +822,32 @@ function updateBookmarkStar(act) {
 }
 
 // omnibox
-const omni = $('#omnibox');
-// omnibox + Edge-style suggest sheet (arrow keys + Enter)
-let sugItems = [], sugIdx = 0;
-function sugNavigate(item) {
-  if (!item) return window.dexerion.invoke('dex:navigate', S && S.active, omni.value);
-  if (item.kind === 'goto' && item.url) return window.dexerion.invoke('dex:navigate', S && S.active, item.url);
-  return window.dexerion.invoke('dex:navigate', S && S.active, item.phrase || item.label);
+// The desktop pane paints above the active page view, with an accessible
+// mirror in the shell so keyboard focus and selected options stay on the input.
+function sugNavigate(item, value = omni.value, tabId = S?.active) {
+  if (typeof navigateOmnibox === 'function') return navigateOmnibox(item, value, tabId);
+  return window.dexerion.invoke('dex:navigate', tabId, item?.url || item?.phrase || item?.label || value);
 }
-omni.addEventListener('keydown', async (e) => {
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    if (!sugItems.length) return;
-    e.preventDefault();
-    sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + sugItems.length) % sugItems.length;
-    window.dexerion.invoke('dex:suggest-select', sugIdx).catch(() => {});
-  } else if (e.key === 'Enter') {
-    // Kill the debounce first: without this the sheet can pop open AFTER
-    // navigation from a stale keystroke and sit there forever.
-    clearTimeout(suggestT);
-    const item = sugItems.length ? await window.dexerion.invoke('dex:suggest-pick', sugIdx).catch(() => null) : null;
-    sugItems = []; sugIdx = 0;
-    window.dexerion.invoke('dex:ctx-dismiss').catch(() => {});
-    await sugNavigate(item);
-  } else if (e.key === 'Escape') { sugItems = []; omni.blur(); window.dexerion.invoke('dex:ctx-dismiss').catch(() => {}); }
-});
-let suggestT = null;
-// Debounced suggestion cache: avoids redundant API calls for repeated queries.
-const suggestCache = new Map();
-const SUGGEST_CACHE_MAX = 50;
-// Dismiss on blur: when OS focus moves to the web content (a separate native
-// view) document.activeElement can still report the omnibox, so guarding on it
-// left the sheet stuck on screen.
-//
-// The delay is load-bearing, not cosmetic. Pressing a suggestion moves focus
-// to the popup, so blur fires on mousedown — dismissing synchronously would
-// destroy the popup before mouseup, and the click (and its navigation) would
-// never be delivered. Wait out a normal click's mousedown->mouseup span; the
-// popup's own click handler closes it, and a click into the page just leaves a
-// ~200ms lag before the sheet clears.
-const SUGGEST_DISMISS_MS = 200;
-let suggestDismissT = null;
-omni.addEventListener('blur', () => {
-  sugItems = [];
-  clearTimeout(suggestDismissT);
-  suggestDismissT = setTimeout(() => {
-    window.dexerion.invoke('dex:ctx-dismiss').catch(() => {});
-  }, SUGGEST_DISMISS_MS);
-});
-omni.addEventListener('input', () => {
-  clearTimeout(suggestT);
-  suggestT = setTimeout(async () => {
-    const q = omni.value;
-    if (!q.trim()) { sugItems = []; return; }
-    try {
-      // Anchor the sheet under the omnibox: the main process parks the popup
-      // window on this rect (shell coords already match window-content coords).
-      const r = omni.getBoundingClientRect();
-      const anchor = { x: Math.round(r.left), y: Math.round(r.bottom + 6), width: Math.round(r.width) };
-      sugItems = await window.dexerion.invoke('dex:suggest-show', q, { anchor }) || [];
-      sugIdx = 0;
-    } catch { sugItems = []; }
-  }, 120);
-});
+function initializeAddressSuggestions() {
+  if (!window.DexerionSuggestions || addressSuggestions) return;
+  addressSuggestions = window.DexerionSuggestions.attach(omni, $('#address-suggestions'), {
+    onPick: sugNavigate,
+    onEscape: () => omni.blur(),
+    getTarget: () => S?.active,
+  });
+}
+initializeAddressSuggestions();
+if (!addressSuggestions) {
+  // A resource can be missed during a renderer reload. Enter must still work
+  // while recovering the shared suggestion script.
+  const retry = document.createElement('script');
+  retry.src = '../../assets/search-suggestions.js';
+  retry.onload = initializeAddressSuggestions;
+  document.head.appendChild(retry);
+  omni.addEventListener('keydown', (e) => {
+    if (!addressSuggestions && e.key === 'Enter' && !e.isComposing) sugNavigate();
+  });
+}
 
 // nav + chrome buttons
 document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
@@ -893,42 +912,27 @@ function toggleBookmark() {
     : window.dexerion.invoke('dex:bookmark-remove', url)
   ).catch(() => {});
 }
-let menuOpen = false;
-async function openMenu() {
-  if (menuOpen) return closeMenu();
-  // Set the state and paint the overlay FIRST. The native tab view is a child
-  // window that can cover HTML, so main must hide it — but a rejected or slow
-  // IPC must never leave the user staring at an invisible menu.
-  menuOpen = true;
-  document.querySelectorAll('#dmenu .mitem').forEach((b, i) => { b.style.animationDelay = (i * 18) + 'ms'; });
-  const scrim = $('#scrim');
-  const m = $('#dmenu');
-  scrim.hidden = false;
-  m.hidden = false;
-  m.classList.remove('show'); void m.offsetWidth; m.classList.add('show');
-  $('#menu-btn').classList.add('open');
-  try {
-    await window.dexerion.invoke('dex:menu-open');
-  } catch (err) {
-    // Best effort: the HTML overlay is fully usable without the native hide.
-    console.warn('dex:menu-open was unavailable:', err && (err.message || err));
-  }
-  // A second click while the IPC was in flight closes the menu; do not let the
-  // resolved promise resurrect the "open" button state.
-  if (!menuOpen) $('#menu-btn').classList.remove('open');
-}
+const menuButton = $('#menu-btn');
+window.dexerion.on('dex:options-menu-state', ({ open, restoreFocus }) => {
+  menuButton.classList.toggle('open', open);
+  menuButton.setAttribute('aria-expanded', String(open));
+  if (restoreFocus) menuButton.focus({ preventScroll: true });
+});
+menuButton.onclick = (event) => {
+  const r = menuButton.getBoundingClientRect();
+  window.dexerion.invoke('dex:options-menu-toggle', {
+    x: r.right, y: r.bottom, keyboard: event.detail === 0,
+  }).catch(() => {});
+};
+// The menu's native view has its own focus. A click on the shell (except its
+// toggle button) dismisses it without swallowing the target control's click.
+document.addEventListener('pointerdown', (event) => {
+  if (menuButton.classList.contains('open') && !menuButton.contains(event.target)) closeMenu();
+}, true);
 function closeMenu() {
-  if (!menuOpen) return;
-  menuOpen = false;
-  $('#scrim').hidden = true;
-  const m = $('#dmenu');
-  m.hidden = true;
-  m.classList.remove('show');
-  document.querySelectorAll('#dmenu .mitem').forEach((b) => { b.style.animationDelay = ''; });
-  $('#menu-btn').classList.remove('open');
-  window.dexerion.invoke('dex:menu-close').catch(() => {});
+  if (menuButton.classList.contains('open')) window.dexerion.invoke('dex:options-menu-close').catch(() => {});
 }
-$('#menu-btn').onclick = openMenu;
+
 // Snip tool (screenshot: area / full page + window video). The overlay is an
 // in-window view over the tab content; the button just opens/focuses it
 // (during a recording it brings back the Stop strip).
@@ -1001,9 +1005,6 @@ $('#loginbar-x').onclick = () => {
   window.dexerion.invoke('dex:login-save', false).catch(() => {});
   reportChrome();
 };
-$('#scrim').onclick = closeMenu;
-document.querySelectorAll('#dmenu [data-m]').forEach(b => b.onclick = () => { const m = b.dataset.m; closeMenu(); setTimeout(() => menuAction(m), 30); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen) closeMenu(); });
 
 const findBox = $('#page-find'), findQuery = $('#page-find-query'), findCount = $('#page-find-count');
 let findRequest = null, findTimer, findSeq = 0, findTab, lastFindQuery = '';
@@ -1073,6 +1074,7 @@ window.dexerion.on('dex:state', state => {
 const commandDialog = $('#command-dialog');
 const commandQuery = $('#command-query');
 const commandResults = $('#command-results');
+let commandActions;
 let commandTabsOnly = false, commandTabs = [], commandFetch = 0, commandItems = [], commandIndex = 0, commandStatusTimer, commandReturnFocus;
 const browserCommands = new Set(['bookmark-all-tabs', 'reader', 'save-reading', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
 
@@ -1086,9 +1088,14 @@ function commandStatus(text) {
 }
 function drawCommandItems() {
   const query = commandQuery.value.trim().toLowerCase().split(/\s+/);
-  const actions = commandTabsOnly ? [] : [...document.querySelectorAll('#dmenu button[data-m]')]
-    .filter(b => !['command-palette', 'tab-search'].includes(b.dataset.m))
-    .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
+  if (!commandActions && !commandTabsOnly) {
+    const template = document.createElement('template');
+    template.innerHTML = optionsMenuMarkup;
+    commandActions = [...template.content.querySelectorAll('.mitem[data-m]')]
+      .filter(b => !['command-palette', 'tab-search'].includes(b.dataset.m))
+      .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
+  }
+  const actions = commandTabsOnly ? [] : commandActions;
   const tabs = commandTabs.map(t => ({ title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
   commandItems = [...actions, ...tabs].filter(item => query.every(word => (item.title + ' ' + item.meta).toLowerCase().includes(word))).slice(0, 80);
   commandIndex = 0;
@@ -1113,11 +1120,11 @@ async function runCommand(index) {
   const item = commandItems[index];
   if (!item) return;
   commandDialog.close();
-  await window.dexerion.invoke('dex:menu-close').catch(() => {});
+  await window.dexerion.invoke('dex:command-palette-visible', false).catch(() => {});
   try { await item.action(); } catch (err) { commandStatus(err.message); }
 }
 function openCommands(tabsOnly) {
-  if (commandDialog.open) return;
+  if (commandDialog.open || document.body.classList.contains('html-fs')) return;
   commandReturnFocus = document.activeElement;
   commandTabsOnly = tabsOnly;
   $('#command-label').textContent = tabsOnly ? 'Search open tabs' : 'Command palette';
@@ -1133,11 +1140,11 @@ function openCommands(tabsOnly) {
     drawCommandItems();
   }).catch(() => {});
   commandQuery.focus();
-  window.dexerion.invoke('dex:menu-open').catch(() => {});
+  window.dexerion.invoke('dex:command-palette-visible', true).catch(() => {});
 }
 commandDialog.addEventListener('close', () => {
   if (!commandDialog.open) {
-    window.dexerion.invoke('dex:menu-close').catch(() => {});
+    window.dexerion.invoke('dex:command-palette-visible', false).catch(() => {});
     if (commandReturnFocus && commandReturnFocus !== document.body) commandReturnFocus.focus();
   }
 });
@@ -1549,3 +1556,10 @@ async function initializeSidebar() {
   });
 }
 initializeSidebar().catch(error => console.warn('[dexerion]', error.message));
+
+windowOverlay?.addEventListener('geometrychange', updateWindowOverlay);
+window.dexerion.onRendererEvent('dex:window-fullscreen', on => {
+  windowFullscreen = Boolean(on);
+  updateWindowOverlay();
+});
+updateWindowOverlay();

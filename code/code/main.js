@@ -1689,8 +1689,7 @@ async function runSelfTest() {
       await sh.executeJavaScript("window.dexerion.invoke('dex:navigate', null, 'dexerion://newtab')");
       await waitFor(() => /^dexerion:\/\/newtab/.test(urlOf()), 15000);
     } catch (e) { out.t.shellHandlers = { ok: false, error: String(e && e.message || e) }; }
-    // Styled popup menus: open the suggest popup from the shell, verify a
-    // glass popup window appears, then dismiss it.
+    // Verify address-bar suggestions paint inside their owning window.
     let suggestOk = false;
     let suggestDbg = {};
     try {
@@ -1718,38 +1717,28 @@ async function runSelfTest() {
             id: 'selftest-suggest', title: 'Example Org', url: 'https://example.org/', at: Date.now(),
           });
         } catch {}
-        const rows = await shell.executeJavaScript("window.dexerion.invoke('dex:suggest-show','example')");
-        const firstIsSearch = rows && rows[0] && rows[0].kind === 'search' && rows[0].label === 'example';
-        const hasGoto = rows && rows.some(r => r.kind === 'goto');
-        const capped = rows && rows.length <= 10;
-        const appeared = await waitFor(() => browser.ctxCount() > 0, 8000);
-        // The window opening is not enough — it must have PAINTED the rows. A
-        // popup window whose document never parsed shows up as a transparent
-        // always-on-top rectangle that eats clicks, and every count-based
-        // assertion above still passes. Regression: ctxmenu.html lost its
-        // </style>, so the whole body (panel + script) was parsed as CSS and
-        // the sheet silently never appeared.
+        const { BrowserWindow } = require('electron');
+        const windowCount = BrowserWindow.getAllWindows().length;
+        await shell.executeJavaScript(`(() => {
+          const input = document.getElementById('omnibox');
+          input.focus(); input.value = 'example';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
         let painted = [];
-        try {
-          const sw = browser.suggestContents(wid);
-          if (sw) {
-            // waitFor resolves to a boolean, so stash the labels as we probe.
-            await waitFor(async () => {
-              const n = await sw.executeJavaScript(
-                "Array.from(document.querySelectorAll('#panel .item .tx')).map(e=>e.firstChild?e.firstChild.textContent:e.textContent)");
-              if (!Array.isArray(n) || !n.length) return false;
-              painted = n;
-              return true;
-            }, 8000);
-          }
-        } catch (err) { painted = []; void err; }
-        const labels = (rows || []).map(r => r.label);
-        const paintedAll = labels.length > 0 && labels.every(l => painted.includes(l));
-        await shell.executeJavaScript("window.dexerion.invoke('dex:ctx-dismiss')");
-        await waitFor(() => browser.ctxCount() === 0, 5000);
-        const dismissed = browser.ctxCount() === 0;
-        suggestOk = Boolean(firstIsSearch && hasGoto && capped && appeared && paintedAll) && dismissed;
-        suggestDbg = { firstIsSearch, hasGoto, capped, appeared, paintedAll, dismissed, rows: (rows || []).length, painted };
+        const appeared = await waitFor(async () => {
+          const contents = browser.suggestContents(wid);
+          if (!contents) return false;
+          painted = await contents.executeJavaScript(
+            "Array.from(document.querySelectorAll('.dex-suggestion-label')).map(el => el.textContent)");
+          return painted.includes('Example Org') && painted[0] === 'example';
+        }, 8000);
+        const noNewWindow = BrowserWindow.getAllWindows().length === windowCount;
+        const capped = painted.length <= 10;
+        await shell.executeJavaScript(`document.getElementById('omnibox').dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        const dismissed = await waitFor(() => !browser.suggestContents(wid), 5000);
+        suggestOk = Boolean(appeared && noNewWindow && capped && dismissed);
+        suggestDbg = { appeared, noNewWindow, capped, dismissed, painted };
       }
     } catch (err) { suggestDbg = { error: String(err && err.message || err) }; }
     out.t.suggestPopup = { ok: suggestOk, ...suggestDbg };

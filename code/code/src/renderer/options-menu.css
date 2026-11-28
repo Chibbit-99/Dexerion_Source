@@ -1,0 +1,43 @@
+/* No full-window scrim: this view is exactly the options panel area. */
+body { background:transparent; }
+#dmenu {
+  height:100%; overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin;
+  background:var(--bg2); border:1px solid var(--hair2);
+  border-radius:var(--r-lg); padding:6px;
+}
+.mitem:focus-visible, .about-link:focus-visible { outline-offset:-2px; }
+.mitem .tx { min-width:0; overflow-wrap:anywhere; }
+.mitem kbd { flex:none; }
+.mgroup { padding:3px 0; }
+.mgroup + .mgroup { border-top:1px solid var(--hair); margin-top:3px; }
+.mlabel {
+  font-family:var(--font-display); font-size:9.5px; letter-spacing:.16em;
+  text-transform:uppercase; color:var(--faint); padding:9px 11px 5px;
+}
+.mitem {
+  display:flex; align-items:center; gap:11px; width:100%; min-height:36px;
+  background:none; border:none; color:var(--fg); text-align:left;
+  padding:8px 11px; cursor:pointer; border-radius:var(--r-sm);
+  /* Visible by DEFAULT; the shared pop keyframes move only, never fade. */
+  font-size:13px; opacity:1; animation:pop .2s var(--ease) forwards;
+  transition:background var(--dur-fast) var(--ease);
+}
+.mitem:hover, .mitem:focus-visible { background:var(--hover); }
+.mitem .ic { width:18px; display:grid; place-items:center; color:var(--muted); flex:none; }
+.mitem .ic svg { display:block; }
+.mitem:hover .ic { color:var(--accent); }
+.mitem .tx { flex:1; }
+.mitem kbd {
+  font-family:var(--font-mono); font-size:10px; color:var(--faint);
+  background:var(--hover); border:1px solid var(--hair);
+  border-radius:4px; padding:2px 6px;
+}
+.mfoot {
+  padding:9px 11px 6px; margin-top:4px; font-size:11px; color:var(--faint);
+  display:flex; align-items:center; gap:8px;
+  border-top:1px solid var(--hair);
+}
+.mdot { width:5px; height:5px; border-radius:50%; background:var(--ok); }
+.mfoot .about-link { margin-left:auto; background:transparent; border:0; padding:2px 3px; color:var(--muted); cursor:pointer; }
+.mfoot .about-link:hover { color:var(--accent); }

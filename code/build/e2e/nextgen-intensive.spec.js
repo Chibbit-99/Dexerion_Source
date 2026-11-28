@@ -12,6 +12,7 @@
 const { test, expect } = require('@playwright/test');
 const { startAiMock } = require('./ai-mock');
 const { launchDexerion } = require('./app');
+const { clickOption, optionsEval } = require('./options-menu-fixture');
 
 const ROUNDS = 20;
 const AREAS_PER_ROUND = 20;
@@ -196,23 +197,21 @@ async function runArea(ctx, code, fn) {
 // Small Playwright interaction helpers (the user-visible part of every round).
 // ---------------------------------------------------------------------------
 async function ensureMenuClosed(win) {
-  const visible = await win.locator('#dmenu').isVisible().catch(() => false);
-  if (visible) {
-    await win.click('#scrim', { position: { x: 4, y: 4 } });
-    await expect(win.locator('#dmenu')).toBeHidden({ timeout: 10000 });
-  }
+  const menu = win.locator('#menu-btn');
+  if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
 }
 
-async function openMenu(win) {
+async function openMenu(win, app) {
   await ensureMenuClosed(win);
   await win.click('#menu-btn');
-  await expect(win.locator('#dmenu')).toBeVisible({ timeout: 10000 });
+  await expect.poll(() => optionsEval(app, 'Boolean(document.querySelector("#dmenu"))')).toBe(true);
 }
 
-async function navigateViaMenu(win, action) {
-  await openMenu(win);
-  await win.click('#dmenu .mitem[data-m="' + action + '"]');
-  await expect(win.locator('#dmenu')).toBeHidden({ timeout: 10000 });
+async function navigateViaMenu(win, app, action) {
+  await openMenu(win, app);
+  expect(await clickOption(app, action)).toBe(true);
+  await expect(win.locator('#menu-btn')).toHaveAttribute('aria-expanded', 'false');
 }
 
 async function internalSnapshot(app, urlPattern, expression) {
@@ -304,35 +303,35 @@ async function areaChrome(ctx) {
 }
 
 async function areaMenu(ctx) {
-  const { win } = ctx;
-  await openMenu(win);
-  await win.evaluate(() => {
-    const check = window.__dxCheck;
+  const { win, app } = ctx;
+  await openMenu(win, app);
+  const panel = await optionsEval(app, `(() => {
     const menu = document.querySelector('#dmenu');
-    const scrim = document.querySelector('#scrim');
-    const items = Array.from(document.querySelectorAll('#dmenu .mitem'));
-    const groups = document.querySelectorAll('#dmenu .mgroup').length;
+    const items = [...menu.querySelectorAll('.mitem')];
     const first = items[0] ? Number(getComputedStyle(items[0]).opacity) : 0;
-    const newTab = items.find((b) => b.dataset.m === 'new-tab');
-    const sr = scrim.getBoundingClientRect();
-    check('menu visible', !menu.hidden, menu.hidden);
-    check('scrim visible', !scrim.hidden, scrim.hidden);
-    check('menu button open state', document.querySelector('#menu-btn').classList.contains('open'), 'menu-btn');
-    check('menu item count', items.length >= 5, items.length);
-    check('menu item painted', first > 0.5, first);
-    check('new tab item labelled', Boolean(newTab) && /New tab/.test(newTab.textContent), newTab && newTab.textContent);
-    check('menu groups present', groups >= 3, groups);
-    check('scrim covers window', sr.width >= window.innerWidth - 2 && sr.height >= window.innerHeight - 2,
-      Math.round(sr.width) + 'x' + Math.round(sr.height));
-  });
-  await win.click('#scrim', { position: { x: 4, y: 4 } });
-  await expect(win.locator('#dmenu')).toBeHidden({ timeout: 10000 });
-  await win.evaluate((probes) => {
+    return { role: menu.getAttribute('role'), width: innerWidth, count: items.length,
+      groups: menu.querySelectorAll('.mgroup').length, first,
+      newTab: menu.querySelector('[data-m=new-tab]')?.textContent };
+  })()`);
+  await win.evaluate(snapshot => {
     const check = window.__dxCheck;
-    check('menu closed after scrim', document.querySelector('#dmenu').hidden, 'dmenu');
-    check('scrim closed after click', document.querySelector('#scrim').hidden, 'scrim');
+    check('menu visible', Boolean(snapshot), snapshot);
+    check('menu role', snapshot.role === 'menu', snapshot.role);
+    check('menu button open state', document.querySelector('#menu-btn').classList.contains('open'), 'menu-btn');
+    check('menu item count', snapshot.count >= 5, snapshot.count);
+    check('menu item painted', snapshot.first > 0.5, snapshot.first);
+    check('new tab item labelled', /New tab/.test(snapshot.newTab), snapshot.newTab);
+    check('menu groups present', snapshot.groups >= 3, snapshot.groups);
+    check('menu only covers its own column', snapshot.width < innerWidth, snapshot.width);
+  }, panel);
+  await ensureMenuClosed(win);
+  const closed = await optionsEval(app, 'true') === null;
+  await win.evaluate(({ probes, closed }) => {
+    const check = window.__dxCheck;
+    check('menu closed after toggle', closed, 'dmenu');
+    check('toggle state reset', document.querySelector('#menu-btn').getAttribute('aria-expanded') === 'false', 'menu-btn');
     window.__dxProbe(probes);
-  }, SHELL_PROBES);
+  }, { probes: SHELL_PROBES, closed });
 }
 
 async function areaTabs(ctx) {
@@ -470,7 +469,7 @@ async function areaSidebar(ctx) {
 
 async function areaSettings(ctx) {
   const { win, app } = ctx;
-  await navigateViaMenu(win, 'settings');
+  await navigateViaMenu(win, app, 'settings');
   const snap = await internalSnapshot(app, /dexerion:\/\/settings/, `Object.assign(${BASE_PAGE_SNAPSHOT}, {
     search: !!document.getElementById('se'),
     bookmarkBar: !!document.getElementById('bar'),
@@ -589,7 +588,7 @@ async function areaFocus(ctx) {
 
 async function areaHistory(ctx) {
   const { win, app } = ctx;
-  await navigateViaMenu(win, 'history');
+  await navigateViaMenu(win, app, 'history');
   const snap = await internalSnapshot(app, /dexerion:\/\/history/, `Object.assign(${BASE_PAGE_SNAPSHOT}, {
     search: !!document.getElementById('q')
   })`);
@@ -612,7 +611,7 @@ async function areaHistory(ctx) {
 
 async function areaBookmarks(ctx) {
   const { win, app } = ctx;
-  await navigateViaMenu(win, 'bookmarks');
+  await navigateViaMenu(win, app, 'bookmarks');
   const snap = await internalSnapshot(app, /dexerion:\/\/bookmarks/, `Object.assign(${BASE_PAGE_SNAPSHOT}, {
     bar: !!document.getElementById('bar'),
     other: !!document.getElementById('other'),
@@ -637,7 +636,7 @@ async function areaBookmarks(ctx) {
 
 async function areaDownloads(ctx) {
   const { win, app } = ctx;
-  await navigateViaMenu(win, 'downloads');
+  await navigateViaMenu(win, app, 'downloads');
   const snap = await internalSnapshot(app, /dexerion:\/\/downloads/, `Object.assign(${BASE_PAGE_SNAPSHOT}, {
     folder: !!document.getElementById('folder'),
     folderLabel: (document.getElementById('folder') || {}).textContent || ''
@@ -665,7 +664,7 @@ async function areaDownloads(ctx) {
 
 async function areaExtensions(ctx) {
   const { win, app } = ctx;
-  await navigateViaMenu(win, 'extensions');
+  await navigateViaMenu(win, app, 'extensions');
   const snap = await internalSnapshot(app, /dexerion:\/\/extensions/, `Object.assign(${BASE_PAGE_SNAPSHOT}, {
     store: !!document.getElementById('browsestore'),
     url: !!document.getElementById('storeurl'),

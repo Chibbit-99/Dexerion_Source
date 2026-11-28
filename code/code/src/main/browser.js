@@ -327,6 +327,24 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     try { if (st) st.win.contentView.addChildView(view); } catch {}
     try { view.setVisible(true); } catch {}
   }
+  // Derive active-page visibility from the window/surface state, not from the
+  // last IPC that happened to toggle this particular tab. A resize, activation,
+  // navigation, or restore can all repair a missing view without forcing a reload.
+  function syncActivePage(st, visible, detachWhenHidden = true) {
+    const view = st.tabs.get(st.active)?.view;
+    if (!view || view.webContents.isDestroyed()) return;
+    const searchDetach = st.searchOpen && Number(BUDGETS.searchPageDetach) !== 0 && process.env.DEX_SEARCH_DETACH !== 'off';
+    const shouldShow = visible && !st.commandPaletteOpen && !searchDetach;
+    const content = st.win.contentView;
+    const attached = content.children.includes(view);
+    if (shouldShow) {
+      if (!attached) content.addChildView(view);
+      if (!view.getVisible()) view.setVisible(true);
+    } else {
+      if (attached && (detachWhenHidden || searchDetach || st.commandPaletteOpen)) content.removeChildView(view);
+      if (view.getVisible()) view.setVisible(false);
+    }
+  }
   function setWindowViewsVisible(winId, visible) {
     const st = windows.get(winId); if (!st) return;
     const detachLev = Number(BUDGETS.tabDetachOnMinimize) !== 0 && process.env.DEX_TAB_DETACH !== 'off';
@@ -337,23 +355,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // again by definition.
     let windowHidden = true;
     try { windowHidden = !st.win.isVisible() || st.win.isMinimized(); } catch {}
-    const canDetach = detachLev && (visible || windowHidden);
+    if (!visible && !windowHidden) return;
+    const canDetach = detachLev;
     for (const [tid, t] of st.tabs) {
-      if (!t || !t.view) continue;
-      const show = visible && tid === st.active && !st.searchOpen;
-      if (canDetach) {
-        if (show) {
-          try { st.win.contentView.addChildView(t.view); } catch {}
-          try { t.view.setVisible(true); } catch {}
-        } else {
-          detachView(winId, t.view);
-        }
-      } else {
-        // Legacy behaviour (tabDetachOnMinimize=0 / DEX_TAB_DETACH=off):
-        // visibility flags only, exactly as before B1.
-        try { t.view.setVisible(visible && tid === st.active); } catch {}
-      }
+      if (!t || !t.view || tid === st.active) continue;
+      if (canDetach) detachView(winId, t.view);
+      else { try { t.view.setVisible(false); } catch {} }
     }
+    try { syncActivePage(st, visible, canDetach); } catch {}
     // B1 consistency: overlays ride the same visibility as their window
     // (minimized -> detached+hidden, restored -> still-open overlays
     // re-attached above the tab views; layout() then re-syncs their bounds).
@@ -369,7 +378,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         }
       }
     }
-    if (canDetach && visible) {
+    if (visible) {
       // Re-sync geometry after the re-attach (bounds, overlay stacking).
       try { layout(winId); } catch {}
     }
@@ -507,6 +516,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // Opening context for allow-path windows (frame name / features / opener
   // URL), keyed by the opener's webContents; read by did-create-window.
   let popOpenCtx = new WeakMap();
+  const suggestRequests = new Map(); // window ID -> latest request for address bar or New Tab
   const snipState = new Map(); // winId -> { view } snip overlay as an in-window WebContentsView (declared up here so layout() can realign it)
   // Report viewer: a card in the chat opens its document as an in-window child
   // view layered over the current tab (rail to sidebar), closed with its own ×.
@@ -573,9 +583,25 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
   function sessKey(st) { return (st && st.accountId) || 'default'; }
 
+  // Keep caption buttons in Electron's native Window Controls Overlay rather
+  // than reimplementing window state, dragging, accessibility or Windows Snap
+  // in the renderer. Opt out for desktops that need their own decorations.
+  const CAPTION_HEIGHT = 32;
+  const customWindowFrame = ['win32', 'linux'].includes(process.platform)
+    && !process.argv.includes('--native-titlebar') && !nativeTheme.shouldUseHighContrastColors;
+  function captionStyle(mode) {
+    // The native sector and shell title strip both use the default paper
+    // palette, including in skin previews. Text remains high contrast.
+    return mode === 'light'
+      ? { height: CAPTION_HEIGHT, color: '#f9f9f9', symbolColor: '#111111' }
+      : { height: CAPTION_HEIGHT, color: '#171717', symbolColor: '#f2f2f2' };
+  }
+
   function defaultChromeH() {
-    // Vertical-tabs only: toolbar + bookmark bar, no horizontal strip.
-    return TOOLBAR_H + (S.settings.showBookmarksBar ? BOOKMARKBAR_H : 0);
+    // Vertical tabs have no horizontal strip. Include the titlebar until
+    // the shell reports its measured geometry, which changes in fullscreen.
+    return (customWindowFrame ? CAPTION_HEIGHT : 0) + TOOLBAR_H
+      + (S.settings.showBookmarksBar ? BOOKMARKBAR_H : 0);
   }
   function chromeH(st) {
     // Shell reports its real measured chrome height (tabstrip + toolbar +
@@ -593,6 +619,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // prefers-color-scheme render in the matching mode too.
   function syncTheme() {
     try { nativeTheme.themeSource = S.settings.theme === 'light' ? 'light' : 'dark'; } catch {}
+    if (customWindowFrame) {
+      for (const st of windows.values()) {
+        if (!st.preview && !st.win.isDestroyed()) st.win.setTitleBarOverlay(captionStyle(S.settings.theme));
+      }
+    }
   }
   // `protocol.handle` is per-session, and every non-default account gets its
   // own partition. Registering only on the default session left dexerion://
@@ -860,6 +891,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       ...(Number.isFinite(opts.x) ? { x: Math.round(opts.x) } : {}),
       ...(Number.isFinite(opts.y) ? { y: Math.round(opts.y) } : {}),
       title: BRAND.name,
+      ...(customWindowFrame ? { titleBarStyle: 'hidden', titleBarOverlay: captionStyle(mode) } : {}),
       autoHideMenuBar: true,
       icon: APP_ICON,
       backgroundColor: mode === 'light' ? '#f6f6f4' : '#0a0a0c',
@@ -885,27 +917,43 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         return Object.keys(query).length ? { query } : undefined;
       })(),
     );
-    const state = { id, win, accountId: aid, tabs: new Map(), order: [], active: null, groups: new Map(), aiOpen: false, searchOpen: false, aiRequestId: null, aiRequestChatId: null, memNotice: null, memNoticeMutedUntil: 0, preview: Boolean(opts.preview), skin: opts.skin || '', inspector: { open: false, dock: 'bottom', tabId: null, win: null }, htmlFullscreen: false, htmlFullscreenTab: null, fsRestore: null, fsHealTimer: null, searchPageHidden: false };
+    const state = { id, win, accountId: aid, tabs: new Map(), order: [], active: null, groups: new Map(), aiOpen: false, searchOpen: false, aiRequestId: null, aiRequestChatId: null, memNotice: null, memNoticeMutedUntil: 0, preview: Boolean(opts.preview), skin: opts.skin || '', inspector: { open: false, dock: 'bottom', tabId: null, win: null }, htmlFullscreen: false, htmlFullscreenTab: null, fsRestore: null, fsHealTimer: null, commandPaletteOpen: false, optionsMenu: null, previewMode: opts.skin ? mode : null };
     windows.set(id, state);
     win.on('resize', () => layoutSoon(id));
     // A fullscreen transition resizes the window: re-layout so the tab view
     // tracks the new content area. Also heals the reverse case — the OS window
     // left fullscreen on its own while the html-fullscreen flag was still set.
-    win.on('enter-full-screen', () => layoutSoon(id));
-    win.on('leave-full-screen', () => layoutSoon(id));
+    // Native Windows fullscreen may not send an overlay geometry update.
+    const notifyWindowFullscreen = (on = win.isFullScreen()) => {
+      if (customWindowFrame && !win.webContents.isDestroyed()) {
+        win.webContents.send('dex:window-fullscreen', on);
+      }
+    };
+    const onWindowFullscreen = on => {
+      // Electron 44 emits this event before updating isFullScreen() on Windows.
+      notifyWindowFullscreen(on);
+      closeOptionsMenu(state);
+      closeSuggest(id);
+      layoutSoon(id);
+    };
+    win.on('enter-full-screen', () => onWindowFullscreen(true));
+    win.on('leave-full-screen', () => onWindowFullscreen(false));
     win.on('focus', () => {
       lastAudioWin = id;
       markInteraction();
     });
-    win.on('blur', () => markWindowEvent());
-    win.on('minimize', () => { markWindowEvent(); try { setWindowViewsVisible(id, false); } catch {} });
+    win.on('blur', () => { markWindowEvent(); closeSuggest(id); closeOptionsMenu(state); });
+    win.on('minimize', () => { closeSuggest(id); closeOptionsMenu(state); markWindowEvent(); try { setWindowViewsVisible(id, false); } catch {} });
     win.on('restore', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
     win.on('show', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
     win.on('close', () => { try { persistAll(); } catch {} });
     win.on('closed', () => {
+      closeOptionsMenu(state);
       // Child views die with the window; drop the overlay record so a stale
       // entry can never resolve a sender to a dead window.
       clearTimeout(state.fsHealTimer);
+      closeSuggest(id);
+      disposeSuggestView(state);
       try {
         const sn = snipState.get(id);
         if (sn) { try { sn.view.webContents.close(); } catch {} snipState.delete(id); }
@@ -943,7 +991,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       } catch {}
       windows.delete(id);
     });
+    win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (!mainFrame || inPlace) return;
+      closeOptionsMenu(state);
+      if (state.commandPaletteOpen) {
+        state.commandPaletteOpen = false;
+        layout(id);
+      }
+    });
     win.webContents.on('did-finish-load', () => {
+      notifyWindowFullscreen();
       pushState(id);
       // A shell that (re)loaded while a tab was video-fullscreen has no chrome
       // state yet: replay the flag so the chrome stays out of the video's way.
@@ -1392,14 +1449,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const lazy = Boolean(opts.lazy);
     st.tabs.set(tabId, { id: tabId, view, url: target, title: lazy ? target : 'New Tab', loading: !lazy, groupId: null, lazy, pendingUrl: lazy ? target : null, sleeping: false, lastActive: Date.now() });
     st.order.push(tabId);
-    if (background) {
-      // A background tab must never composite: keep the view out of the window
-      // and mark it hidden so Chromium throttles rAF/timers exactly like a
-      // hidden tab. activateTab() re-attaches and shows it on selection.
-      try { view.setVisible(false); } catch {}
-    } else {
-      st.win.contentView.addChildView(view);
-    }
+    // Layout attaches only the active view. Detached tabs keep their content
+    // but are hidden so they do not composite before first selection.
+    view.setVisible(false);
     if (!lazy) wc.loadURL(target).catch(() => {});
     if (!background) activateTab(winId, tabId);
     layout(winId);
@@ -1420,6 +1472,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       exitHtmlFullscreen(winId);
     }
     if (st.active !== tabId) {
+      closeSuggest(winId);
+      closeOptionsMenu(st);
       try { st.tabs.get(st.active)?.view?.webContents.stopFindInPage('clearSelection'); } catch {}
     }
     const cur = st.tabs.get(tabId);
@@ -1430,20 +1484,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (!cur.view) { wakeTab(winId, tabId); needLoad = true; }
     }
     for (const [id, t] of st.tabs) {
-      if (id === tabId) {
-        st.win.contentView.addChildView(t.view);
-        // WebContentsViews start life visibility-hidden: without an explicit
-        // setVisible(true) the active tab's document reports visibilityState
-        // "hidden" even in a focused, on-screen window. Cloudflare Turnstile
-        // and managed challenges refuse to complete on hidden documents and
-        // fail with "Verification failed".
-        try { t.view.setVisible(true); } catch {}
-      } else {
-        try { st.win.contentView.removeChildView(t.view); } catch {}
-        try { t.view.setVisible(false); } catch {}
-      }
+      if (id !== tabId && t.view) detachView(winId, t.view);
     }
     st.active = tabId;
+    layout(winId);
     // First activation of a lazily restored tab actually loads it.
     if (cur && cur.lazy) {
       cur.lazy = false;
@@ -1456,7 +1500,6 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       cur.loading = true;
       try { cur.view.webContents.loadURL(cur.url).catch(() => {}); } catch {}
     }
-    layout(winId);
     pushState(winId);
   }
 
@@ -1468,7 +1511,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const view = createTabView(winId, tabId);
     t.view = view;
     t.sleeping = false;
-    try { st.win.contentView.addChildView(view); } catch {}
+    view.setVisible(false);
     layout(winId);
     pushState(winId);
     return t;
@@ -1653,6 +1696,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
 
   function closeTab(winId, tabId) {
     const st = windows.get(winId); if (!st || !st.tabs.has(tabId)) return;
+    if (st.active === tabId) closeOptionsMenu(st);
     // Closing the video-fullscreen tab must restore the window first: the
     // leave event dies with the webContents below, and without this the
     // window would stay borderless with no taskbar.
@@ -1732,32 +1776,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
           } else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
         } catch {}
       }
-      // B1 consistency: while the fullscreen search surface owns the window,
-      // the covered page view is parked at 0x0 but still produces frames
-      // (setVisible-only does not stop rAF on an attached view). The proven
-      // off-switch is detach+hidden - the exact state the background-tab fix
-      // uses. Closing the surface re-attaches. The tracked flag is per
-      // WINDOW; the attached check re-detaches whatever activateTab re-ran
-      // while the surface was open. A minimized window never re-attaches
-      // here (setWindowViewsVisible(true) owns the restore attach once the
-      // surface is closed, since st.searchOpen is then false).
-      try {
-        const act = st.tabs.get(st.active);
-        if (act && act.view && !act.view.webContents.isDestroyed()) {
-          const searchLev = Number(BUDGETS.searchPageDetach) !== 0 && process.env.DEX_SEARCH_DETACH !== 'off';
-          if (searchLev && st.searchOpen) {
-            let attached = true;
-            try { attached = st.win.contentView.getChildViews().includes(act.view); } catch {}
-            if (attached) detachView(winId, act.view);
-            st.searchPageHidden = true;
-          } else if (searchLev && st.searchPageHidden) {
-            let minimized = true;
-            try { minimized = st.win.isMinimized(); } catch {}
-            if (!minimized) attachView(winId, act.view);
-            st.searchPageHidden = false;
-          }
-        }
-      } catch {}
+      const visible = st.win.isVisible() && !st.win.isMinimized();
+      // The fullscreen AI surface and the command palette are the only chrome
+      // that intentionally cover the whole page. The ⋮ menu lives above it.
+      try { syncActivePage(st, visible, false); } catch {}
       if (ins && st.inspector.win && !st.inspector.win.isDestroyed()) {
         // The DevTools surface is a frameless child window pinned to the panel's
         // body; the header above it is drawn by the shell in the user's theme.
@@ -1795,6 +1817,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
           sv.view.setBounds(overlayViewBounds(st, sv));
         } catch {}
       }
+      repositionSuggest(st);
+      positionOptionsMenu(st, b);
     } catch {}
   }
 
@@ -1875,6 +1899,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       try { if (!maximized) bounds = st.win.getNormalBounds ? st.win.getNormalBounds() : st.win.getBounds(); } catch {}
       st.fsRestore = { maximized, bounds };
     }
+    closeOptionsMenu(st);
     st.htmlFullscreen = true;
     st.htmlFullscreenTab = tabId;
     try { if (!st.win.isFullScreen()) st.win.setFullScreen(true); } catch {}
@@ -2662,15 +2687,29 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
 
   function wireTabEvents(winId, tabId, wc) {
-    // The suggestion sheet is a separate always-on-top window, and pressing an
-    // item no longer steals focus from the search box (see ctxmenu.html) — so
-    // the box never blurs when the user clicks a suggestion. Conversely a
-    // click into the page below is a separate native view the renderer cannot
-    // observe, so its blur handler never fires either. Dismiss from here: any
-    // real input aimed at the page means the user has moved on.
+    const leaveOmnibox = () => {
+      const st = windows.get(winId);
+      if (st && st.active === tabId) st.win.webContents.send('dex:omnibox-release', tabId);
+    };
+    // A native page view is outside the shell DOM. Dismiss address-bar rows
+    // when the pointer goes into the page, without dismissing New Tab's own
+    // embedded suggestions on a click into that input (or an option).
+    function closeShellSuggestions() {
+      const request = suggestRequests.get(winId);
+      if (request && !request.tab && windows.get(winId)?.active === tabId) closeSuggest(winId);
+    }
+    wc.on('before-mouse-event', (_ev, mouse) => {
+      if (mouse?.type === 'mouseDown') leaveOmnibox();
+      if (mouse?.type === 'mouseDown' || mouse?.type === 'mouseWheel') closeShellSuggestions();
+    });
+    wc.on('focus', closeShellSuggestions);
     wc.on('before-input-event', (ev, input) => {
       if (!input) return;
       const st = windows.get(winId);
+      if (input.type === 'keyDown') {
+        closeShellSuggestions();
+        if (st?.active === tabId) closeOptionsMenu(st);
+      }
       if (st && st.active === tabId && input.type === 'keyDown' && !input.isAutoRepeat) {
         const mod = process.platform === 'darwin' ? input.meta : input.control;
         const key = input.key.toLowerCase();
@@ -2687,7 +2726,6 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
           return;
         }
       }
-      closeSuggest(winId);
       // Esc must always leave video fullscreen. Chromium normally exits and
       // fires leave-html-full-screen, but if that event ever fails to arrive
       // (the Electron bug class that used to wedge a window until force-close),
@@ -2793,7 +2831,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       installCredentialHelper(winId, tabId, wc, url);
     });
-    wc.on('did-navigate-in-page', (e, url) => {
+    wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      // A fragment or SPA route changes the current address without loading
+      // a new document. An iframe's own route must never become the tab URL.
+      if (isMainFrame) tabPatch(winId, tabId, { url });
       installCredentialHelper(winId, tabId, wc, url || wc.getURL());
     });
     // Accent selection: re-apply per document (the sheet lives with the loaded
@@ -2803,6 +2844,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (isMainFrame) { applySelectionAccent(wc); return; }
       try { applySelectionAccentToFrame(webFrameMain.fromId(pid, rid)); } catch {}
     });
+    wc.on('focus', leaveOmnibox);
     wc.on('context-menu', (e, params) => showContextMenu(winId, tabId, wc, params));
   }
 
@@ -3148,25 +3190,12 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!w) return false;
     // ctxWindows holds the context-menu BrowserWindows themselves.
     for (const cw of ctxWindows) if (cw === w) return true;
-    // sugPopups is keyed by the Dexerion window id; its record carries the
-    // popup window that reports the pick.
-    for (const rec of sugPopups.values()) if (rec && rec.win === w) return true;
     return false;
   }
   ipcMain.handle('dex:ctx-result', (e, { id, index }) => {
     if (!ctxSender(e)) return 0;
     const r = ctxResolvers.get(id);
     if (r) { r(index); return 0; }
-    // Click inside a suggest sheet.
-    for (const [wid, rec] of sugPopups) {
-      if (rec.id === id) {
-        const st = windows.get(wid);
-        const item = rec.items[index];
-        closeSuggest(wid);
-        if (st && item && index >= 0) navigateSuggestItem(st, item);
-        return 0;
-      }
-    }
     return 0;
   });
   ipcMain.handle('dex:ctx-dismiss', (e) => {
@@ -3195,13 +3224,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function closeAllCtx() {
     for (const w of [...ctxWindows]) { try { w.destroy(); } catch {} }
     ctxWindows.clear();
-    for (const wid of [...sugPopups.keys()]) closeSuggest(wid);
-  }
-  function closeSuggest(winId) {
-    const rec = sugPopups.get(winId);
-    if (!rec) return;
-    sugPopups.delete(winId);
-    try { rec.win.destroy(); } catch {}
+    for (const wid of suggestRequests.keys()) closeSuggest(wid);
   }
   function popupMenu(items, pt, opts = {}) {
     closeAllCtx();
@@ -3215,14 +3238,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       // Chrome: the panel's own 5px padding + 1px borders (box-sizing is
       // border-box). Rows are 36px (see ctxmenu.html).
       let h = 12;
-      for (const it of items) h += it.separator ? 9 : SUG_ROW_H;
+      for (const it of items) h += it.separator ? 9 : 36;
       h = Math.min(h, (opts.maxHeight || 408) + 12);
       const area = screen.getDisplayNearestPoint({ x: pt.x, y: pt.y }).workArea;
       const x = Math.max(area.x, Math.min(pt.x, area.x + area.width - width - 8));
       const y = Math.max(area.y, Math.min(pt.y, area.y + area.height - h - 8));
       const win = new BrowserWindow({
         width, height: h, x, y: Math.round(y), frame: false, transparent: false,
-        // Opaque on purpose (same reason as openSuggestWin): this compositor
+        // Opaque on purpose: this compositor
         // leaves a transparent window's raw surface visible as white, which
         // showed as ugly borders around the rounded panel. The sheet panel
         // below fills the window edge-to-edge in the theme color.
@@ -4168,6 +4191,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
   ipcMain.handle('dex:nav', (e, tabId, action) => {
     const { st } = needChrome(e); const t = st.tabs.get(tabId || st.active); if (!t) return;
+    if (t.id === st.active) { closeOptionsMenu(st); layout(st.id); }
     const wasSleeping = !t.view;
     if (wasSleeping) wakeTab(st.id, t.id);
     if (!t.view) return;
@@ -4180,71 +4204,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
   ipcMain.handle('dex:new-window', (e, url) => { needChrome(e); return newWindow(url ? [resolveInput(url)] : undefined); });
   ipcMain.handle('dex:omnibox-suggest', (e, q) => { const { A } = Aof(e); return suggest(A, q); });
-  // Suggestions as an Edge-style attached sheet: full-width dropdown under
-  // the toolbar — first row searches what you typed, then history/bookmark
-  // matches, then live search-engine completions. Arrow keys + Enter work.
-  const sugPopups = new Map(); // winId -> { win, id, items }
-  // Row/padding metrics must match ctxmenu.html: items are 36px tall and the
-  // sheet window adds the panel's 5px padding + 1px borders (12px). The sheet
-  // panel is edge-to-edge (no body gutter), so the window is sized for an
-  // exact fit — any slack would expose bare window surface as a pale strip.
-  // Sizing from a stale 34px clipped the last row.
-  const SUG_ROW_H = 36, SUG_SHEET_PAD = 12, SUG_SHEET_MAX = 380;
-  function sugWindowHeight(n) { return Math.min(n * SUG_ROW_H + SUG_SHEET_PAD, SUG_SHEET_MAX); }
-  function suggestGeometry(st, anchor) {
-    const c = st.win.getContentBounds();
-    if (anchor && typeof anchor.x === 'number') {
-      // Page-anchored (e.g. new-tab search box): position under the input
-      // the request came from, clamped to the content area.
-      const w = Math.max(280, Math.min(anchor.width || 420, c.width - 32));
-      const x = Math.max(c.x + 8, Math.min(anchor.x, c.x + c.width - w - 8));
-      return { x: Math.round(x), y: Math.round(anchor.y), width: Math.round(w) };
-    }
-    const left = railW(st);
-    return {
-      x: Math.round(c.x + left),
-      y: Math.round(c.y + chromeH(st) - 2),
-      width: Math.max(320, Math.round(c.width - left)),
-    };
-  }
-  function sugPacket(id, items) {
-    return {
-      id, items, variant: 'sheet', sel: 0,
-      theme: S.settings.theme || 'light',
-      accent: S.settings.accent || '#35c4ff',
-    };
-  }
-  // A rail resize slides the page (and the shell's omnibox) sideways while an
-  // open suggest popup would stay parked at its old screen rect. Re-anchor it
-  // from the stored reference so it tracks its input instead of displacing.
-  function repositionSuggest(st) {
-    const rec = sugPopups.get(st.id);
-    if (!rec || !rec.win || rec.win.isDestroyed()) return;
-    try {
-      const c = st.win.getContentBounds();
-      let a = rec.anchor;
-      if (rec.anchorPage && rec.anchorTab) {
-        const t = st.tabs.get(rec.anchorTab);
-        const b = t && t.view && t.view.getBounds();
-        if (!b) return;
-        a = {
-          x: Math.round(c.x + b.x + rec.anchorPage.x),
-          y: Math.round(c.y + b.y + rec.anchorPage.y),
-          width: rec.anchorPage.width,
-        };
-      } else if (rec.anchorShell && a) {
-        const d = (st.railW || 0) - (rec.railW || 0);
-        if (!d) return;
-        a = { x: Math.round(a.x + d), y: a.y, width: a.width };
-      } else return;
-      rec.anchor = a;
-      rec.railW = st.railW;
-      const g = suggestGeometry(st, a);
-      const h = rec.win.getBounds().height;
-      rec.win.setBounds({ ...g, height: h });
-    } catch {}
-  }
-  async function engineCompletions(query, engineOverride) {
+  async function engineCompletions(query, engineOverride, signal) {
     const eng = engineOverride || S.settings.searchEngine;
     const q = encodeURIComponent(query);
     const urls = {
@@ -4255,10 +4215,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const u = urls[eng];
     if (!u) return [];
     try {
-      const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), 1500);
-      const r = await fetch(u, { signal: ctl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } });
-      clearTimeout(t);
+      const deadline = AbortSignal.timeout(1500);
+      signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const r = await fetch(u, { signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } });
       if (!r.ok) return [];
       const j = await r.json();
       if (Array.isArray(j) && Array.isArray(j[1])) return j[1].filter(x => typeof x === 'string');
@@ -4295,147 +4254,203 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
     return out.slice(0, cap);
   }
-  async function buildSuggest(e, q, maxRows) {
-    const local = buildSuggestLocal(e, q, maxRows);
-    const query = String(q || '').trim();
-    if (!query) return local;
-    const cap = maxRows || 10;
+  async function enrichSuggestions(request) {
+    const { query, max, abort } = request;
+    const local = request.items;
+    if (local.length >= max) return local;
     const out = [...local];
-    const seen = new Set(out.map(x => (x.kind === 'goto' ? x.url : x.label).toLowerCase()));
+    const seen = new Set(out.map(item => (item.url || item.label).toLowerCase()));
     const lq = query.toLowerCase();
-    try {
-      const comps = await engineCompletions(query);
-      for (const c of comps) {
-        if (out.length >= cap) break;
-        if (!seen.has(String(c).toLowerCase())) {
-          seen.add(String(c).toLowerCase());
-          const boldFrom = String(c).toLowerCase().startsWith(lq) ? query.length : null;
-          out.push({ label: String(c), sub: '', icon: '⌕', kind: 'search', phrase: String(c), boldFrom });
-        }
+    for (const completion of await engineCompletions(query, undefined, abort.signal)) {
+      if (out.length >= max) break;
+      const lower = completion.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push({
+        label: completion, icon: '⌕', kind: 'search', phrase: completion,
+        boldFrom: lower.startsWith(lq) ? query.length : null,
+      });
+    }
+    return out;
+  }
+  // New Tab renders the list in its own DOM. The address bar is a different
+  // renderer from the page, so position one native child view over the page
+  // instead of squeezing/reflowing it or opening another desktop window.
+  let suggestSeq = 0;
+  function suggestOwner(e) {
+    if (e.senderFrame !== e.sender.mainFrame) return null;
+    const k = chromeSender(e);
+    if (k.shell) return k;
+    if (k.tab && k.tab === k.st.active && k.internal && /^dexerion:\/\/newtab(?:[/?#]|$)/.test(e.sender.getURL())) return k;
+    return null;
+  }
+  function validSuggestAnchor(a) {
+    return a && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.width) && a.width > 0;
+  }
+  function repositionSuggest(st) {
+    const request = suggestRequests.get(st.id);
+    const overlay = st.suggestView;
+    if (!request || !request.anchor || !overlay?.ready || !overlay.view || overlay.view.webContents.isDestroyed()) return;
+    if (st.htmlFullscreen || st.searchOpen) { closeSuggest(st.id); return; }
+    const { width: winW, height: winH } = st.win.getContentBounds();
+    const a = request.anchor;
+    const x = Math.round(Math.min(Math.max(0, a.x), winW));
+    const y = Math.round(Math.min(Math.max(0, a.y), winH));
+    const width = Math.round(Math.max(0, Math.min(a.width, winW - x)));
+    // Width and remaining height are clamped to the containing window. The
+    // panel scrolls internally if work-area constraints leave fewer rows.
+    const height = Math.max(0, Math.min(36 * request.items.length + 12, winH - y));
+    if (height < 48 || width < 90) {
+      if (overlay.attached) {
+        st.win.contentView.removeChildView(overlay.view);
+        overlay.attached = false;
       }
-    } catch {}
-    return out.slice(0, cap);
+      return;
+    }
+    overlay.view.setBounds({ x, y, width, height });
+    st.win.contentView.addChildView(overlay.view);
+    overlay.attached = true;
   }
-  function navigateSuggestItem(st, item) {
-    const t = st.tabs.get(st.active);
-    if (!t || !item) return;
-    const url = item.kind === 'goto' ? item.url : resolveInput(item.phrase || item.label);
-    t.view.webContents.loadURL(url).catch(() => {});
+  function disposeSuggestView(st) {
+    const overlay = st.suggestView;
+    if (!overlay) return;
+    st.suggestView = null;
+    clearTimeout(overlay.idle);
+    if (overlay.attached) { try { st.win.contentView.removeChildView(overlay.view); } catch {} }
+    try { overlay.view.webContents.close(); } catch {}
   }
-  function openSuggestWin(st, id, items, anchor) {
-    const g = suggestGeometry(st, anchor);
-    const h = sugWindowHeight(items.length);
-    const win = new BrowserWindow({
-      width: g.width, height: h, x: g.x, y: g.y,
-      // Opaque (not transparent): on this machine the compositor leaves raw
-      // window surface visible as a pale frame, so transparency is a
-      // liability here. The sheet panel is edge-to-edge and the window paint
-      // is the theme color, leaving nowhere for white to come from.
-      frame: false, transparent: false, alwaysOnTop: true, skipTaskbar: true,
-      backgroundColor: (S.settings.theme || 'dark') === 'light' ? '#f6f6f4' : '#171614',
-      resizable: false, show: false, hasShadow: false, icon: APP_ICON, autoHideMenuBar: true,
+  function closeSuggest(winId) {
+    const request = suggestRequests.get(winId);
+    if (!request) return;
+    suggestRequests.delete(winId);
+    request.abort.abort();
+    try { request.owner.send('dex:suggest-closed', request.token); } catch {}
+    const st = windows.get(winId);
+    const overlay = st?.suggestView;
+    if (!overlay) return;
+    if (overlay.attached) {
+      try { st.win.contentView.removeChildView(overlay.view); } catch {}
+      overlay.attached = false;
+    }
+    // Reuse across fast edits; don't hold on to a dormant renderer.
+    clearTimeout(overlay.idle);
+    overlay.idle = setTimeout(() => {
+      if (!suggestRequests.get(winId)?.anchor) disposeSuggestView(st);
+    }, 2400);
+  }
+  function suggestPacket(request) {
+    return {
+      id: request.id, token: request.token, items: request.items, index: request.index,
+      theme: S.settings.theme || 'dark', accent: S.settings.accent || '#35c4ff',
+    };
+  }
+  function paintSuggest(st, request) {
+    const packet = suggestPacket(request);
+    try { request.owner.send('dex:suggest-data', packet); } catch {}
+    const overlay = st.suggestView;
+    if (request.anchor && overlay?.ready) {
+      try {
+        overlay.view.webContents.send('dex:suggest-data', packet);
+        repositionSuggest(st);
+      } catch {}
+    }
+  }
+  function ensureSuggestView(st) {
+    if (st.suggestView && !st.suggestView.view.webContents.isDestroyed()) {
+      clearTimeout(st.suggestView.idle);
+      return;
+    }
+    const view = new WebContentsView({
       webPreferences: {
         preload: path.join(__dirname, '../../preload.js'),
         contextIsolation: true, nodeIntegration: false, sandbox: true,
       },
     });
-    win.webContents.once('did-finish-load', () => {
-      const rec = sugPopups.get(st.id);
-      if (!rec || rec.win !== win) { try { win.destroy(); } catch {} return; }
-      win.webContents.send('dex:ctx-data', sugPacket(id, rec.items));
-      win.showInactive();
+    const overlay = st.suggestView = { view, ready: false, attached: false, idle: null };
+    const wc = view.webContents;
+    view.setBackgroundColor((S.settings.theme || 'dark') === 'light' ? '#ffffff' : '#202020');
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', (event) => event.preventDefault());
+    wc.once('did-finish-load', () => {
+      if (st.suggestView !== overlay) return;
+      overlay.ready = true;
+      const request = suggestRequests.get(st.id);
+      if (request?.anchor) paintSuggest(st, request);
     });
-    win.on('closed', () => {
-      const rec = sugPopups.get(st.id);
-      if (rec && rec.win === win) sugPopups.delete(st.id);
+    wc.loadFile(path.join(__dirname, '../renderer/suggest.html')).catch(() => {
+      if (st.suggestView === overlay) disposeSuggestView(st);
     });
-    win.loadFile(path.join(__dirname, '../renderer/ctxmenu.html'));
-    return win;
   }
-  ipcMain.handle('dex:suggest-show', async (e, q, opts = {}) => {
-    const k = chromeSender(e);
-    if (!k.st || (!k.shell && !k.internal)) throw new Error('denied');
-    const st = k.st;
-    // Phase 1: local results (typed query + history/bookmarks) render
-    // immediately — engine completions must never delay first paint.
-    const items = buildSuggestLocal(e, q, opts.max);
-    if (!items.length) { closeSuggest(st.id); return []; }
-    // Page-anchored requests (new-tab search box): convert the input's
-    // page-viewport rect to screen coords via the sending tab's bounds.
-    let anchor = null;
-    if (opts.anchor && k.tab) {
-      try {
-        const t = st.tabs.get(k.tab);
-        const c = st.win.getContentBounds();
-        const b = t.view.getBounds();
-        anchor = {
-          x: c.x + b.x + opts.anchor.x,
-          y: c.y + b.y + opts.anchor.y,
-          width: opts.anchor.width,
-        };
-      } catch {}
-    } else if (opts.anchor && k.shell) {
-      // Shell omnibox: its rect is already in window-content coords (the
-      // shell fills the content view), so only the window origin is added.
-      try {
-        const c = st.win.getContentBounds();
-        anchor = {
-          x: c.x + opts.anchor.x,
-          y: c.y + opts.anchor.y,
-          width: opts.anchor.width,
-        };
-      } catch {}
-    }
-    let rec = sugPopups.get(st.id);
-    if (rec && !rec.win.isDestroyed()) {
-      rec.items = items;
-      rec.anchor = anchor;
-      rec.anchorTab = (opts.anchor && k.tab) || null;
-      rec.anchorPage = (opts.anchor && k.tab)
-        ? { x: opts.anchor.x, y: opts.anchor.y, width: opts.anchor.width } : null;
-      rec.anchorShell = Boolean(opts.anchor && !k.tab && k.shell);
-      rec.railW = st.railW;
-      const g = suggestGeometry(st, anchor);
-      try { rec.win.setBounds({ ...g, height: sugWindowHeight(items.length) }); } catch {}
-      try { rec.win.webContents.send('dex:ctx-data', sugPacket(rec.id, items)); } catch {}
-    } else {
-      closeSuggest(st.id);
-      const id = 'sug' + Date.now() + Math.floor(Math.random() * 1e6);
-      const win = openSuggestWin(st, id, items, anchor);
-      sugPopups.set(st.id, {
-        win, id, items, anchor,
-        anchorTab: (opts.anchor && k.tab) || null,
-        anchorPage: (opts.anchor && k.tab)
-          ? { x: opts.anchor.x, y: opts.anchor.y, width: opts.anchor.width } : null,
-        anchorShell: Boolean(opts.anchor && !k.tab && k.shell),
-        railW: st.railW,
-      });
-    }
-    // Phase 2 (async): enrich with engine completions when they arrive.
-    const winIdAtEnrich = st.id;
-    buildSuggest(e, q, opts.max).then(full => {
-      const r2 = sugPopups.get(winIdAtEnrich);
-      if (!r2 || r2.win.isDestroyed() || !full.length) return;
-      r2.items = full;
-      try { r2.win.setBounds({ ...suggestGeometry(st, r2.anchor), height: sugWindowHeight(full.length) }); } catch {}
-      try { r2.win.webContents.send('dex:ctx-data', sugPacket(r2.id, full)); } catch {}
+  ipcMain.handle('dex:suggest-show', (e, rawQuery, opts = {}) => {
+    const k = suggestOwner(e);
+    if (!k || (k.shell && !validSuggestAnchor(opts?.anchor))) return false;
+    const query = String(rawQuery || '').trim().slice(0, 2048);
+    if (!query || !Number.isSafeInteger(opts?.token)) return false;
+    const { st } = k;
+    if (st.win.isMinimized() || st.htmlFullscreen || st.searchOpen || st.optionsMenu) return false;
+    const max = Math.max(1, Math.min(10, Math.round(Number(opts.max)) || 10));
+    const items = buildSuggestLocal(e, query, max);
+    closeSuggest(st.id);
+    const request = {
+      id: ++suggestSeq, token: opts.token, owner: e.sender, tab: k.tab,
+      query, max, items, index: 0, anchor: k.shell ? opts.anchor : null,
+      abort: new AbortController(),
+    };
+    suggestRequests.set(st.id, request);
+    if (request.anchor) ensureSuggestView(st);
+    paintSuggest(st, request);
+    enrichSuggestions(request).then(full => {
+      if (suggestRequests.get(st.id) !== request || full.length === items.length) return;
+      request.items = full;
+      paintSuggest(st, request);
     }).catch(() => {});
-    return items;
-  });
-  ipcMain.handle('dex:suggest-select', (e, idx) => {
-    const { st } = needChrome(e);
-    const rec = sugPopups.get(st.id);
-    if (rec && !rec.win.isDestroyed()) {
-      try { rec.win.webContents.send('dex:ctx-select', idx); } catch {}
-    }
     return true;
   });
-  ipcMain.handle('dex:suggest-pick', (e, idx) => {
-    const { st } = needChrome(e);
-    const rec = sugPopups.get(st.id);
-    const item = rec && rec.items[idx >= 0 ? idx : 0];
-    closeSuggest(st.id);
-    return item || null;
+  function currentSuggest(e, token) {
+    const k = suggestOwner(e);
+    const request = k && suggestRequests.get(k.st.id);
+    return request && request.owner === e.sender && request.token === token ? { st: k.st, request } : null;
+  }
+  function selectSuggest(st, request, index) {
+    if (!Number.isInteger(index) || !request.items[index]) return false;
+    request.index = index;
+    const packet = { id: request.id, token: request.token, index };
+    if (request.anchor && st.suggestView?.ready) st.suggestView.view.webContents.send('dex:suggest-selection', packet);
+    return true;
+  }
+  ipcMain.handle('dex:suggest-select', (e, token, index) => {
+    const current = currentSuggest(e, token);
+    return current ? selectSuggest(current.st, current.request, index) : false;
+  });
+  ipcMain.handle('dex:suggest-anchor', (e, token, anchor) => {
+    const current = currentSuggest(e, token);
+    if (!current?.request.anchor || !validSuggestAnchor(anchor)) return false;
+    current.request.anchor = anchor;
+    repositionSuggest(current.st);
+    return true;
+  });
+  ipcMain.handle('dex:suggest-close', (e, token) => {
+    const current = currentSuggest(e, token);
+    if (current) closeSuggest(current.st.id);
+  });
+  ipcMain.handle('dex:suggest-overlay-command', (e, id, command, index) => {
+    if (e.senderFrame !== e.sender.mainFrame) return;
+    for (const [winId, request] of suggestRequests) {
+      const st = windows.get(winId);
+      if (!request.anchor || request.id !== id || st?.suggestView?.view.webContents !== e.sender) continue;
+      if (command === 'pick') {
+        const item = request.items[index ?? request.index];
+        if (item) request.owner.send('dex:suggest-activate', { token: request.token, item });
+      } else if (command === 'close') {
+        closeSuggest(winId);
+        request.owner.focus();
+      } else if (command === 'up' || command === 'down') {
+        const count = request.items.length;
+        const i = (request.index + (command === 'up' ? count - 1 : 1)) % count;
+        if (selectSuggest(st, request, i)) request.owner.send('dex:suggest-selection', { token: request.token, index: i });
+      }
+      return;
+    }
   });
   ipcMain.handle('dex:get-state', (e) => { const { st } = needChrome(e); return serial(st.id); });
   // Shell reports its measured chrome height so tab content never slides
@@ -4457,7 +4472,6 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (w >= 40 && w <= 640 && st.railW !== w) {
       st.railW = w;
       layoutSoon(st.id);
-      repositionSuggest(st);
     }
     return true;
   });
@@ -6168,33 +6182,113 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
   // Future-AI capability requests (deny-by-default; see permissions.js).
   ipcMain.handle('dex:ai-request', (e, perm) => permissions.request('assist', perm));
-  // Overlay ⋮ menu: the tab content view is a native child that paints over
-  // any HTML, so it is hidden while the menu is open (works windowed and
-  // fullscreen alike) and restored on close.
-  function menuWindowState(e) {
-    try { return needChrome(e).st; } catch { /* fall through to sender window */ }
-    try {
-      const w = BrowserWindow.fromWebContents(e.sender);
-      return (w && windows.get(w.id)) || null;
-    } catch { return null; }
+  // The page and the three-dot menu are two siblings in the same window.
+  // Only the menu rectangle sits above the active page; no tab is hidden or
+  // resized to paint the menu. Create the little renderer on demand and close
+  // it when dismissed so it costs no idle renderer or compositing work.
+  function optionsMenuShell(e) {
+    const st = needChrome(e).st;
+    if (e.sender !== st.win.webContents || e.senderFrame !== e.sender.mainFrame) throw new Error('denied');
+    return st;
   }
-  ipcMain.handle('dex:menu-open', (e) => {
-    // Hiding the native tab view is best effort: the HTML overlay is painted
-    // by the shell and must never be left invisible by a strict sender check.
-    const st = menuWindowState(e);
-    const t = st && st.tabs.get(st.active);
-    if (t) { try { t.view.setVisible(false); } catch {} }
-    return true;
+  function closeOptionsMenu(st, restoreFocus = false) {
+    const rec = st?.optionsMenu;
+    if (!rec) return;
+    st.optionsMenu = null;
+    try { rec.pageContents?.off('before-mouse-event', rec.onPagePress); } catch {}
+    try { st.win.contentView.removeChildView(rec.view); } catch {}
+    try { rec.view.webContents.close(); } catch {}
+    try {
+      if (restoreFocus) st.win.webContents.focus();
+      st.win.webContents.send('dex:options-menu-state', { open: false, restoreFocus });
+    } catch {}
+  }
+  function positionOptionsMenu(st, b = st.win.getContentBounds()) {
+    const rec = st.optionsMenu;
+    if (!rec?.ready || !st.win.isVisible() || st.win.isMinimized()) return;
+    const width = Math.max(1, Math.min(320, b.width - 12));
+    const x = Math.max(0, Math.min(b.width - width, b.width - rec.right - width));
+    const height = Math.max(1, Math.min(684, b.height - 12));
+    // Short windows keep room under the toolbar, with a scrollable menu.
+    const y = Math.max(0, Math.min(rec.top, b.height - Math.min(height, 160)));
+    const content = st.win.contentView;
+    if (content.children.at(-1) !== rec.view) content.addChildView(rec.view); // above tab and preview views
+    rec.view.setBounds({ x, y, width, height: Math.min(height, b.height - y - (b.height > 12 ? 6 : 0)) });
+  }
+  ipcMain.handle('dex:options-menu-toggle', async (e, anchor = {}) => {
+    const st = optionsMenuShell(e);
+    if (st.optionsMenu) { closeOptionsMenu(st, true); return false; }
+    if (st.htmlFullscreen || st.commandPaletteOpen || !Number.isFinite(anchor?.x) || !Number.isFinite(anchor?.y)) return false;
+    closeSuggest(st.id);
+    const b = st.win.getContentBounds();
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, 'options-menu-preload.js'),
+        contextIsolation: true, nodeIntegration: false, sandbox: true,
+      },
+    });
+    const wc = view.webContents;
+    view.setBackgroundColor('#00000000');
+    view.setVisible(false);
+    const rec = {
+      view, ready: false,
+      pageContents: st.tabs.get(st.active)?.view?.webContents,
+      // Do not register a per-mouse-move listener on every ordinary tab.
+      // Only the page currently beneath an open menu needs this callback.
+      onPagePress: (_event, input) => { if (input.type === 'mouseDown') closeOptionsMenu(st); },
+      right: Math.max(6, b.width - Math.round(anchor.x)),
+      top: Math.max(0, Math.round(anchor.y) + 5),
+    };
+    st.optionsMenu = rec;
+    rec.pageContents?.on('before-mouse-event', rec.onPagePress);
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', ev => ev.preventDefault());
+    wc.on('render-process-gone', () => { if (st.optionsMenu === rec) closeOptionsMenu(st); });
+    wc.on('destroyed', () => { if (st.optionsMenu === rec) closeOptionsMenu(st); });
+    wc.on('blur', () => {
+      // Shell clicks have their own pointerdown handling, which also lets
+      // someone click the same toolbar button a second time to toggle it off.
+      setImmediate(() => {
+        if (st.optionsMenu === rec && !st.win.webContents.isFocused() && !wc.isFocused()) closeOptionsMenu(st);
+      });
+    });
+    st.win.webContents.send('dex:options-menu-state', { open: true });
+    try {
+      const account = accountPublic(st.accountId).name + ((S.defaultAccountId || 'default') === st.accountId ? ' (default)' : '');
+      await wc.loadFile(path.join(__dirname, '../renderer/options-menu.html'), { query: {
+        theme: st.previewMode || S.settings.theme || 'dark', skin: st.skin || uiSkin(),
+        accent: S.settings.accent || '', account, keyboard: anchor.keyboard === true ? '1' : '0',
+      } });
+      if (st.optionsMenu !== rec) return false;
+      if (st.win.isMinimized() || !st.win.isVisible()) { closeOptionsMenu(st); return false; }
+      rec.ready = true;
+      positionOptionsMenu(st);
+      view.setVisible(true);
+      wc.focus();
+      return true;
+    } catch {
+      if (st.optionsMenu === rec) closeOptionsMenu(st);
+      return false;
+    }
   });
-  ipcMain.handle('dex:menu-close', (e) => {
-    // Closing a menu is Dexerion UI work: the shell or an internal page may
-    // ask for it, but a page on the web must not be able to dismiss the
-    // menu the person is using.
-    const k = chromeSender(e);
-    if (!k.st || (!k.shell && !k.internal)) return false;
-    const st = menuWindowState(e) || k.st;
-    const t = st.tabs.get(st.active);
-    if (t) { try { t.view.setVisible(true); } catch {} layout(st.id); pushState(st.id); }
+  ipcMain.handle('dex:options-menu-close', e => { closeOptionsMenu(optionsMenuShell(e)); });
+  ipcMain.on('dex:options-menu-choice', (e, action) => {
+    const st = [...windows.values()].find(w => w.optionsMenu?.view.webContents === e.sender);
+    if (!st || e.senderFrame !== e.sender.mainFrame) return;
+    const picked = typeof action === 'string' && /^[a-z-]{1,30}$/.test(action);
+    if (action !== null && !picked) return;
+    closeOptionsMenu(st, true);
+    if (picked) st.win.webContents.send('dex:menu', action);
+  });
+  ipcMain.handle('dex:command-palette-visible', (e, visible) => {
+    const st = optionsMenuShell(e);
+    const open = visible === true;
+    if (open && st.htmlFullscreen) return false;
+    if (open) closeOptionsMenu(st);
+    if (st.commandPaletteOpen !== open) {
+      st.commandPaletteOpen = open;
+      layout(st.id);
+    }
     return true;
   });
   // ---------- default browser (Settings UI) ----------
@@ -8974,6 +9068,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // The search surface is shell chrome (toolbar etc.): video fullscreen
     // hands the window over first so the surface has its chrome to draw in.
     if (st.htmlFullscreen) exitHtmlFullscreen(st.id);
+    closeOptionsMenu(st);
     if (!st.searchOpen) { st.searchOpen = true; layout(st.id); }
     try { st.win.webContents.send('dex:aisearch-show', aiSearchConfig(A)); } catch {}
     try { st.win.webContents.focus(); } catch {}
@@ -9682,7 +9777,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     notifyDownloads();
   }
   // Freeze-frame overlay as an in-window child view: this machine's compositor
-  // does not composite transparent windows (see openSuggestWin: raw surface
+  // does not composite transparent windows (raw surface
   // shows as a pale frame), so a see-through overlay can never show the live
   // page here. Instead the tab is captured up front and the overlay displays
   // that shot full-bleed: area snips crop the frozen frame (WYSIWYG), no
@@ -10384,17 +10479,13 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const st = windows.get(winId);
       return st ? st.win.webContents : null;
     },
-    ctxCount() { return ctxWindows.size + sugPopups.size; },
+    ctxCount() { return ctxWindows.size; },
     snipCount() { return snipState.size; },
     closeSnips() { for (const [wid, rec] of [...snipState]) { const st = windows.get(wid); try { if (st) destroySnipView(st, rec); else rec.view.webContents.close(); } catch {} snipState.delete(wid); } },
     snipContents(winId) { const rec = snipState.get(winId); return rec && !rec.view.webContents.isDestroyed() ? rec.view.webContents : null; },
-    // Lets the self-test read what the suggest sheet actually painted. The
-    // window existing proves nothing: a popup whose document failed to parse
-    // (or a renderer that never received dex:ctx-data) is a fully transparent
-    // window that swallows clicks while every "did it open" check passes.
     suggestContents(winId) {
-      const rec = sugPopups.get(winId);
-      return rec && !rec.win.isDestroyed() ? rec.win.webContents : null;
+      const overlay = windows.get(winId)?.suggestView;
+      return overlay?.attached ? overlay.view.webContents : null;
     },
     chromeH(winId) { const st = windows.get(winId); return (st && st.chromeH) || null; },
     railW(winId) { const st = windows.get(winId); return st ? railW(st) : null; },

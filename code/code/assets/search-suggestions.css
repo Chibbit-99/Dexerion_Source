@@ -1,0 +1,42 @@
+.dex-suggestions {
+  box-sizing: border-box;
+  border: 1px solid var(--dx-border-strong, #4a4540);
+  background: var(--dx-surface, #211f1c);
+  color: var(--dx-text, #f4f0e8);
+  border-radius: 9px;
+  padding: 5px;
+  overflow: auto;
+  user-select: none;
+  font: 13px var(--dx-font-sans, system-ui, sans-serif);
+}
+.dex-suggestions[hidden] { display: none; }
+.dex-suggestion {
+  box-sizing: border-box;
+  height: 36px;
+  border-radius: 6px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.dex-suggestion:hover,
+.dex-suggestion[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent, #35c4ff) 13%, transparent);
+}
+.dex-suggestion-icon {
+  color: var(--dx-text-muted, #a49c90);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.dex-suggestion[aria-selected="true"] .dex-suggestion-icon { color: var(--accent, #35c4ff); }
+.dex-suggestion-text { min-width: 0; }
+.dex-suggestion-label,
+.dex-suggestion-text small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dex-suggestion-text small { color: var(--dx-text-muted, #a49c90); font-size: 11px; }

@@ -77,11 +77,12 @@ check('previous chrome and sidebar menu stay functional', () => {
   const skills = read(path.join(SRC, 'ai-skills.js'));
   // Functional menu repairs stay even though the visual overlay was reverted.
   assert.match(css, /\.ai-taskbar \{ position:relative; z-index:5;/, 'sidebar task bar must paint above the thread');
-  assert.match(css, /#scrim \{ position:fixed; inset:0; z-index:260;/);
-  assert.match(css, /#dmenu \{[\s\S]*?z-index:270;/);
-  assert.match(css, /@keyframes pop \{ from \{ transform:translateY\(-6px\) scale\(\.98\); \} to \{ transform:none; \} \}/);
-  assert.match(css, /\.mitem \{[\s\S]*?opacity:1;/);
-  assert.match(shellJs, /Set the state and paint the overlay FIRST/);
+  const options = read(path.join(CODE_ROOT, 'src', 'renderer', 'options-menu.css'));
+  assert.doesNotMatch(css, /#scrim/);
+  assert.match(options, /#dmenu \{[\s\S]*?overflow:auto/);
+  assert.match(options, /\.mitem \{[\s\S]*?opacity:1;/);
+  assert.match(main, /options-menu-toggle[\s\S]*?new WebContentsView/);
+  assert.match(shellJs, /menuButton\.setAttribute\('aria-expanded'/);
   assert.doesNotMatch(css, /data-tone="ready"\] \{ color:var\(--ok/);
   // The agentic controls are real buttons, not dead menu copy.
   assert.match(shellHtml, /id="ai-agent-toggle"/);

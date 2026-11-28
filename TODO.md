@@ -2,6 +2,22 @@
 
 Goal: add useful scTerra features without increasing startup, memory or install costs unnecessarily. Keep AI and VPN feature work out of scope. Keep existing AI functionality and fix regressions when needed, but do not add new AI features. Work only in the Dexerion fork.
 
+## Hands-on test feedback
+
+- [ ] Move sidebar settings into **Sidebar** in `dexerion://settings` and keep a direct shortcut from the tab rail. Include the tool placements and expansion settings.
+- [ ] Offer optional auto-expand animation, without repeated native page resizes. Respect reduced motion and keep animation off by default.
+- [ ] Replace the default system title bar with Dexerion-themed minimize, maximize/restore, and close controls on Linux and Windows. Keep dragging, keyboard window actions, and fullscreen working.
+- [ ] Move address-bar search suggestions into the same window instead of a separate native popup window.
+- [ ] Show the destination URL in the address bar after a search or navigation. Select the entire value on the first click into the field; allow normal caret placement and editing on subsequent clicks.
+- [ ] Keep loaded pages visible when opening or closing the three-dot menu. Verify real page pixels, page clicks and tab switching on Windows and Linux.
+- [ ] Investigate and fix black or failed loads **without opening any menu**. Check fresh navigation, tab switching, refresh and waking sleeping tabs. Distinguish a network or renderer failure from a loaded page whose view is hidden; keep this open until the reported symptom is reproduced and verified.
+- [ ] Add a clearly labeled Startup setting to disable the recurring Welcome page without disabling the first-run tour. Verify the preference after restarting on Windows, Ubuntu, and Debian.
+- [ ] Make the enabled bookmarks bar discoverable even when empty, and put newly starred web pages on it while enabled without moving existing bookmarks.
+
+## Next after the bug fixes
+
+- [ ] Match scTerra’s password-saving and autofill experience. Prompt automatically after a successful sign-in, save only with consent, and store encrypted credentials within the active Dexerion profile. Never share saved logins across profiles; verify origin isolation and no saving from private windows. Fix regressions in the existing manager rather than replacing what works.
+
 ## UI and platform compatibility
 
 - [x] Land the sidebar fix: keep it open while hovered, focused or being dragged; cancel stray hover; resize the page once per transition. Merged in [PR #3](https://github.com/Chibbit-99/Dexerion_Source/pull/3).
@@ -42,5 +58,10 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [ ] Site settings for popups, notifications, storage, and autoplay exceptions as in [scTerra 1.0.2](https://github.com/sc-simpledev/scBrowser/releases/tag/v1.0.2).
 - [ ] Evaluate scTerra’s Now Playing controls as an optional sidebar tool; keep the dock empty by default.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
+
+
+## Later release work
+
+- [ ] Add optional in-app updates from the fork’s versioned GitHub Releases. Verify update authenticity and checksums, distinguish stable from prerelease versions, preserve profiles, and support the installed package formats appropriately. Never overwrite the running app from a raw repository checkout.
 
 Use existing dependencies and avoid waking hidden tabs unnecessarily. Keep PRs small and verify the exact commit on both platforms before merging code changes.

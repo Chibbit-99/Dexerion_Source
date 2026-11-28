@@ -1,5 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>New Tab — Dexerion</title>
 <link rel="stylesheet" href="dexerion://assets/page-theme.css">
+<link rel="stylesheet" href="dexerion://assets/search-suggestions.css">
 <link rel="stylesheet" href="dexerion://assets/ai-artifacts.css">
 <script src="dexerion://assets/quotes.js"></script>
 <style>
@@ -35,6 +36,9 @@ body{display:flex;flex-direction:column;align-items:center;padding:11vh 24px 56p
   font-family:var(--font-display);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
   color:var(--pfaint);background:var(--pbtn);border:1px solid var(--pborder);
   border-radius:var(--r-xs);padding:4px 7px;pointer-events:none}
+
+.cmd:has(.dex-suggestions:not([hidden])){z-index:3}
+.cmd .dex-suggestions{position:absolute;inset:calc(100% + 5px) 0 auto;max-height:min(170px,33vh);box-shadow:var(--sh-2)}
 
 /* ---------- actions row ---------- */
 .acts{display:flex;gap:10px;margin-top:16px;animation:dx-rise .4s .16s var(--ease) both}
@@ -469,6 +473,7 @@ body.ai .daylight{display:none}
   <input id="q" aria-label="Search Dexerion or type a URL" placeholder="Search Dexerion or type a URL" autocomplete="off" spellcheck="false">
   <span class="lead" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
   <span class="go">Enter</span>
+  <div id="newtab-suggestions" class="dex-suggestions" hidden></div>
 </div>
 
 <div class="acts">
@@ -519,40 +524,18 @@ body.ai .daylight{display:none}
 <script src="dexerion://assets/page-theme.js"></script>
 <script src="dexerion://assets/ai-markdown.js"></script>
 <script src="dexerion://assets/ai-artifacts.js"></script>
+<script src="dexerion://assets/search-suggestions.js"></script>
 <script>
 const q=document.getElementById('q');
-let sugItems=[],sugIdx=0,sugT=null;
-function sugGo(item){
-  if(!item)return window.dexerion.invoke('dex:navigate',null,q.value);
-  if(item.kind==='goto'&&item.url)return window.dexerion.invoke('dex:navigate',null,item.url);
-  return window.dexerion.invoke('dex:navigate',null,item.phrase||item.label);
+function sugGo(item, value=q.value){
+  return window.dexerion.invoke('dex:navigate',null,item?.url||item?.phrase||item?.label||value);
 }
-q.addEventListener('keydown',async e=>{
-  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-    if(!sugItems.length)return;e.preventDefault();
-    sugIdx=(sugIdx+(e.key==='ArrowDown'?1:-1)+sugItems.length)%sugItems.length;
-    window.dexerion.invoke('dex:suggest-select',sugIdx).catch(()=>{});
-  }else if(e.key==='Enter'&&q.value.trim()){
-    clearTimeout(sugT);
-    const item=sugItems.length?await window.dexerion.invoke('dex:suggest-pick',sugIdx).catch(()=>null):null;
-    sugItems=[];sugIdx=0;
-    window.dexerion.invoke('dex:ctx-dismiss').catch(()=>{});
-    await sugGo(item);
-  }else if(e.key==='Escape'){sugItems=[];window.dexerion.invoke('dex:ctx-dismiss').catch(()=>{});}
+const newTabSuggestions=window.DexerionSuggestions?.attach(q,document.getElementById('newtab-suggestions'),{
+  embedded:true,max:4,onPick:sugGo,
 });
-q.addEventListener('input',()=>{
-  clearTimeout(sugT);
-  sugT=setTimeout(async()=>{
-    const v=q.value;
-    if(!v.trim()){sugItems=[];return;}
-    try{
-      const r=q.getBoundingClientRect();
-      sugItems=await window.dexerion.invoke('dex:suggest-show',v,{max:4,anchor:{x:r.left,y:r.bottom+6,width:r.width}})||[];
-      sugIdx=0;
-    }catch{sugItems=[];}
-  },180);
+if(!newTabSuggestions)q.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.isComposing&&q.value.trim())sugGo();
 });
-q.addEventListener('blur',()=>{setTimeout(()=>{sugItems=[];window.dexerion.invoke('dex:ctx-dismiss').catch(()=>{});},180);});
 q.focus();
 
 // deterministic hue for a hostname, so letter avatars look intentional
