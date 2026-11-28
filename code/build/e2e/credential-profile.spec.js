@@ -197,15 +197,16 @@ test('explicit permission protects saved passwords, with origin, profile and pri
 
     await navigate(win, first);
     expect(await active(first, 'eval', `(async () => {
-      let leaked = false;
-      window.dexerion.on('dex:credential-choice-fill', () => { leaked = true; });
-      window.dexerion.on('dex:login-choice', () => { leaked = true; });
+      window.leakedStep = false;
+      window.dexerion.on('dex:credential-choice-fill', () => { window.leakedStep = true; });
+      window.dexerion.on('dex:login-choice', () => { window.leakedStep = true; });
       document.querySelector('#user').click();
       const denied = await window.dexerion.invoke('dex:login-choice-pick', {index: 0}).then(() => false, () => true);
-      return denied && !leaked;
+      return denied && !window.leakedStep;
     })()`)).toBe(true);
     await expect(choice).toBeHidden();
     await explicitFirst(first);
+    expect(await active(first, 'eval', 'window.leakedStep')).toBe(false);
     expect(stagePosts).toEqual([]); // clicking Fill username never submits
     await finishFirst(first);
     expect(stagePosts).toEqual([[['email', USER]]]); // no password ever sent from the first form
@@ -235,6 +236,8 @@ test('explicit permission protects saved passwords, with origin, profile and pri
     await active(external, 'click', '#pass');
     await expect(choice).toBeHidden();
 
+    await navigate(win, loginUrl);
+    await expect.poll(() => fields(loginUrl)).toEqual([USER, SECRET]);
     // The same real local login page and a usable existing secret are visible
     // in the normal profile. Open that exact origin and path privately.
     const initialLogins = saved();
