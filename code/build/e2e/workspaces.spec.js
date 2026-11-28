@@ -42,6 +42,25 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     return id;
   }
 
+  async function moveViaMenu(id, name) {
+    // Playwright cannot click an OS popup. Intercept the actual native menu
+    // and choose its submenu item; immediately restore the prototype.
+    await run.app.evaluate(({ Menu }, name) => {
+      globalThis.workspaceFixtureMoved = false;
+      const original = Menu.prototype.popup;
+      Menu.prototype.popup = function() {
+        Menu.prototype.popup = original;
+        const destination = this.items.find(i => i.label === 'Move to workspace')
+          ?.submenu.items.find(i => i.label === name);
+        if (!destination) return;
+        destination.click();
+        globalThis.workspaceFixtureMoved = true;
+      };
+    }, name);
+    await row(id).locator('.tab-select').click({ button: 'right' });
+    await expect.poll(() => run.app.evaluate(() => globalThis.workspaceFixtureMoved)).toBe(true);
+  }
+
   try {
     run = await launchDexerion({ attempts: 1, profile });
     await expect.poll(active).toBe('dexerion://newtab');
@@ -61,20 +80,7 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     await expect.poll(active).toBe(base + '/move');
     await expect(row(work)).toHaveCount(0);
 
-    // Playwright cannot click an OS caption menu. Intercept the actual native
-    // popup and choose its submenu item, then restore the prototype immediately.
-    await run.app.evaluate(({ Menu }) => {
-      const original = Menu.prototype.popup;
-      Menu.prototype.popup = function() {
-        Menu.prototype.popup = original;
-        const destination = this.items.find(i => i.label === 'Move to workspace')
-          ?.submenu.items.find(i => i.label === 'Projects');
-        globalThis.workspaceFixtureMoved = Boolean(destination);
-        destination?.click();
-      };
-    });
-    await row(moved).locator('.tab-select').click({ button: 'right' });
-    await expect.poll(() => run.app.evaluate(() => globalThis.workspaceFixtureMoved)).toBe(true);
+    await moveViaMenu(moved, 'Projects');
     await expect(row(moved)).toHaveCount(0);
     await expect.poll(active).toBe(base + '/main');
     await select('Projects');
@@ -88,9 +94,9 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     });
     const search = run.win.getByRole('dialog', { name: 'Search open tabs' });
     await expect(search).toBeVisible();
-    await search.getByRole('textbox').fill('Main fixture');
+    await search.locator('#command-query').fill('Main fixture');
     await expect(search.getByRole('button', { name: /Main fixture.*Main/ })).toBeVisible();
-    await search.getByRole('textbox').press('Enter');
+    await search.locator('#command-query').press('Enter');
     await expect.poll(active).toBe(base + '/main');
     await expect(row(work)).toHaveCount(0);
 
@@ -127,6 +133,11 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     const pin = (await state()).active;
     await invoke('dex:tab-pin', pin, false);
     await invoke('dex:close-tab', pin);
+    await expect.poll(active).toBe('dexerion://newtab');
+    expect((await state()).activeWorkspace).toBe(project.activeWorkspace);
+    const blank = (await state()).active;
+    await moveViaMenu(blank, 'Main');
+    await expect(row(blank)).toHaveCount(0);
     await expect.poll(active).toBe('dexerion://newtab');
     expect((await state()).activeWorkspace).toBe(project.activeWorkspace);
     await expect(run.win.locator('#workspace-btn')).toHaveAttribute('title', 'Workspaces: Projects');

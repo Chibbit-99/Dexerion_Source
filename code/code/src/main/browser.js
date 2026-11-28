@@ -4410,7 +4410,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   ipcMain.handle('dex:group-set', (e, groupId, patch = {}) => {
     const { st } = needChrome(e);
     const g = st.groups.get(groupId);
-    if (!g) return false;
+    if (!g || !workspaceTabs.visibleIds(st).some(id => st.tabs.get(id)?.groupId === groupId)) return false;
     if (typeof patch.name === 'string') g.name = patch.name.slice(0, 40);
     if (typeof patch.color === 'string' && GROUP_COLORS.includes(patch.color)) g.color = patch.color;
     pushState(st.id);
@@ -4420,7 +4420,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   ipcMain.handle('dex:group-close', (e, groupId) => {
     const { st } = needChrome(e);
     if (!st.groups.has(groupId)) return false;
-    for (const id of [...st.order]) {
+    for (const id of workspaceTabs.visibleIds(st)) {
       const t = st.tabs.get(id);
       if (t && !t.pinned && t.groupId === groupId) closeTab(st.id, id);
     }
@@ -8658,17 +8658,20 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const { st: tst, t } = got;
     let twc = t.view && t.view.webContents;
     let woke = false;
-    if ((!twc || twc.isDestroyed()) && t.sleeping) {
-      // Wake a slept tab in the background: recreate its view, detach it
-      // from display immediately (it must not cover the active tab), reload,
-      // then read. The tab stays awake for the user afterwards.
+    if ((!twc || twc.isDestroyed()) && (t.sleeping || t.lazy)) {
+      // Preserve explicit reads of visible lazy/slept tabs. wakeTab refuses
+      // to materialize a tab outside the current workspace. The detached
+      // view must never cover the active page.
       const woken = wakeTab(tst.id, tid);
       twc = woken && woken.view && woken.view.webContents;
       try { if (woken && woken.view) tst.win.contentView.removeChildView(woken.view); } catch {}
-      if (twc) {
+      if (twc && !twc.isDestroyed()) {
+        const u = t.pendingUrl || t.url;
+        delete t.pendingUrl;
+        t.lazy = false;
         woke = true;
         t.loading = true;
-        try { twc.loadURL(t.url).catch(() => {}); } catch {}
+        try { twc.loadURL(u).catch(() => {}); } catch {}
       }
     } else if (twc && !twc.isDestroyed() && t.lazy) {
       // A lazily restored tab has a view but has never loaded its page; a
@@ -9086,7 +9089,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         if (!isRunTab && !crossTab) {
           return { ok: false, error: 'Switching other tabs is turned off (Dexerion AI → Settings → Acting on pages).' };
         }
-        activateTab(tst.id, tid);
+        focusWorkspaceTab(tst, tid);
         try { focusWindow(tst.id); } catch {}
         // Actions follow the run's tab, so move it rather than leaving the
         // next click to land wherever it was.
