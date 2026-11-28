@@ -193,6 +193,22 @@ class ProfileStore {
     }
   }
 
+  loadAccountKeywords(id) {
+    try {
+      const file = path.join(this.accountDir(id), 'search-keywords.json');
+      return fs.statSync(file).size <= 128 * 1024 ? readJson(file) : [];
+    } catch { return []; }
+  }
+
+  saveAccountKeywords(id, rules) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'search-keywords.json'), rules);
+      return true;
+    } catch { return false; }
+  }
+
   loadAccountPopupBlocks(id) {
     try {
       const file = path.join(this.accountDir(id), 'popup-blocks.json');
@@ -221,6 +237,22 @@ class ProfileStore {
       const dir = this.accountDir(id);
       fs.mkdirSync(dir, { recursive: true });
       writeJsonAtomic(path.join(dir, 'reader-appearance.json'), prefs);
+      return true;
+    } catch { return false; }
+  }
+
+  loadAccountDownloadRule(id) {
+    try {
+      const file = path.join(this.accountDir(id), 'download-rule.json');
+      return fs.statSync(file).size <= 32 * 1024 ? readJson(file) : null;
+    } catch { return null; }
+  }
+
+  saveAccountDownloadRule(id, rule) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'download-rule.json'), rule);
       return true;
     } catch { return false; }
   }

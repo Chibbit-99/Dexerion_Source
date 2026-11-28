@@ -192,6 +192,14 @@ it('omnibox protects a draft only while editing the active tab', async () => {
     assert.equal(address.value, first.url);
 
     address.focus();
+    address.value = '!docs';
+    address.dispatchEvent(new window.Event('input', { bubbles: true }));
+    address.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await flush();
+    assert.deepEqual(submissions[1].slice(0, 2), ['first', '!docs']);
+    assert.equal(submissions[1][2].source, 'typed');
+
+    address.focus();
     address.value = 'another draft';
     address.dispatchEvent(new window.Event('input', { bubbles: true }));
     emit('dex:state', state('second'));

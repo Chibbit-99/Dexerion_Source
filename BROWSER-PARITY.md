@@ -18,6 +18,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
+| Address shortcuts | Settings → Search → Address shortcuts. Add a profile-specific `!docs` to open a saved URL or `!find words` to search a chosen site. Matching suggestions stay local until submitted. No entries are enabled by default, and ordinary typing, URLs, and private windows are unchanged. |
 | JSON tree | Open a JSON response normally, then Browser menu → View JSON tree. Fold branches in the current tab, see the unchanged text Chromium was displaying with **Raw**, or return to Chromium’s controls with **Original page**. If Chromium’s built-in Pretty print was enabled, turn it off before opening the tree to inspect the original spellings. Oversized, deeply nested, ambiguous or invalid responses stay as they are. Nothing is re-fetched. |
 | Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source. Reader preferences for size, spacing, width and appearance are saved per account. **System at launch** uses the OS preference at startup. |
 | Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
@@ -38,7 +39,7 @@ scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it 
 This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
 
 - **Windows and tabs:** reusable isolated containers, scheduling, adjustable or persistent split pairs, a horizontal tab strip, recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
-- **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, reading position, native PDF reader parity, highlights, and page monitoring.
+- **Navigation and reading:** shortcut customization, link hints, link previews, installed web apps, reading position, native PDF reader parity, highlights, and page monitoring.
 - **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, popup exceptions beyond blocking separate windows, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, same-document sign-in saving, native playback controls, two-factor codes, update/rollback UX, release testing and macOS packaging.
 
