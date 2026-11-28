@@ -540,7 +540,9 @@ function updateChromeRest(s) {
   // When enabled, show the bar even if empty, with a way to find older
   // bookmarks that were saved to Other bookmarks.
   const bar = $('#bookmarkbar');
-  const barItems = (s.bookmarks && s.bookmarks.roots && s.bookmarks.roots.bar) || [];
+  const barItems = (s.bookmarks?.roots?.bar || []).filter(b => b && !b.tabFolderId);
+  const folders = Array.isArray(s.bookmarks?.tabFolders) ? s.bookmarks.tabFolders : [];
+  const barFolders = folders.filter(f => f?.root === 'bar' && f.parentId == null && typeof f.id === 'string');
   bar.style.display = s.bookmarksBar ? 'flex' : 'none';
   bar.innerHTML = '';
   // No cap: every bookmark on the bar (it scrolls horizontally when it overflows).
@@ -550,7 +552,19 @@ function updateChromeRest(s) {
     a.onclick = () => window.dexerion.invoke('dex:navigate', s.active, b.url);
     bar.appendChild(a);
   }
-  if (!barItems.length) {
+  // A top-level imported toolbar folder opens its branch in the Library.
+  // The toolbar stays bounded to its own row (no native popup window).
+  for (const folder of barFolders) {
+    const a = document.createElement('a');
+    a.className = 'bookmarkbar-folder';
+    a.textContent = folder.name || 'Bookmark folder';
+    a.setAttribute('aria-label', a.textContent);
+    a.href = 'dexerion://bookmarks#folder=' + encodeURIComponent(folder.id);
+    a.title = 'Open this bookmark folder';
+    a.onclick = e => { e.preventDefault(); window.dexerion.invoke('dex:new-tab', a.href, false); };
+    bar.appendChild(a);
+  }
+  if (!barItems.length && !barFolders.length) {
     const manage = document.createElement('a');
     manage.href = 'dexerion://bookmarks';
     manage.textContent = 'Manage bookmarks';

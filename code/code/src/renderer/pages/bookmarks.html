@@ -2,7 +2,7 @@
 <link rel="stylesheet" href="dexerion://assets/page-theme.css">
 <style>
 #bar,#other{min-height:0}
-#tab-folders:empty{display:none}
+#tab-folders:empty,#bar-folders:empty{display:none}
 .bookmark-folder{margin-block:0 .7rem}
 .bookmark-folder summary{cursor:pointer;color:var(--pfg);font-weight:600;padding:.5rem 0;overflow-wrap:anywhere}
 .bookmark-folder summary small{font-weight:400;margin-inline-start:.45rem}
@@ -31,9 +31,10 @@
 <div>
   <button class="btn ghost" id="bookmark-import">Import HTML</button>
   <button class="btn ghost" id="bookmark-export">Export HTML</button>
-  <p id="bookmark-transfer-status" role="status">Imports add web links to Other bookmarks without replacing your existing bookmarks. Imported folders are flattened.</p>
+  <p id="bookmark-transfer-status" role="status">Import keeps folders and toolbar placement without moving or replacing your existing bookmarks.</p>
 </div>
 <div class="dx-section"><h2>Bookmarks bar</h2></div>
+<div id="bar-folders"></div>
 <div class="dx-list" id="bar"></div>
 
 <div class="dx-section"><h2>Other bookmarks</h2><button type="button" class="btn ghost" id="bookmark-folder-new">New folder</button></div>
@@ -59,36 +60,37 @@ const $=id=>document.getElementById(id);
 const editor=$('folder-editor'), nameField=$('folder-name'), destination=$('folder-destination');
 const formError=$('folder-editor-error'), folderSubmit=$('folder-submit');
 let tree=window.DexBookmarkTree.build(), edit=null, revealFolder=null;
+let initialFolder=new URLSearchParams(location.hash.slice(1)).get('folder');
 function addDestination(text,id){const option=document.createElement('option');option.value=id;option.textContent=text;destination.append(option);}
-function setDestinations({bar=false, excluded=null, selected='other'}={}){
+function setDestinations({moving=false,root='other',excluded=null,selected=root}={}){
   destination.replaceChildren();
-  if(bar)addDestination('Bookmarks bar','bar');
-  addDestination('Other bookmarks','other');
-  function attach(parent){
-    for(const id of tree.children.get(parent)||[]){
-      if(id===excluded)continue; // Skip this folder's entire subtree too.
-      addDestination(tree.path(id),id);
-      attach(id);
-    }
+  function attach(id, branch){
+    if(id===excluded)return; // Skip this folder's entire subtree too.
+    addDestination((branch==='bar'?'Bookmarks bar › ':'')+tree.path(id),id);
+    for(const child of tree.children.get(id)||[])attach(child,branch);
   }
-  attach(null);
-  destination.value=[...destination.options].some(o=>o.value===selected)?selected:'other';
+  for(const branch of (moving?['bar','other']:[root])){
+    addDestination(branch==='bar'?'Bookmarks bar':'Other bookmarks',branch);
+    for(const id of tree.top(branch))attach(id,branch);
+  }
+  destination.value=[...destination.options].some(o=>o.value===selected)?selected:root;
 }
 function openEditor(mode, options={}){
   if(editor.open)return;
-  edit={mode,id:options.id};
+  const root=tree.rootOf(options.id || options.destination);
+  edit={mode,id:options.id,root};
   const moving=mode==='bookmark';
   $('folder-editor-title').textContent=moving?'Move bookmark':mode==='create'?'New folder':'Edit folder';
   $('folder-name-label').hidden=moving;
   nameField.required=!moving;
-  nameField.value=moving?'':tree.label(options.id);
-  if(mode==='create')nameField.value='';
-  setDestinations({bar:moving,excluded:mode==='update'?options.id:null,selected:options.destination||'other'});
+  nameField.value=mode==='update'?tree.label(options.id):'';
+  setDestinations({moving,root,excluded:mode==='update'?options.id:null,selected:options.destination||root});
   formError.hidden=true;
   folderSubmit.textContent=moving?'Move bookmark':mode==='create'?'Create folder':'Save folder';
   editor.showModal();
   (moving?destination:nameField).focus();
 }
+
 $('bookmark-folder-new').onclick=()=>openEditor('create');
 $('folder-cancel').onclick=()=>editor.close();
 editor.addEventListener('cancel',event=>{if(folderSubmit.disabled)event.preventDefault();});
@@ -107,7 +109,8 @@ $('folder-editor-form').onsubmit=async event=>{
       $('bookmarks-organizer-status').textContent='Bookmark moved.';
     }else{
       const folder=await window.dexerion.invoke('dex:bookmark-folder-edit',{
-        action:current.mode,id:current.id,name:nameField.value,parentId:chosen==='other'?null:chosen,
+        action:current.mode,id:current.id,name:nameField.value,
+        parentId:chosen==='bar'||chosen==='other'?null:chosen,root:current.root,
       });
       revealFolder=folder.id;
       $('bookmarks-organizer-status').textContent=current.mode==='create'?'Folder created.':'Folder saved.';
@@ -132,8 +135,12 @@ for (const action of ['import','export']) {
     try {
       const result = await window.dexerion.invoke('dex:bookmark-transfer', action);
       if (!result) return;
-      status.textContent = result.exported ? 'Bookmarks exported.' : result.added ? result.added + ' bookmark(s) imported into Other bookmarks.' : 'No new web bookmarks found.';
-      if (result.added) load();
+      if(result.exported){status.textContent='Bookmarks exported.';return;}
+      const parts=[];
+      if(result.added)parts.push(result.added+' '+(result.added===1?'bookmark':'bookmarks'));
+      if(result.foldersAdded)parts.push(result.foldersAdded+' '+(result.foldersAdded===1?'folder':'folders'));
+      status.textContent=parts.length?'Imported '+parts.join(' and ')+'.':'No new bookmarks or folders found.';
+      if(parts.length)load();
     } catch (err) { status.textContent = err.message; }
   };
 }
@@ -147,15 +154,15 @@ async function load(){
   if(!s||version!==loadVersion)return;
   const {roots,tabFolders}=s.bookmarks;
   tree=window.DexBookmarkTree.build(tabFolders);
-  put($('bar'),roots.bar,'bar');
-  const folderBox=$('tab-folders');
-  const folded=new Set([...folderBox.querySelectorAll('details[data-folder]:not([open])')].map(d=>d.dataset.folder));
-  const revealed=new Set(tree.ancestors(revealFolder));
+  const folded=new Set([...document.querySelectorAll('details[data-folder]:not([open])')].map(d=>d.dataset.folder));
+  const requested=tree.folders.has(initialFolder)?initialFolder:null;
+  initialFolder=null;
+  const revealed=new Set(tree.ancestors(revealFolder||requested));
   revealFolder=null;
-  const groups=new Map(), other=[];
-  for(const bookmark of roots.other){
+  const groups=new Map(), plain={bar:[],other:[]};
+  for(const root of ['bar','other'])for(const bookmark of roots[root]){
     const id=bookmark.tabFolderId;
-    if(!tree.folders.has(id)){other.push(bookmark);continue;}
+    if(!tree.folders.has(id)){plain[root].push(bookmark);continue;}
     const group=groups.get(id)||[];group.push(bookmark);groups.set(id,group);
   }
   function folderView(id){
@@ -186,8 +193,14 @@ async function load(){
     details.append(summary,body);
     return details;
   }
-  folderBox.replaceChildren(...(tree.children.get(null)||[]).map(folderView));
-  put($('other'),other,'other',!folderBox.childElementCount);
+  for(const [root, box] of [['bar',$('bar-folders')],['other',$('tab-folders')]]){
+    box.replaceChildren(...tree.top(root).map(folderView));
+    put($(root),plain[root],root,!box.childElementCount);
+  }
+  if(requested){
+    const detail=[...document.querySelectorAll('[data-folder]')].find(el=>el.dataset.folder===requested);
+    detail?.querySelector('summary')?.focus();
+  }
 }
 
 function put(box,list,folder,showEmpty=true){

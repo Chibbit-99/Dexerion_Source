@@ -17,7 +17,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Tracking protection and HTTPS-only browsing, with exact hostname exceptions | Browser menu → Privacy controls; both are opt-in |
 | Autoplay preferences | Privacy controls → Autoplay, or browser menu → Autoplay for this site. Default and exact-host exceptions hold audible HTML media until interaction on ordinary top-level pages; frames and Web Audio are not covered. |
 | Bookmark all tabs | Ctrl+Shift+D, browser menu, command palette or tab context menu. Saves unique web URLs from the current window into a dated folder in the current account’s Bookmarks. |
-| Bookmark HTML import and export | Bookmarks page; exports preserve saved-tab folders, and imports append distinct HTTP(S) links to Other bookmarks and flatten folders |
+| Bookmark HTML import and export | Bookmarks page; imports and exports nested Netscape HTML folders and toolbar placement, without moving existing bookmarks or adding duplicate URLs. Toolbar folder shortcuts open the folder in the Library. Direct browser-profile import remains separate |
 | Page zoom, print, fullscreen, and HTML or MHTML save | Browser menu and standard shortcuts |
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
@@ -31,7 +31,7 @@ This is not full scTerra parity. Areas still needing implementation or behavior-
 
 - **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
-- **Library and settings:** general-purpose nested bookmark folders and cleanup of existing duplicates, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
+- **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, password vault and autofill parity, two-factor codes, update/rollback UX, release testing and macOS packaging.
 
 Dexerion already has multiple browsing windows and accounts, vertical tabs, grouped tabs, session restore, bookmarks and history, download management, extension handling, memory saver, screenshots, and focus timers. These are not assumed equivalent in every detail.

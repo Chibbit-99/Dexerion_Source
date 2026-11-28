@@ -395,6 +395,8 @@ body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
   white-space:nowrap; border-radius:var(--r-sm);
   transition:background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
+#bookmarkbar .bookmarkbar-folder::before { content:'▸'; margin-inline-end:.35em; color:var(--accent); }
+
 #bookmarkbar a:hover { color:var(--fg); background:var(--hover); }
 
 /* ---------- tab groups ---------- */

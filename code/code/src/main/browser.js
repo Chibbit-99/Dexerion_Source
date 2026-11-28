@@ -5807,13 +5807,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       raw = bytes.subarray(0, offset).toString('utf8');
     } finally { await input.close(); }
-    const roots = data.bookmarks.roots;
-    const existing = Object.values(roots).flat().map(item => parity.webUrl(item.url)?.href || item.url);
-    const entries = parity.importBookmarkHtml(raw, existing);
-    if (!entries) throw new Error('That bookmark file could not be read.');
-    if (!entries.length) return { added: 0 };
-    saveBookmarkChanges(st, data, { ...data.bookmarks, roots: { ...roots, other: [...roots.other, ...entries] } });
-    return { added: entries.length };
+    const result = parity.mergeBookmarkLibrary(raw, data.bookmarks);
+    if (!result) throw new Error('That HTML bookmark file could not be read or is nested too deeply.');
+    saveBookmarkChanges(st, data, result.bookmarks);
+    return { added: result.added, foldersAdded: result.foldersAdded };
   });
   ipcMain.handle('dex:bookmark-add', (e, bm) => {
     const { st, A } = Aof(e);

@@ -112,7 +112,7 @@ describe('bookmark all tabs', () => {
     assert.equal(second.name, first.name + ' (2)');
     const bookmarkData = second.bookmarks;
     const html = parity.exportBookmarkHtml(bookmarkData.roots, bookmarkData.tabFolders);
-    assert.match(html, /<H3>Other bookmarks<\/H3>[\s\S]*<H3>Tabs, [^<]+<\/H3>[\s\S]*A &amp; B/);
+    assert.match(html, /<H3 UNFILED_BOOKMARKS_FOLDER="true">Other bookmarks<\/H3>[\s\S]*<H3>Tabs, [^<]+<\/H3>[\s\S]*A &amp; B/);
     assert.match(parity.exportBookmarkHtml(bookmarkData.roots, [{ ...bookmarkData.tabFolders[0], name: '<img>' }]), /&lt;img&gt;/);
     assert.deepEqual(parity.importBookmarkHtml(html, []).map(b => b.url).sort(),
       ['http://example.com/other', 'https://example.com/a', 'https://example.com/already', 'https://example.com/b']);
@@ -143,7 +143,7 @@ describe('nested bookmark folders', () => {
     assert.deepEqual(original, blank());
     const html = parity.exportBookmarkHtml(changed.bookmarks.roots, changed.bookmarks.tabFolders);
     assert.match(html, /<H3>Travel<\/H3>\n<DL><p>\n<DT><H3>Research<\/H3>\n<DL><p>\n<DT><H3>Reports<\/H3>\n<DL><p>\n<DT><A HREF="https:\/\/example.com\/browse\?q=1#about">Preserve me/);
-    assert.match(html, /<H3>Bookmarks bar<\/H3>\n<DL><p>\n<DT><A HREF="https:\/\/example.com\/bar\/">Toolbar favorite/);
+    assert.match(html, /<H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar<\/H3>\n<DL><p>\n<DT><A HREF="https:\/\/example.com\/bar\/">Toolbar favorite/);
     const pinned = parity.placeBookmark(changed.bookmarks, entry.id, 'bar');
     assert.deepEqual(pinned.roots, { bar: [bar, entry], other: [] });
     assert.equal(pinned.tabFolders.length, 3, 'user-created empty folders survive');
@@ -186,5 +186,98 @@ describe('nested bookmark folders', () => {
     assert.match(html, /<H3>First<\/H3>[\s\S]*Preserve me/);
     assert.match(html, /<H3>Second<\/H3>/);
     assert.deepEqual(parity.importBookmarkHtml(html, []).map(b => b.url).sort(), [bar.url, entry.url].sort());
+  });
+});
+
+describe('hierarchical Netscape bookmark transfer', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const tree = require('../../code/assets/bookmark-tree');
+  const fixtures = name => fs.readFileSync(path.join(__dirname, '../e2e/fixtures', 'bookmarks-' + name + '.html'), 'utf8');
+  const blank = () => ({ roots: { bar: [], other: [] }, tabFolders: [] });
+  function shape(bookmarks) {
+    const hierarchy = tree.build(bookmarks.tabFolders);
+    const roots = ['bar', 'other'];
+    return {
+      folders: [...hierarchy.folders.keys()].map(id => [hierarchy.rootOf(id), hierarchy.path(id)]).sort(),
+      links: roots.flatMap(root => bookmarks.roots[root].map(b =>
+        [root, b.tabFolderId ? hierarchy.path(b.tabFolderId) : '', b.url, b.title])).sort(),
+    };
+  }
+
+  it('keeps localized toolbar/unfiled sections, Unicode paths and empty folders through export to a fresh profile', () => {
+    const seed = parity.editBookmarkFolder(blank(), { action: 'create', name: 'Café', parentId: null });
+    seed.bookmarks.roots.other.push({ id: 'old', url: 'https://bookmarks.example/already', title: 'Existing title', at: 121, tabFolderId: seed.folder.id });
+    const chrome = parity.mergeBookmarkLibrary(fixtures('chromium'), seed.bookmarks, 200);
+    assert.equal(chrome.added, 3);
+    assert.equal(chrome.foldersAdded, 4);
+    assert.equal(chrome.bookmarks.roots.other[0], seed.bookmarks.roots.other[0]);
+    assert.equal(seed.bookmarks.roots.bar.length, 0);
+    const firefox = parity.mergeBookmarkLibrary(fixtures('firefox'), chrome.bookmarks, 300);
+    assert.equal(firefox.added, 5);
+    assert.equal(firefox.foldersAdded, 2);
+    const expected = shape(firefox.bookmarks);
+    assert.deepEqual(expected.folders, [
+      ['bar', 'Empty toolbar folder'], ['bar', 'Projects & Research'], ['bar', 'Projects & Research › Deep'],
+      ['other', 'Archive'], ['other', 'Café'], ['other', 'Café › Shelf'], ['other', 'Projects & Research'],
+    ].sort());
+    assert.ok(expected.links.some(row => row.join('|') === 'bar|Projects & Research › Deep|https://bookmarks.example/inside|Nested toolbar link'));
+    assert.ok(expected.links.some(row => row.join('|') === 'bar||https://bookmarks.example/bar?a=1&b=2|Direct toolbar link'));
+    assert.deepEqual(firefox.bookmarks.roots.other.find(b => b.at === 121), seed.bookmarks.roots.other[0]);
+    assert.equal(firefox.bookmarks.roots.other.find(b => b.url.endsWith('/coffee')).tabFolderId, seed.folder.id);
+
+    const saved = parity.exportBookmarkHtml(firefox.bookmarks.roots, firefox.bookmarks.tabFolders);
+    const fresh = parity.mergeBookmarkLibrary(saved, blank(), 999);
+    assert.deepEqual(shape(fresh.bookmarks), expected);
+    assert.equal(fresh.added, firefox.added + chrome.added + 1);
+    const again = parity.mergeBookmarkLibrary(saved, fresh.bookmarks);
+    assert.deepEqual(again, { bookmarks: fresh.bookmarks, added: 0, foldersAdded: 0 });
+    assert.equal(again.bookmarks, fresh.bookmarks);
+    const repeatedSibling = parity.mergeBookmarkLibrary('<DL><DT><H3>Café</H3><DL><p></DL>' +
+      '<DT><H3>Cafe&#769;</H3><DL><p><A HREF="https://bookmarks.example/another">Another</A></DL></DL>', fresh.bookmarks);
+    assert.equal(repeatedSibling.foldersAdded, 0);
+    assert.equal(repeatedSibling.bookmarks.roots.other.find(b => b.url.endsWith('/another')).tabFolderId,
+      fresh.bookmarks.tabFolders.find(f => f.name === 'Café').id);
+  });
+
+  it('keeps links inert, respects quoted attributes and recognises only marked roots or the old Dexerion pair', () => {
+    const dirty = `<dl><p>
+      <!-- <dt><a href="https://skip.example/comment">ignore</a> -->
+      <script>var fake='<a href="https://skip.example/script">ignore</a>';</script>
+      <style>p{content:"<a href='https://skip.example/style'>ignore</a>"}</style>
+      <template><template><a href="https://skip.example/nested">ignore</a></template>
+         <a href="https://skip.example/template">ignore</a></template>
+      <iframe srcdoc="<a href='https://skip.example/attr'>ignore</a>"><a href="https://skip.example/iframe">ignore</a></iframe>
+      <dt><h3 title='personal_toolbar_folder="true"'>Bookmarks bar</h3>
+      <dl><p>
+        <a title=' href="https://skip.example/fake"' href="https://bookmarks.example/real?x=1>0">Works <em>as text</em></a>
+        <a href="javascript:alert(1)">Bad</a><a href="file:///secret">Bad</a>
+        <a href="https://username:pass@skip.example/">Bad</a>
+      </dl><p>
+    </dl><p>`;
+    const result = parity.mergeBookmarkLibrary(dirty, blank());
+    assert.equal(result.added, 1);
+    assert.equal(result.foldersAdded, 1);
+    assert.deepEqual(shape(result.bookmarks), {
+      folders: [['other', 'Bookmarks bar']],
+      links: [['other', 'Bookmarks bar', 'https://bookmarks.example/real?x=1%3E0', 'Works as text']],
+    });
+    const legacy = parity.mergeBookmarkLibrary('<DL><p><DT><H3>Bookmarks bar</H3><DL><p><A HREF="https://example.test/bar">Bar</A></DL><p>' +
+      '<DT><H3>Other bookmarks</H3><DL><p><A HREF="https://example.test/other">Other</A></DL><p></DL><p>', blank());
+    assert.equal(legacy.foldersAdded, 0);
+    assert.deepEqual(shape(legacy.bookmarks).links, [
+      ['bar', '', 'https://example.test/bar', 'Bar'], ['other', '', 'https://example.test/other', 'Other'],
+    ]);
+  });
+
+  it('bounds file/nesting/folder limits without editing the starting collection', () => {
+    const before = blank(), copy = blank();
+    assert.equal(parity.mergeBookmarkLibrary('x'.repeat(parity.BOOKMARK_FILE_LIMIT + 1), before), null);
+    assert.equal(parity.mergeBookmarkLibrary(('<DT><H3>Deep</H3><DL>').repeat(tree.MAX_DEPTH + 1), before), null);
+    let large = '<DL><p>';
+    for (let i = 0; i < tree.MAX_FOLDERS + 1; i++) large += '<DT><H3>Folder ' + i + '</H3><DL><p></DL><p>';
+    large += '</DL>';
+    assert.throws(() => parity.mergeBookmarkLibrary(large, before), /folder limit/);
+    assert.deepEqual(before, copy);
   });
 });
