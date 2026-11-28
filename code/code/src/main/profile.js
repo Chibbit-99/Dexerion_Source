@@ -44,6 +44,10 @@ const DEFAULT_SETTINGS = {
   aiSearchAdaptations: 5,
   downloadDir: '',
   clearOnExit: [],
+  trackingMode: 'off',
+  trackingExceptions: [],
+  httpsOnly: false,
+  httpsExceptions: [],
   theme: 'dark', // dark | light (dark is the default)
   accent: '#35c4ff',
   // V51+ interface density: compact | comfortable | spacious.
@@ -154,7 +158,7 @@ class ProfileStore {
       // Assistant missions (agent runs: plan, steps, result) and research
       // projects (user-approved goals, sources, findings, decisions,
       // questions). Both are separate from personal memory.
-      missions: [], projects: [],
+      missions: [], projects: [], readingList: [],
     };
   }
 
@@ -179,7 +183,7 @@ class ProfileStore {
     try {
       const d = this.accountDir(id);
       fs.mkdirSync(d, { recursive: true });
-      const names = { bookmarks: 'bookmarks.json', history: 'history.json', topSites: 'topsites.json', closedTabs: 'closed-tabs.json', logins: 'logins.json', chats: 'chats.json', memory: 'memory.json', tasks: 'tasks.json', missions: 'missions.json', projects: 'projects.json' };
+      const names = { bookmarks: 'bookmarks.json', history: 'history.json', topSites: 'topsites.json', closedTabs: 'closed-tabs.json', logins: 'logins.json', chats: 'chats.json', memory: 'memory.json', tasks: 'tasks.json', missions: 'missions.json', projects: 'projects.json', readingList: 'readingList.json' };
       for (const k of Object.keys(names)) {
         writeJsonAtomic(path.join(d, names[k]), data[k] ?? this.blankAccountData()[k]);
       }

@@ -10,6 +10,11 @@
   <p>Bookmarks in the bar appear under the toolbar. Everything else lives here until you pin it.</p>
 </div>
 
+<div>
+  <button class="btn ghost" id="bookmark-import">Import HTML</button>
+  <button class="btn ghost" id="bookmark-export">Export HTML</button>
+  <p id="bookmark-transfer-status" role="status">Imports add web links to Other bookmarks without replacing your existing bookmarks. Imported folders are flattened.</p>
+</div>
 <div class="dx-section"><h2>Bookmarks bar</h2></div>
 <div class="dx-list" id="bar"></div>
 
@@ -20,6 +25,18 @@
 <script>
 function hueOf(h){let n=0;for(const c of h)n=(n*31+c.charCodeAt(0))%360;return n;}
 function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,'');}catch{return u||'';}}
+
+for (const action of ['import','export']) {
+  document.getElementById('bookmark-' + action).onclick = async () => {
+    const status = document.getElementById('bookmark-transfer-status');
+    try {
+      const result = await window.dexerion.invoke('dex:bookmark-transfer', action);
+      if (!result) return;
+      status.textContent = result.exported ? 'Bookmarks exported.' : result.added ? result.added + ' bookmark(s) imported into Other bookmarks.' : 'No new web bookmarks found.';
+      if (result.added) load();
+    } catch (err) { status.textContent = err.message; }
+  };
+}
 
 async function load(){
   // A failed load must not look like two empty lists: DexPage.guard shows

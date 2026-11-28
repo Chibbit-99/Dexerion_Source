@@ -960,6 +960,152 @@ $('#scrim').onclick = closeMenu;
 document.querySelectorAll('#dmenu [data-m]').forEach(b => b.onclick = () => { const m = b.dataset.m; closeMenu(); setTimeout(() => menuAction(m), 30); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen) closeMenu(); });
 
+const findBox = $('#page-find'), findQuery = $('#page-find-query'), findCount = $('#page-find-count');
+let findRequest = null, findTimer, findSeq = 0, findTab, lastFindQuery = '';
+const earlyFindResults = new Map();
+function paintFind(result) {
+  if (result?.finalUpdate) findCount.textContent = result.matches ? result.activeMatchOrdinal + ' / ' + result.matches : 'No matches';
+}
+window.dexerion.on('dex:find-result', result => {
+  if (findBox.hidden || result.tabId !== findTab || !result.finalUpdate) return;
+  const key = result.tabId + ':' + result.requestId;
+  if (findRequest === key) paintFind(result);
+  else {
+    earlyFindResults.set(key, result);
+    if (earlyFindResults.size > 12) earlyFindResults.delete(earlyFindResults.keys().next().value);
+  }
+});
+async function findPage(direction = 'new') {
+  clearTimeout(findTimer);
+  const seq = ++findSeq;
+  const query = findQuery.value;
+  // Enter can beat the input debounce. Start a fresh native search before
+  // moving through results, so a changed query never continues the old one.
+  if (query !== lastFindQuery) direction = 'new';
+  lastFindQuery = query;
+  findRequest = null;
+  if (direction === 'new') findCount.textContent = '';
+  try {
+    const req = await window.dexerion.invoke('dex:find-page', query, direction);
+    if (seq !== findSeq || !req || findBox.hidden) return;
+    findRequest = req.tabId + ':' + req.requestId;
+    paintFind(earlyFindResults.get(findRequest));
+    earlyFindResults.delete(findRequest);
+  } catch (err) { commandStatus(err.message); }
+}
+function hidePageFind(stop = true) {
+  if (findBox.hidden) return;
+  clearTimeout(findTimer);
+  ++findSeq;
+  findBox.hidden = true;
+  findRequest = null;
+  lastFindQuery = '';
+  earlyFindResults.clear();
+  if (stop) window.dexerion.invoke('dex:find-page', '').catch(() => {});
+}
+function openPageFind() {
+  findTab = S.active;
+  findBox.hidden = false;
+  findQuery.focus();
+  findQuery.select();
+  if (findQuery.value) findPage();
+}
+findQuery.addEventListener('input', () => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => findPage(), 120);
+});
+findBox.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); hidePageFind(); }
+  if (e.key === 'Enter' && e.target === findQuery) { e.preventDefault(); findPage(e.shiftKey ? 'previous' : 'next'); }
+});
+findBox.addEventListener('submit', e => { e.preventDefault(); findPage('next'); });
+$('#page-find-prev').onclick = () => findPage('previous');
+$('#page-find-close').onclick = () => hidePageFind();
+window.dexerion.on('dex:state', state => {
+  if (state?.active !== findTab) hidePageFind(false);
+});
+
+const commandDialog = $('#command-dialog');
+const commandQuery = $('#command-query');
+const commandResults = $('#command-results');
+let commandTabsOnly = false, commandTabs = [], commandFetch = 0, commandItems = [], commandIndex = 0, commandStatusTimer, commandReturnFocus;
+const browserCommands = new Set(['reader', 'save-reading', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
+
+function commandStatus(text) {
+  if (!text) return;
+  const status = $('#browser-command-status');
+  status.textContent = text;
+  status.hidden = false;
+  clearTimeout(commandStatusTimer);
+  commandStatusTimer = setTimeout(() => { status.hidden = true; }, 4200);
+}
+function drawCommandItems() {
+  const query = commandQuery.value.trim().toLowerCase().split(/\s+/);
+  const actions = commandTabsOnly ? [] : [...document.querySelectorAll('#dmenu button[data-m]')]
+    .filter(b => !['command-palette', 'tab-search'].includes(b.dataset.m))
+    .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
+  const tabs = commandTabs.map(t => ({ title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
+  commandItems = [...actions, ...tabs].filter(item => query.every(word => (item.title + ' ' + item.meta).toLowerCase().includes(word))).slice(0, 80);
+  commandIndex = 0;
+  commandResults.replaceChildren();
+  for (const [i, item] of commandItems.entries()) {
+    const b = document.createElement('button'), title = document.createElement('span'), detail = document.createElement('small');
+    b.type = 'button';
+    title.textContent = item.title;
+    detail.textContent = item.meta;
+    b.append(title, detail);
+    b.onclick = () => runCommand(i);
+    commandResults.append(b);
+  }
+  if (!commandItems.length) commandResults.textContent = 'No matches';
+  showCommandSelection();
+}
+function showCommandSelection() {
+  [...commandResults.children].forEach((b, i) => b.classList.toggle('selected', i === commandIndex));
+  commandResults.children[commandIndex]?.scrollIntoView({ block: 'nearest' });
+}
+async function runCommand(index) {
+  const item = commandItems[index];
+  if (!item) return;
+  commandDialog.close();
+  await window.dexerion.invoke('dex:menu-close').catch(() => {});
+  try { await item.action(); } catch (err) { commandStatus(err.message); }
+}
+function openCommands(tabsOnly) {
+  if (commandDialog.open) return;
+  commandReturnFocus = document.activeElement;
+  commandTabsOnly = tabsOnly;
+  $('#command-label').textContent = tabsOnly ? 'Search open tabs' : 'Command palette';
+  commandQuery.placeholder = tabsOnly ? 'Search tab titles or addresses' : 'Search commands or open tabs';
+  commandQuery.value = '';
+  commandTabs = (S?.tabs || []).map(t => ({ ...t, winId: S.winId }));
+  commandDialog.showModal();
+  drawCommandItems();
+  const request = ++commandFetch;
+  window.dexerion.invoke('dex:search-open-tabs').then(tabs => {
+    if (!commandDialog.open || request !== commandFetch) return;
+    commandTabs = tabs;
+    drawCommandItems();
+  }).catch(() => {});
+  commandQuery.focus();
+  window.dexerion.invoke('dex:menu-open').catch(() => {});
+}
+commandDialog.addEventListener('close', () => {
+  if (!commandDialog.open) {
+    window.dexerion.invoke('dex:menu-close').catch(() => {});
+    if (commandReturnFocus && commandReturnFocus !== document.body) commandReturnFocus.focus();
+  }
+});
+commandQuery.addEventListener('input', drawCommandItems);
+commandDialog.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target === commandQuery) { e.preventDefault(); runCommand(commandIndex); }
+  if (!commandItems.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  commandQuery.focus();
+  commandIndex = (commandIndex + (e.key === 'ArrowDown' ? 1 : -1) + commandItems.length) % commandItems.length;
+  showCommandSelection();
+});
+
 let lastAct = '', lastActT = 0;
 function menuAction(m) {
   // Shortcuts can arrive twice (shell key handler + app-menu accelerator);
@@ -971,6 +1117,11 @@ function menuAction(m) {
   if (!S) return;
   const act = S && S.tabs.find(t => t.id === S.active);
   const url = act && act.url;
+  if (m === 'find-page') openPageFind();
+  if (m === 'command-palette' || m === 'tab-search') openCommands(m === 'tab-search');
+  if (m === 'privacy' || m === 'reading') window.dexerion.invoke('dex:new-tab', 'dexerion://' + m, false).catch(err => commandStatus(err.message));
+  if (browserCommands.has(m)) window.dexerion.invoke('dex:browser-command', m)
+    .then(result => commandStatus(result?.error || result?.message)).catch(err => commandStatus(err.message));
   if (m === 'new-tab') window.dexerion.invoke('dex:new-tab', 'dexerion://newtab', false);
   if (m === 'new-window') window.dexerion.invoke('dex:new-window');
   if (m === 'close-tab') window.dexerion.invoke('dex:close-tab', S.active);
@@ -1010,9 +1161,21 @@ function cycleTab(d) {
 // collapses double delivery (shell handler + app-menu accelerator).
 document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
-  if (!mod || !S) return;
+  if (!S || commandDialog.open || e.altKey) return;
+  if (!mod && (e.key === 'F9' || e.key === 'F11')) {
+    e.preventDefault(); menuAction(e.key === 'F9' ? 'reader' : 'fullscreen'); return;
+  }
+  if (!mod) return;
   const k = e.key.toLowerCase();
-  if (k === 't' && !e.shiftKey) { e.preventDefault(); menuAction('new-tab'); }
+  if (k === '+' || k === '=') { e.preventDefault(); menuAction('zoom-in'); }
+  else if (k === '-') { e.preventDefault(); menuAction('zoom-out'); }
+  else if (k === '0') { e.preventDefault(); menuAction('zoom-reset'); }
+  else if (k === 'f' && !e.shiftKey) { e.preventDefault(); menuAction('find-page'); }
+  else if (k === 'k' && !e.shiftKey) { e.preventDefault(); menuAction('command-palette'); }
+  else if (k === 'e' && e.shiftKey) { e.preventDefault(); menuAction('tab-search'); }
+  else if (k === 'p' && !e.shiftKey) { e.preventDefault(); menuAction('print'); }
+  else if (k === 's' && !e.shiftKey) { e.preventDefault(); menuAction('save-page'); }
+  else if (k === 't' && !e.shiftKey) { e.preventDefault(); menuAction('new-tab'); }
   else if (k === 'w') { e.preventDefault(); menuAction('close-tab'); }
   else if (e.shiftKey && k === 't') { e.preventDefault(); menuAction('reopen-tab'); }
   else if (e.key === 'Tab') { e.preventDefault(); menuAction(e.shiftKey ? 'prev-tab' : 'next-tab'); }

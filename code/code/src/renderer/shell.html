@@ -455,6 +455,20 @@
   <button id="ins-dock" title="Dock to the right"></button>
   <button id="ins-close" title="Close inspector (F12)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
+<form id="page-find" role="search" aria-label="Find in page" hidden>
+  <input id="page-find-query" type="search" aria-label="Find in page" placeholder="Find in page" maxlength="500" autocomplete="off">
+  <span id="page-find-count" aria-live="polite"></span>
+  <button type="button" id="page-find-prev" aria-label="Previous match">↑</button>
+  <button type="submit" aria-label="Next match">↓</button>
+  <button type="button" id="page-find-close" aria-label="Close find">×</button>
+</form>
+<dialog id="command-dialog" aria-labelledby="command-label">
+  <label id="command-label" for="command-query">Command palette</label>
+  <input id="command-query" type="search" autocomplete="off" placeholder="Search commands or open tabs">
+  <div id="command-results"></div>
+  <small>↑ ↓ Select · Enter Open · Esc Close</small>
+</dialog>
+<div id="browser-command-status" role="status" hidden></div>
 <div id="dmenu" hidden>
   <div class="mgroup">
     <div class="mlabel">Account</div>
@@ -473,6 +487,22 @@
     <button class="mitem" data-m="downloads"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4"/><path d="M5 19h14"/></svg></span><span class="tx">Downloads</span></button>
     <button class="mitem" data-m="extensions"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M10 4.5a2 2 0 1 1 4 0V6h2.5a2 2 0 1 1 0 4H16v3.5a2 2 0 1 1-4 0V13H9.5a2 2 0 1 1 0-4H10z"/></svg></span><span class="tx">Extensions</span></button>
     <button class="mitem" data-m="settings"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M21 12h-2.2M5.2 12H3M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6M18.4 18.4l-1.6-1.6M7.2 7.2 5.6 5.6"/></svg></span><span class="tx">Settings</span></button>
+  </div>
+  <div class="mgroup"><div class="mlabel">Browser tools</div>
+    <button class="mitem" data-m="find-page"><span class="ic" aria-hidden="true">⌕</span><span class="tx">Find in page</span><kbd>Ctrl F</kbd></button>
+    <button class="mitem" data-m="tab-search"><span class="ic" aria-hidden="true">⌕</span><span class="tx">Tab search</span><kbd>Ctrl ⇧ E</kbd></button>
+    <button class="mitem" data-m="command-palette"><span class="ic" aria-hidden="true">⌘</span><span class="tx">Command palette</span><kbd>Ctrl K</kbd></button>
+    <button class="mitem" data-m="reader"><span class="ic" aria-hidden="true">¶</span><span class="tx">Reader view</span><kbd>F9</kbd></button>
+    <button class="mitem" data-m="save-reading"><span class="ic" aria-hidden="true">＋</span><span class="tx">Save to reading list</span></button>
+    <button class="mitem" data-m="reading"><span class="ic" aria-hidden="true">▤</span><span class="tx">Reading list</span></button>
+    <button class="mitem" data-m="privacy"><span class="ic" aria-hidden="true">◈</span><span class="tx">Privacy controls</span></button>
+    <button class="mitem" data-m="print"><span class="ic" aria-hidden="true">▧</span><span class="tx">Print page</span><kbd>Ctrl P</kbd></button>
+    <button class="mitem" data-m="save-page"><span class="ic" aria-hidden="true">↓</span><span class="tx">Save page as HTML or MHTML</span><kbd>Ctrl S</kbd></button>
+    <button class="mitem" data-m="picture-in-picture"><span class="ic" aria-hidden="true">▣</span><span class="tx">Picture-in-picture</span></button>
+    <button class="mitem" data-m="zoom-in"><span class="ic" aria-hidden="true">＋</span><span class="tx">Zoom in</span><kbd>Ctrl +</kbd></button>
+    <button class="mitem" data-m="zoom-out"><span class="ic" aria-hidden="true">−</span><span class="tx">Zoom out</span><kbd>Ctrl −</kbd></button>
+    <button class="mitem" data-m="zoom-reset"><span class="ic" aria-hidden="true">◎</span><span class="tx">Reset zoom</span><kbd>Ctrl 0</kbd></button>
+    <button class="mitem" data-m="fullscreen"><span class="ic" aria-hidden="true">⛶</span><span class="tx">Toggle full screen</span><kbd>F11</kbd></button>
   </div>
   <div class="mfoot"><span class="mdot"></span><span>Dexerion V1</span><span data-m="about" class="about-link">About</span></div>
 </div>
