@@ -1,0 +1,35 @@
+name: Dexerion UI screenshots
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ui-screenshots.yml'
+      - 'code/build/e2e/ui-screenshots.spec.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: code/build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: code/build/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth imagemagick
+      - run: npm ci --no-audit --no-fund
+      - name: Capture the actual desktop window
+        env:
+          DEX_CAPTURE_UI: '1'
+        run: xvfb-run -a -s '-screen 0 1440x900x24' npx --no-install playwright test e2e/ui-screenshots.spec.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dexerion-ui-screenshots
+          path: code/build/test-results/dexerion-*.png
+          if-no-files-found: error
+          retention-days: 14
