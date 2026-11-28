@@ -21,8 +21,11 @@ summary records each file’s size and SHA-256 checksum.
 
 The CI smoke test installs the Windows NSIS and Linux `.deb` packages and
 runs the sidebar test against the installed application using a throwaway
-profile. The Linux jobs use Xvfb, so normal desktop integration, KDE/Wayland
-behavior, AppImage launch, update, and uninstall are separate checks.
+profile. The Ubuntu job uses the installed desktop entry to open local test
+links on first launch and while Dexerion is running. The installed Linux entry
+declares HTTP and HTTPS handlers so Dexerion can be selected in your system’s
+Default Applications settings. The test uses Xvfb; selecting it in a GNOME or
+KDE session, AppImage launch, update, and uninstall are separate checks.
 
 ## Publish a release (manual opt-in)
 

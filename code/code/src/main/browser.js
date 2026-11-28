@@ -3458,7 +3458,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // The welcome goes to the FIRST window and only once its shell is up —
     // by then the restored tabs exist, so "a lone newtab becomes the welcome"
     // sees the real tab list instead of racing the deferred creation.
-    const welcome = () => { if (!opts.noWelcome) maybeOpenWelcome(); };
+    const welcome = () => {
+      const skip = typeof opts.noWelcome === 'function' ? opts.noWelcome() : opts.noWelcome;
+      opts.onReady?.();
+      if (!skip) maybeOpenWelcome();
+    };
     const wins = S.settings.restoreSession ? S.tabs.windows : [];
     const valid = (wins || []).filter(w => w.tabs && w.tabs.length);
     if (!valid.length) {

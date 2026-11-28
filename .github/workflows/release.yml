@@ -9,6 +9,8 @@ on:
       - 'code/build/electron-builder.json'
       - 'code/build/installer/**'
       - 'code/build/e2e/app.js'
+      - 'code/code/src/main/defaultbrowser.js'
+      - 'code/build/scripts/test-desktop-launch-args.js'
   workflow_dispatch:
     inputs:
       version:
@@ -121,6 +123,8 @@ jobs:
       - name: Test Linux packaging launcher
         if: runner.os == 'Linux'
         run: node --test ../../.github/packaging/linux-launcher.test.cjs
+      - name: Test desktop launch arguments
+        run: node --test scripts/test-desktop-launch-args.js
       - name: Install locked dependencies
         run: npm ci
       - name: Generate CI-only packaging configuration
@@ -145,6 +149,7 @@ jobs:
             artifactName: 'Dexerion-${version}-${arch}.${ext}',
             icon: '../code/assets/logo.png',
             category: 'Network',
+            mimeTypes: ['text/html', 'x-scheme-handler/http', 'x-scheme-handler/https'],
             maintainer: `${owner} <${owner}@users.noreply.github.com>`,
             executableName: 'dexerion',
             desktop: { entry: { StartupWMClass: 'Dexerion' } },
@@ -183,11 +188,11 @@ jobs:
       - name: Install and smoke-test the Ubuntu package
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install --yes --no-install-recommends xvfb xauth ./dist/*.deb
+          sudo apt-get install --yes --no-install-recommends xvfb xauth libglib2.0-bin desktop-file-utils ./dist/*.deb
           test -x "$(command -v dexerion)"
           desktop=/usr/share/applications/dexerion.desktop
-          test -r "$desktop"
-          grep -Eq '^Exec=.*[/ ]?dexerion"?( |$)' "$desktop"
+          desktop-file-validate "$desktop"
+          xvfb-run -a node ../../.github/packaging/test-desktop-links.cjs "$desktop"
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js
       - name: Install and smoke-test the Windows package
         if: runner.os == 'Windows'
