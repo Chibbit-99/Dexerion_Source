@@ -84,7 +84,7 @@ test('Find in Page from the native tab', () =>
   }));
 
 test('Reader View keeps and restores the current tab', () =>
-  withArticle(async ({ sendMenu, invoke, pageEval, activeUrl }) => {
+  withArticle(async ({ sendMenu, invoke, pageEval, activeUrl, url }) => {
     const tabsBeforeReader = (await invoke('dex:get-state')).tabs.length;
     await sendMenu('reader');
     await expect.poll(() => pageEval('dexerion://reader/', 'document.body.textContent')).toContain('Snowgum trees');

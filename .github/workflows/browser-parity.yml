@@ -39,3 +39,22 @@ jobs:
       - name: Exercise the desktop browser on Windows
         if: runner.os == 'Windows'
         run: npx playwright test e2e/browser-parity.spec.js
+
+  debian:
+    name: Browser parity on Debian 12
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: code/build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Debian desktop libraries
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation
+      - run: npm ci --no-audit --no-fund
+      - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-adaptive-power.js
+      - name: Exercise the desktop browser on Debian
+        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js
