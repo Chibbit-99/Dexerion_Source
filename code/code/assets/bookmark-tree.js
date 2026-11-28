@@ -9,6 +9,7 @@
 })(globalThis, () => {
   const MAX_DEPTH = 24, MAX_NAME = 120, MAX_FOLDERS = 2000;
   const reserved = new Set(['bar', 'other']);
+  const nameKey = name => name.normalize('NFC').toLowerCase();
 
   function build(records) {
     const folders = new Map(), parents = new Map(), children = new Map();
@@ -52,7 +53,12 @@
       return typeof name === 'string' && name.trim() ? name : 'Saved tabs';
     }
     function path(id) { return ancestors(id).reverse().map(label).join(' › '); }
-    return { folders, parents, children, ancestors, regionDepth, label, path };
+    function rootOf(id) {
+      const top = ancestors(id).at(-1);
+      return folders.get(top)?.root === 'bar' ? 'bar' : 'other';
+    }
+    function top(root) { return (children.get(null) || []).filter(id => rootOf(id) === root); }
+    return { folders, parents, children, ancestors, regionDepth, label, path, rootOf, top };
   }
-  return { build, MAX_DEPTH, MAX_NAME, MAX_FOLDERS };
+  return { build, nameKey, MAX_DEPTH, MAX_NAME, MAX_FOLDERS };
 });

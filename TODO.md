@@ -41,6 +41,10 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Verify OS default-app selection and URL delivery in real GNOME and KDE/Wayland sessions and Windows, AppImage launch, upgrade, uninstall, and profile preservation.
 - [x] Record a paired Windows and Ubuntu baseline for fresh-profile startup, 1- and 10-tab memory, package/unpacked bytes, and profile growth. See [benchmark results](code/docs/optimisation/RESOURCE-BENCHMARK.md#first-measured-baseline).
 - [x] Add mixed local tabs, a short idle checkpoint, warm profile restart and tab readiness to the Windows/Ubuntu resource benchmark. See the [mixed-tab results](code/docs/optimisation/RESOURCE-BENCHMARK.md#mixed-tab-runs-with-idle-and-warm-restarts).
+- [x] Measure warmed external-link launch by boot phase on Windows and Ubuntu. [Pre-Workspaces phase results](code/docs/optimisation/RESOURCE-BENCHMARK.md#startup-phase-probe) separate deferred dispatch from a Windows-only pre-profile budget.
+- [x] Recheck dispatch timing with Workspaces on both runners. [The phase results](code/docs/optimisation/RESOURCE-BENCHMARK.md#check-after-workspaces) confirm the wait shifted before CLI dispatch, not after it.
+- [ ] Measure bounded startup improvements without regressing external-link, session restore, or onboarding behavior.
+- [ ] Verify the Windows batch registration keeps all existing values and default-app choices, then time it against the same packaged browser before the change.
 - [ ] Diagnose repeatable warm startup slowdown, verify installed footprint and longer idle under a controlled workload, and set regression limits only once variation is known.
 - [ ] Check High DPI, light/dark, low screen resolutions, and native dialogs on both platforms.
 
@@ -62,10 +66,12 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Add reusable isolated containers and verify that their sessions do not mix with normal or private sessions.
 - [x] Pin individual tabs, save them across restarts, and preserve lazy background loading.
 - [x] Name and switch workspaces, move ordinary tabs via the tab menu, keep pinned tabs in every workspace in the window, and preserve them on session restore without allocating hidden tab renderers at startup. [PR #48](https://github.com/Chibbit-99/Dexerion_Source/pull/48) verified [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46134200635) and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46134200694) on Windows, Ubuntu and Debian.
-- [ ] Workspace rename/removal, split view, multi-select and further tab session/restore improvements.
+- [x] Rename workspaces and confirm removal to move tabs to Main without closing them or waking tabs in hidden workspaces. Verified restart, repeated switching and shared pins in [PR #54](https://github.com/Chibbit-99/Dexerion_Source/pull/54).
+- [ ] Split view, multi-select and further tab session/restore improvements.
 - [x] Bookmark all tabs in the current window into a dated folder, skipping duplicate and already-bookmarked URLs.
 - [x] Create, rename and move nested folders under Other bookmarks and organize links within them. Retain profile isolation and the existing bookmarks bar; HTML export preserves folder hierarchy. [PR #48](https://github.com/Chibbit-99/Dexerion_Source/pull/48) verified in the desktop and installed builds above.
-- [ ] Preserve nested folders on HTML import and round-trip, add toolbar folder controls, clean up existing duplicates, and support direct browser-profile import.
+- [x] Preserve nested folders, empty folders and toolbar placement in a Netscape HTML export/import round-trip. Keep the location of existing duplicate bookmarks. Verified the actual transfer from synthetic Chrome/Firefox exports and into a fresh Dexerion profile on [installed Windows, Ubuntu, and Debian](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46136219180) in [PR #54](https://github.com/Chibbit-99/Dexerion_Source/pull/54).
+- [ ] Expand toolbar folder navigation beyond a shortcut to the Library, clean up existing duplicates, and support direct browser-profile import.
 - [x] Top-level web page autoplay preferences with global defaults and exact-host exceptions. [PR #39](https://github.com/Chibbit-99/Dexerion_Source/pull/39), verified in the desktop and installed package tests above.
 - [ ] Autoplay coverage beyond ordinary top-level HTML media (including cross-origin embeds and Web Audio); site settings for popups, notifications and storage.
 - [x] Add an opt-in Now Playing sidebar tool, inline or via an icon. It switches to or mutes/unmutes audible tabs in the current normal window and does not monitor audio when hidden. Verified in [sidebar desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999794) and installed tests on Windows, Ubuntu and Debian.

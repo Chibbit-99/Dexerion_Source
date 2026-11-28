@@ -109,3 +109,71 @@ or evidence of what made startup slower. Prioritize diagnosing warm startup;
 repeat with more pairs and compare milestones inside startup before changing
 runtime settings or setting a regression budget. Noise in the activation
 check does not justify a tab-switch speed claim.
+
+### Startup phase probe
+
+The same resource workflow now instruments only its two disposable package
+checkouts, before building with `--publish never`. Shipped builds have no
+probe code. Schema 3 adds per-run milestones and separate fresh/warm phase
+medians to the downloadable artifact. Report files hold only timings, are
+written after the measurement, and are removed before counting profile bytes.
+
+- **Harness start → main entry → Electron ready:** separates launch/early
+  module work from browser bootstrap. The initial interval still includes
+  harness process-launch overhead, not a bare Chromium cold start.
+- **Ready → profile, browser and extensions:** separates the pre-profile
+  work (including packaged Windows registration), profile read, browser
+  construction and extension restoration.
+- **Session restore → shell DOM and load → restored tabs:** distinguishes
+  renderer startup from executable startup and tab/view reconstruction.
+- **First CLI URL dispatch → loopback request:** isolates the tail after
+  `loadURL` begins. `restoredTabsToUrlDispatch` is deliberately signed:
+  the older browser can dispatch the URL before the shell finishes restoring.
+
+Probe timestamps use each Node process's monotonic performance clock mapped
+to an epoch. Compare the signed ordering and phase differences on the same
+runner, not single-digit milliseconds across machines, and do not treat the
+first request or shell load event as visible paint. This is a diagnosis for
+external-link startup, not a measurement of a launch from the app icon.
+
+[The first completed phase run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46134920393)
+measured the candidate **before Workspaces**. Each entry again represents the
+median over three paired observations, in milliseconds:
+
+| Warmed phase | Ubuntu baseline → candidate | Windows baseline → candidate |
+| --- | ---: | ---: |
+| Harness start → first local request | 349 → 534 | 849 → 969 |
+| Harness start → CLI URL dispatch | 266.5 → 477.3 | 487.2 → 646.1 |
+| CLI URL dispatch relative to restored tabs | −290.3 → +2.2 | −228.8 → +1.2 |
+| CLI URL dispatch → first local request | 86.2 → 49.7 | 346.9 → 341.4 |
+| Shell load start → DOM ready | 264.7 → 185.7 | 224.2 → 148.2 |
+| Electron ready → profile read starts | 3.2 → 0.0 | 283.4 → 266.5 |
+
+The added wait was before URL dispatch, not a slower measured shell DOM or
+post-dispatch request. The old browser requested the target during shell
+startup; the newer one waits for the session-safe launch sequence.
+This supports investigating the dispatch dependency without reverting that
+correctness fix. The Windows pre-profile startup budget is substantial on
+both versions and is a separate opportunity. These are medians per phase,
+so adding them need not reproduce the median of the full observation.
+
+### Check after Workspaces
+
+[CI run 46135701109](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46135701109)
+compared the same baseline with the Workspaces runtime, using the same phase
+definitions and three run pairs per runner. Warmed medians (ms):
+
+| Phase | Ubuntu baseline → candidate | Windows baseline → candidate |
+| --- | ---: | ---: |
+| Harness start → first local request | 281 → 417 | 954 → 1,146 |
+| Harness start → CLI URL dispatch | 218.5 → 382.7 | 591.1 → 813.7 |
+| CLI URL dispatch relative to restored tabs | −246.1 → +1.4 | −289.1 → +1.6 |
+| CLI URL dispatch → first local request | 66.0 → 33.9 | 362.8 → 334.1 |
+| Shell load start → DOM ready | 218.4 → 156.6 | 279.0 → 219.2 |
+| Electron ready → profile read starts | 5.1 → 0.0 | 337.8 → 342.5 |
+
+The dispatch-order difference persists. The shell itself was faster and the
+post-dispatch path did not get slower. The Windows pre-profile figures vary
+across hosted runners, so judge a registration-only change in a separate
+same-run comparison of otherwise identical packages. This remains a CLI
+first-request measurement, not a visible-paint benchmark.

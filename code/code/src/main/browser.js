@@ -4215,18 +4215,39 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
 
   ipcMain.handle('dex:workspace-create', (e, rawName) => {
     const st = parityShell(e);
-    const name = workspaceTabs.nameOf(rawName);
-    if (!name) return { error: 'Enter a workspace name.' };
+    const result = workspaceTabs.workspaceName(st.workspaces, rawName);
+    if (result.error) return result;
     if (st.workspaces.size >= workspaceTabs.MAX_WORKSPACES) return { error: 'This window has reached its workspace limit.' };
-    if ([...st.workspaces.values()].some(w => w.name.toLowerCase() === name.toLowerCase())) {
-      return { error: 'A workspace already has that name.' };
-    }
     const id = crypto.randomUUID();
-    st.workspaces.set(id, { id, name, lastTab: null });
+    st.workspaces.set(id, { id, name: result.name, lastTab: null });
     selectWorkspace(st, id);
     return { id };
   });
   ipcMain.handle('dex:workspace-switch', (e, id) => selectWorkspace(parityShell(e), id));
+  ipcMain.handle('dex:workspace-rename', (e, id, name) => {
+    const st = parityShell(e);
+    const result = workspaceTabs.renameWorkspace(st, id, name);
+    if (!result.error) {
+      pushState(st.id);
+      persistSoon();
+    }
+    return result;
+  });
+  ipcMain.handle('dex:workspace-remove', (e, id) => {
+    const st = parityShell(e);
+    if (!workspaceTabs.rehomeWorkspace(st, id)) return { error: 'That workspace cannot be removed.' };
+    if (st.activeWorkspace === id) {
+      // The selected tab joined Main. Keep its live native view in place;
+      // there is no reason to touch a cold tab just to update the label.
+      st.activeWorkspace = workspaceTabs.DEFAULT_ID;
+      if (workspaceTabs.belongs(st, st.tabs.get(st.active))) {
+        st.workspaces.get(workspaceTabs.DEFAULT_ID).lastTab = st.active;
+        pushState(st.id);
+      } else ensureWorkspaceTab(st);
+    } else pushState(st.id);
+    persistSoon();
+    return { ok: true };
+  });
 
   ipcMain.handle('dex:close-tab', (e, tabId) => {
     const { st } = needChrome(e);
@@ -5807,13 +5828,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       raw = bytes.subarray(0, offset).toString('utf8');
     } finally { await input.close(); }
-    const roots = data.bookmarks.roots;
-    const existing = Object.values(roots).flat().map(item => parity.webUrl(item.url)?.href || item.url);
-    const entries = parity.importBookmarkHtml(raw, existing);
-    if (!entries) throw new Error('That bookmark file could not be read.');
-    if (!entries.length) return { added: 0 };
-    saveBookmarkChanges(st, data, { ...data.bookmarks, roots: { ...roots, other: [...roots.other, ...entries] } });
-    return { added: entries.length };
+    const result = parity.mergeBookmarkLibrary(raw, data.bookmarks);
+    if (!result) throw new Error('That HTML bookmark file could not be read or is nested too deeply.');
+    saveBookmarkChanges(st, data, result.bookmarks);
+    return { added: result.added, foldersAdded: result.foldersAdded };
   });
   ipcMain.handle('dex:bookmark-add', (e, bm) => {
     const { st, A } = Aof(e);

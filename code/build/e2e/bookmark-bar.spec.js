@@ -177,3 +177,99 @@ test('nested bookmark folders organize links without moving the bar or mixing pr
     finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }); }
   }
 });
+
+test('Netscape HTML transfer preserves nested folders, direct toolbar links, and an existing location', async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-bookmark-html-'));
+  const originalProfile = path.join(scratch, 'original'), freshProfile = path.join(scratch, 'fresh');
+  const exported = path.join(scratch, 'round-trip.html');
+  fs.mkdirSync(originalProfile);
+  fs.mkdirSync(freshProfile);
+  const fixture = name => path.join(__dirname, 'fixtures', 'bookmarks-' + name + '.html');
+  const invoke = (name, ...args) => run.win.evaluate(([id, params]) => window.dexerion.invoke(id, ...params), [name, args]);
+  let run;
+  async function openLibrary() {
+    await expect.poll(async () => Boolean((await invoke('dex:get-state')).active)).toBe(true);
+    await invoke('dex:settings-save', { showBookmarksBar: true });
+    await invoke('dex:new-tab', 'dexerion://bookmarks', false);
+    await expect.poll(() => library('Boolean(document.getElementById("bookmark-import")?.onclick)')).toBe(true);
+  }
+  const library = (script) => run.app.evaluate(({ BrowserWindow }, source) => {
+    const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+    const view = owner?.contentView.children.find(child => /^dexerion:\/\/bookmarks(?:[/?#]|$)/.test(child.webContents?.getURL() || ''));
+    return view?.getVisible() ? view.webContents.executeJavaScript(source) : null;
+  }, script);
+  async function transfer(action, file, message) {
+    // Substitute only the user's file selection. The installed app still
+    // invokes its real trusted library handler and reads/writes real files.
+    await run.app.evaluate(({ dialog }, [action, target]) => {
+      if (action === 'import') dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] });
+      else dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+    }, [action, file]);
+    await library(`document.getElementById(${JSON.stringify('bookmark-' + action)}).click()`);
+    await expect.poll(() => library('document.getElementById("bookmark-transfer-status").textContent')).toBe(message);
+  }
+  const saved = async () => (await invoke('dex:get-state')).bookmarks;
+  function shape(data) {
+    const folders = new Map((data.tabFolders || []).map(f => [f.id, f]));
+    function walk(id) {
+      const names = [];
+      let root = 'other', next = folders.get(id);
+      while (next) {
+        if (names.length >= 24) throw new Error('Unexpected bookmark folder cycle');
+        names.unshift(next.name);
+        if (!next.parentId) root = next.root === 'bar' ? 'bar' : 'other';
+        next = folders.get(next.parentId);
+      }
+      return { root, label: names.join(' › ') };
+    }
+    return {
+      folders: [...folders.keys()].map(walk).map(f => [f.root, f.label]).sort(),
+      links: ['bar', 'other'].flatMap(root => data.roots[root].map(b => [root, walk(b.tabFolderId).label, b.url, b.title])).sort(),
+    };
+  }
+  try {
+    run = await launchDexerion({ attempts: 1, profile: originalProfile });
+    await openLibrary();
+    await invoke('dex:bookmark-add', { title: 'Keep existing title', url: 'https://bookmarks.example/already', favicon: 'data:image/png;base64,fixture' });
+    const cafe = await library(`window.dexerion.invoke('dex:bookmark-folder-edit', { action: 'create', name: 'Café', parentId: null })`);
+    const seed = (await saved()).roots.other[0];
+    await library(`window.dexerion.invoke('dex:bookmark-move', ${JSON.stringify(seed.id)}, ${JSON.stringify(cafe.id)})`);
+    await transfer('import', fixture('chromium'), 'Imported 3 bookmarks and 4 folders.');
+    await transfer('import', fixture('firefox'), 'Imported 5 bookmarks and 2 folders.');
+    const organized = await saved();
+    expect(organized.roots.other.find(b => b.id === seed.id)).toEqual({ ...seed, tabFolderId: cafe.id });
+    expect(organized.roots.other.find(b => b.url.endsWith('/coffee'))?.tabFolderId).toBe(cafe.id);
+    expect(shape(organized).folders).toContainEqual(['bar', 'Empty toolbar folder']);
+    expect(shape(organized).folders).toContainEqual(['other', 'Café › Shelf']);
+
+    const toolbar = run.win.locator('#bookmarkbar');
+    // Existing direct shortcuts are click-driven anchors without href/link
+    // semantics. The folder shortcut below has an actual internal href.
+    await expect(toolbar.getByText('Direct toolbar link', { exact: true })).toBeVisible();
+    await expect(toolbar.getByText('Nested toolbar link', { exact: true })).toHaveCount(0);
+    const barFolder = organized.tabFolders.find(f => f.name === 'Projects & Research' && f.root === 'bar');
+    await toolbar.getByRole('link', { name: 'Projects & Research' }).click();
+    await expect.poll(() => library('document.activeElement?.closest("details")?.dataset.folder')).toBe(barFolder.id);
+    await expect.poll(() => library('document.getElementById("bar-folders")?.textContent')).toContain('Nested toolbar link');
+
+    await transfer('import', fixture('firefox'), 'No new bookmarks or folders found.');
+    expect(await saved()).toEqual(organized);
+    await transfer('export', exported, 'Bookmarks exported.');
+    const markup = fs.readFileSync(exported, 'utf8');
+    expect(markup).toContain('PERSONAL_TOOLBAR_FOLDER="true"');
+    expect(markup).toContain('UNFILED_BOOKMARKS_FOLDER="true"');
+    const expected = shape(organized);
+
+    await run.app.close();
+    run = null;
+    run = await launchDexerion({ attempts: 1, profile: freshProfile });
+    await openLibrary();
+    expect((await saved()).roots).toEqual({ bar: [], other: [] });
+    await transfer('import', exported, 'Imported 9 bookmarks and 7 folders.');
+    expect(shape(await saved())).toEqual(expected);
+    await expect(run.win.locator('#bookmarkbar').getByRole('link', { name: 'Empty toolbar folder' })).toBeVisible();
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }); }
+  }
+});

@@ -5,6 +5,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { promisify } = require('node:util');
 const { expect, test } = require('@playwright/test');
 const { launchDexerion } = require('./app');
@@ -114,22 +115,28 @@ test('installed registration leaves UserChoice intact and still handles first an
       supported: true, registered: true, http: httpDefault, https: httpsDefault,
       isDefault: httpDefault === 'DexerionHTML' && httpsDefault === 'DexerionHTML',
     });
-    await app.evaluate(({ app }) => {
+    const localFile = path.join(profile, 'launch fixture.html');
+    const localUrl = pathToFileURL(localFile).href;
+    fs.writeFileSync(localFile, '<title>Local HTML launch fixture</title><main>Ready</main>');
+    await app.evaluate(({ app }, localPath) => {
       app.dexNativeTestHandoffs = [];
       app.on('second-instance', (_event, args) => {
-        app.dexNativeTestHandoffs.push(args.filter(arg => String(arg).startsWith('http://127.0.0.1:')));
+        app.dexNativeTestHandoffs.push(args.filter(arg => arg === localPath || String(arg).startsWith('http://127.0.0.1:')));
       });
-    });
-    const secondaryExit = await sendSecondInstance(profile, [origin + second, origin + third]);
+    }, localFile);
+    const secondaryExit = await sendSecondInstance(profile, [origin + second, localFile, origin + third]);
     // A secondary process's numeric exit code is not the delivery API.
     // Diagnose it, but verify the original process actually got the argv.
     console.log('Secondary process status:', JSON.stringify(secondaryExit));
-    await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flat())).toEqual([origin + second, origin + third]);
+    await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flat()))
+      .toEqual([origin + second, localFile, origin + third]);
     expect(Number.isInteger(secondaryExit.code)).toBe(true);
     await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
     await expect.poll(active).toBe(origin + third);
     const original = await invoke('dex:get-state');
-    expect(original.tabs.map(tab => tab.url)).toEqual(expect.arrayContaining([origin + second, origin + third]));
+    expect(original.tabs.map(tab => tab.url)).toEqual(expect.arrayContaining([origin + second, localUrl, origin + third]));
+    await expect.poll(() => app.evaluate(({ webContents }, url) => webContents.getAllWebContents()
+      .find(wc => !wc.isDestroyed() && wc.getURL() === url)?.getTitle(), localUrl)).toBe('Local HTML launch fixture');
     expect(await readValues(choices)).toEqual(before);
     expect(await readValues(entries)).toEqual(registered);
   } finally {
