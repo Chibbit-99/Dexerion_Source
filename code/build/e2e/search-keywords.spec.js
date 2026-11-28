@@ -62,25 +62,43 @@ test('explicit address shortcuts stay local until submitted and are scoped to th
     return found;
   }
 
+  const mockAutocomplete = () => run.app.evaluate(() => {
+    // Fixed synthetic autocomplete probe: never actually call the public
+    // provider, and distinguish a matching local branch from ordinary input.
+    const original = globalThis.fetch;
+    globalThis.fixtureAutocomplete = [];
+    globalThis.fetch = (input, ...args) => {
+      let url;
+      try { url = new URL(typeof input?.url === 'string' ? input.url : String(input)); }
+      catch { return original(input, ...args); }
+      if (url.origin !== 'https://suggestqueries.google.com') return original(input, ...args);
+      const q = url.searchParams.get('q');
+      globalThis.fixtureAutocomplete.push(q);
+      return Promise.resolve(new Response(JSON.stringify([q, []]), { status: 200 }));
+    };
+  });
+  function wireDefaultFallback(activeFixture) {
+    return run.app.evaluate(({ webContents }, [activeUrl, localFallback]) => {
+      const wc = webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getURL() === activeUrl);
+      if (!wc || !wc.session.storagePath) throw new Error('Expected a normal fixture session.');
+      // This synthetic test substitutes only the browser's existing public
+      // search navigation with an inert local response. It first verifies
+      // the genuine Google URL and will never send test terms off-runner.
+      globalThis.fixtureNormalSearches ||= [];
+      wc.session.webRequest.onBeforeRequest({ urls: ['https://www.google.com/search*'] }, (details, callback) => {
+        const url = new URL(details.url);
+        if (url.pathname !== '/search' || details.resourceType !== 'mainFrame') return callback({ cancel: true });
+        const query = url.searchParams.get('q');
+        globalThis.fixtureNormalSearches.push(query);
+        callback({ redirectURL: localFallback + '?q=' + encodeURIComponent(query) });
+      });
+    }, [activeFixture, origin + '/fallback']);
+  }
   try {
     run = await launchDexerion();
     profile = run.profile;
     let win = run.win;
-    await run.app.evaluate(() => {
-      // Fixed synthetic autocomplete probe: never actually call the public
-      // provider, and distinguish a matching local branch from ordinary input.
-      const original = globalThis.fetch;
-      globalThis.fixtureAutocomplete = [];
-      globalThis.fetch = (input, ...args) => {
-        let url;
-        try { url = new URL(typeof input?.url === 'string' ? input.url : String(input)); }
-        catch { return original(input, ...args); }
-        if (url.origin !== 'https://suggestqueries.google.com') return original(input, ...args);
-        const q = url.searchParams.get('q');
-        globalThis.fixtureAutocomplete.push(q);
-        return Promise.resolve(new Response(JSON.stringify([q, []]), { status: 200 }));
-      };
-    });
+    await mockAutocomplete();
     const fetches = () => run.app.evaluate(() => globalThis.fixtureAutocomplete);
     const settings = 'dexerion://settings#search-shortcuts';
     await open(win, settings);
@@ -138,12 +156,15 @@ test('explicit address shortcuts stay local until submitted and are scoped to th
     await submit(win, '!MANUAL', origin + '/manual', 'Open ' + new URL(origin).host);
     expect(await fetches()).toHaveLength(before);
 
-    await invoke(win, 'dex:settings-save', { searchEngine: 'custom', customSearchUrl: origin + '/fallback?q=%s' });
+    await wireDefaultFallback(origin + '/manual');
     for (const text of ['find usual words', '!manual extra words', '!find']) await submit(win, text, fallback(text));
     await submit(win, origin + '/literal/!manual', origin + '/literal/!manual');
     // Even chrome's ordinary programmatic navigation does not expand it.
     await invoke(win, 'dex:navigate', (await state(win)).active, '!manual');
     await ready(fallback('!manual'));
+    expect(await run.app.evaluate(() => globalThis.fixtureNormalSearches)).toEqual([
+      'find usual words', '!manual extra words', '!find', '!manual',
+    ]);
 
     const account = await invoke(win, 'dex:account-create', { name: 'Keyword isolation fixture' });
     await invoke(win, 'dex:account-switch', account.id);
@@ -151,6 +172,7 @@ test('explicit address shortcuts stay local until submitted and are scoped to th
     const separateSettings = 'dexerion://settings?fixture=other-profile#search-shortcuts';
     await open(separate, separateSettings);
     await expect.poll(() => page(separateSettings, 'document.querySelector("#keyword-empty").hidden')).toBe(false);
+    await wireDefaultFallback(separateSettings);
     await submit(separate, '!manual', fallback('!manual'));
     await separate.close();
 
@@ -168,7 +190,7 @@ test('explicit address shortcuts stay local until submitted and are scoped to th
       const wc = webContents.getAllWebContents().find(w => !w.isDestroyed() && w.getURL() === privateUrl);
       if (!wc || wc.session.storagePath !== null) throw new Error('Expected an isolated private partition.');
       globalThis.fixturePrivateQueries = [];
-      wc.session.webRequest.onBeforeRequest({ urls: ['https://duckduckgo.com/*'] }, (details, callback) => {
+      wc.session.webRequest.onBeforeRequest({ urls: ['https://www.google.com/search*'] }, (details, callback) => {
         globalThis.fixturePrivateQueries.push(new URL(details.url).searchParams.get('q'));
         callback({ cancel: true }); // verify the normal private fallback without outgoing traffic
       });
@@ -182,10 +204,12 @@ test('explicit address shortcuts stay local until submitted and are scoped to th
     await run.app.close();
     run = null;
     run = await launchDexerion({ profile, attempts: 2 });
+    await mockAutocomplete();
     win = await shellForAccount('default');
     const restartSettings = 'dexerion://settings?fixture=restart#search-shortcuts';
     await open(win, restartSettings);
     await expect.poll(() => page(restartSettings, 'document.querySelectorAll("#keyword-list li").length')).toBe(2);
+    await wireDefaultFallback(restartSettings);
     await submit(win, '!manual', origin + '/manual');
     await open(win, restartSettings);
     await page(restartSettings, 'void document.querySelector("#keyword-list button[aria-label=\'Remove !manual\']").click()');
