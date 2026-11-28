@@ -28,11 +28,11 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
   const invoke = (win, channel, ...args) => win.evaluate(([name, values]) => window.dexerion.invoke(name, ...values), [channel, args]);
   const state = win => invoke(win, 'dex:get-state');
   const active = async win => { const s = await state(win); return s.tabs.find(t => t.id === s.active)?.url; };
-  const page = (url, script) => run.app.evaluate(({ webContents }, [url, script]) => {
-    const wc = webContents.getAllWebContents().find(w => w.getURL() === url);
+  const page = (url, script, defaultOnly = false) => run.app.evaluate(({ webContents, session }, [url, script, defaultOnly]) => {
+    const wc = webContents.getAllWebContents().find(w => w.getURL() === url && (!defaultOnly || w.session === session.defaultSession));
     return wc ? wc.executeJavaScript(script) : null;
-  }, [url, script]);
-  function appearance(url) {
+  }, [url, script, defaultOnly]);
+  function appearance(url, defaultOnly) {
     return page(url, `(() => {
       const form = document.querySelector('#reader-appearance');
       const state = document.documentElement.dataset;
@@ -43,7 +43,7 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
         spacing:state.readerSpacing, width:state.readerWidth, pixels:css.fontSize, leading:css.lineHeight,
         measure:css.getPropertyValue('--r-measure').trim(), paper:getComputedStyle(document.body).backgroundColor,
         blocks:document.querySelector('main').textContent, scripts:document.scripts.length, ran:Boolean(window.fixtureScriptRan) };
-    })()`);
+    })()`, defaultOnly);
   }
   async function set(url, k, value) {
     await page(url, `(() => {
@@ -132,7 +132,7 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
     await set(sr, 'width', 'wide');
     const second = { theme: 'light', size: 'medium', spacing: 'normal', width: 'wide' };
     expect(JSON.parse(fs.readFileSync(file(separate.id), 'utf8'))).toEqual(second);
-    expect(await appearance(reader)).toMatchObject(desired);
+    expect(await appearance(reader, true)).toMatchObject(desired);
 
     await run.app.close();
     run = null;
