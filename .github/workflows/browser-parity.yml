@@ -1,0 +1,32 @@
+name: Browser parity tests
+
+on:
+  pull_request:
+    paths:
+      - 'code/build/e2e/**'
+      - 'code/build/scripts/test-browser-parity*.js'
+      - 'code/build/package*.json'
+      - 'code/code/**'
+      - '.github/workflows/browser-parity.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: code/build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: code/build/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-adaptive-power.js
+      - name: Exercise the desktop browser
+        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js

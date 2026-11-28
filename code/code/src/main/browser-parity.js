@@ -1,0 +1,125 @@
+// Pure helpers for the browser's reader, reading list and privacy controls.
+const { randomUUID } = require('node:crypto');
+
+function webUrl(input) {
+  if (typeof input !== 'string' || input.length > 8192) return null;
+  try {
+    const u = new URL(input);
+    return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? u : null;
+  } catch { return null; }
+}
+
+const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[c]);
+
+function readerDocument(source, article) {
+  const url = webUrl(source);
+  if (!url || !article || !Array.isArray(article.blocks)) return null;
+  const allowed = new Set(['p', 'h2', 'h3', 'blockquote', 'pre', 'li']);
+  const blocks = article.blocks.slice(0, 1400).map(b => {
+    const tag = b && allowed.has(b.tag) ? b.tag : 'p';
+    const text = b && typeof b.text === 'string' ? b.text.slice(0, 12000) : '';
+    return text.trim() ? `<${tag === 'li' ? 'p' : tag}>${tag === 'li' ? '• ' : ''}${escapeHtml(text)}</${tag === 'li' ? 'p' : tag}>` : '';
+  }).join('');
+  if (!blocks) return null;
+  const title = escapeHtml(String(article.title || url.hostname).slice(0, 500));
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<style>:root{color-scheme:light dark}body{margin:0;padding:2rem 1.25rem;font:1.2rem/1.7 Georgia,serif}main{max-width:67ch;margin:auto}h1,h2,h3{line-height:1.2}a{color:LinkText}pre{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{border-inline-start:3px solid;padding-inline-start:1em;margin-inline:0}small{font-family:system-ui}</style>
+<main><small>Reader view · <a href="${escapeHtml(url.href)}" rel="noreferrer">Open original on ${escapeHtml(url.hostname)}</a></small><h1>${title}</h1>${blocks}</main></html>`;
+}
+
+function changeReadingList(items, action, value, title, now = Date.now()) {
+  const list = Array.isArray(items) ? items : [];
+  if (action === 'add') {
+    const url = webUrl(value);
+    if (!url) return null;
+    url.hash = '';
+    if (list.some(item => item.url === url.href)) return list;
+    if (list.length >= 2000) return null;
+    return [{ id: randomUUID(), url: url.href, title: String(title || url.hostname).slice(0, 500), read: false, added: now }, ...list];
+  }
+  if (typeof value !== 'string' || !list.some(item => item.id === value)) return null;
+  if (action === 'remove') return list.filter(item => item.id !== value);
+  if (action === 'toggle') return list.map(item => item.id === value ? { ...item, read: !item.read } : item);
+  return null;
+}
+
+const TRACKER_HOSTS = [
+  'doubleclick.net', 'google-analytics.com', 'googletagmanager.com',
+  'googlesyndication.com', 'googleadservices.com', 'scorecardresearch.com',
+  'adnxs.com', 'taboola.com', 'outbrain.com', 'hotjar.com', 'segment.io',
+  'demdex.net', 'adsrvr.org', 'criteo.com', 'criteo.net', 'quantserve.com',
+];
+const STRICT_HOSTS = ['clarity.ms', 'mixpanel.com', 'amplitude.com', 'mouseflow.com', 'sentry.io'];
+const matchesHost = (host, suffix) => host === suffix || host.endsWith('.' + suffix);
+
+function trackingDecision(details, prefs) {
+  if (!['standard', 'strict'].includes(prefs.trackingMode) || details.resourceType === 'mainFrame') return false;
+  const request = webUrl(details.url);
+  const page = webUrl(details.pageUrl);
+  if (!request || !page || request.hostname === page.hostname) return false;
+  if (Array.isArray(prefs.trackingExceptions) && prefs.trackingExceptions.includes(page.hostname)) return false;
+  const hosts = prefs.trackingMode === 'strict' ? TRACKER_HOSTS.concat(STRICT_HOSTS) : TRACKER_HOSTS;
+  return hosts.some(host => matchesHost(request.hostname, host) && !matchesHost(page.hostname, host));
+}
+
+function httpsUpgrade(input, exceptions) {
+  const url = webUrl(input);
+  if (!url || url.protocol !== 'http:') return null;
+  const host = url.hostname;
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host)) return null;
+  if (Array.isArray(exceptions) && exceptions.includes(host)) return null;
+  url.protocol = 'https:';
+  return url.href;
+}
+
+function normalizeHost(input) {
+  const raw = typeof input === 'string' ? input.trim() : '';
+  const url = webUrl(raw.includes('://') ? raw : 'https://' + raw);
+  if (!url || !url.hostname || url.port || url.pathname !== '/' || url.search || url.hash) return null;
+  return url.hostname;
+}
+
+const BOOKMARK_LIMIT = 20000;
+const BOOKMARK_FILE_LIMIT = 10 * 1024 * 1024;
+function decodeBookmarkText(input) {
+  const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  return input.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, key) => {
+    if (key[0] !== '#') return entities[key.toLowerCase()] ?? all;
+    const hex = key[1].toLowerCase() === 'x';
+    const value = Number.parseInt(key.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : '\uFFFD';
+  });
+}
+
+function importBookmarkHtml(input, existing, now = Date.now()) {
+  if (typeof input !== 'string' || Buffer.byteLength(input) > BOOKMARK_FILE_LIMIT) return null;
+  const out = [];
+  const seen = new Set(existing);
+  const clean = input.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|template|iframe)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+  for (const match of clean.matchAll(/<a\s+((?:"[^"]*"|'[^']*'|[^'">])*)>([^<]*)<\/a\s*>/gi)) {
+    if (out.length >= BOOKMARK_LIMIT) break;
+    // Tokenize attributes; don't match a fake href inside a quoted attribute.
+    const attrs = match[1].matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))/g);
+    let raw;
+    for (const [, name, a, b, c] of attrs) if (name.toLowerCase() === 'href') { raw = a ?? b ?? c; break; }
+    const url = raw && webUrl(decodeBookmarkText(raw));
+    if (!url || seen.has(url.href)) continue;
+    seen.add(url.href);
+    const title = decodeBookmarkText(match[2]).trim().slice(0, 500) || url.hostname;
+    out.push({ id: randomUUID(), title, url: url.href, at: now });
+  }
+  return out;
+}
+
+function exportBookmarkHtml(roots) {
+  const folder = (name, rows) => `<DT><H3>${name}</H3>\n<DL><p>\n` + rows.flatMap(row => {
+    const url = webUrl(row?.url);
+    return url ? [`<DT><A HREF="${escapeHtml(url.href)}">${escapeHtml(row.title || url.hostname)}</A>`] : [];
+  }).join('\n') + '\n</DL><p>';
+  return '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n' +
+    folder('Bookmarks bar', roots.bar || []) + '\n' + folder('Other bookmarks', roots.other || []) + '\n</DL><p>\n';
+}
+
+module.exports = { BOOKMARK_FILE_LIMIT, importBookmarkHtml, exportBookmarkHtml, webUrl, escapeHtml, readerDocument, changeReadingList, trackingDecision, httpsUpgrade, normalizeHost };

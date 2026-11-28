@@ -1,0 +1,41 @@
+# Dexerion browser parity
+
+Reference: [scTerra 1.0.1 source and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/bae7729c7f060c055af361f0bb1098680f1518ab). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
+
+## This change
+
+| Tool | Where to find it |
+| --- | --- |
+| Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
+| Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
+| Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source |
+| Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
+| Tracking protection and HTTPS-only browsing, with exact hostname exceptions | Browser menu → Privacy controls; both are opt-in |
+| Bookmark HTML import and export | Bookmarks page; import appends distinct HTTP(S) links to Other bookmarks and flattens folders |
+| Page zoom, print, fullscreen, and HTML or MHTML save | Browser menu and standard shortcuts |
+| Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
+
+Lightweight design: no new packages, bundled data, background processes, persistent services, or additional browser views. The palette searches tab metadata only, so it does not wake sleeping tabs. Reader extracts a bounded text snapshot on request and uses Dexerion's existing vendored Readability. Snapshots are kept only in memory (up to 25), and restore uses the original URL when it is still available. Tracking uses a small built-in list, not a comprehensive ad-blocking engine. No RAM, startup, or installer-size improvement is claimed without measurement.
+
+## Remaining gaps
+
+This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
+
+- **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, persistent pins, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
+- **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
+- **Library and settings:** nested bookmark folders, bookmark-all and deduplication UI, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
+- **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, autoplay, notifications and site-data controls, cookie-banner rejection, password vault and autofill parity, two-factor codes, update/rollback UX, release testing and macOS packaging.
+
+Dexerion already has multiple browsing windows and accounts, vertical tabs, grouped tabs, session restore, bookmarks and history, download management, extension handling, memory saver, screenshots, and focus timers. These are not assumed equivalent in every detail.
+
+## Validation
+
+From `code/build`:
+
+```sh
+npm ci
+node --test scripts/test-browser-parity.js
+npx playwright test e2e/browser-parity.spec.js
+```
+
+The desktop test uses a throwaway profile and a local fixture. It needs a graphical display and an environment that permits Electron's local Unix sockets.

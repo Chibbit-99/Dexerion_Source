@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Privacy controls · Dexerion</title>
+<link rel="stylesheet" href="dexerion://assets/page-theme.css">
+<style>section{margin:2rem 0}label{display:block;margin:.6rem 0}textarea{display:block;width:100%;max-width:32rem;min-height:5em;resize:vertical}textarea,select{font:inherit;color:inherit;background:var(--bg2);border:1px solid var(--hair2);border-radius:6px;padding:.5em}</style></head><body><main class="dx-page">
+<div class="dx-head"><div class="eyebrow">Settings</div><h1>Privacy controls</h1><p>These settings apply to all Dexerion accounts on this computer.</p></div>
+<form id="privacy">
+<fieldset id="controls" disabled>
+<section><h2>Tracking protection</h2>
+<label for="tracking">Protection level</label>
+<select id="tracking"><option value="off">Off</option><option value="standard">Standard</option><option value="strict">Strict</option></select>
+<p>Standard blocks requests to a built-in list of common ad and tracking hosts when loaded by another site. Strict adds more analytics hosts and may break some pages. This does not block every tracker.</p>
+<label for="tracking-exceptions">Sites allowed to load trackers, one host per line</label><textarea id="tracking-exceptions" spellcheck="false" placeholder="example.com"></textarea>
+<p id="blocked"></p>
+</section><section><h2>HTTPS-only browsing</h2>
+<label><input type="checkbox" id="https"> Try HTTPS instead of HTTP for web pages</label>
+<p>Dexerion won't fall back to HTTP if the secure page fails to load. Add an exception only if you trust the site. Localhost is not upgraded.</p>
+<label for="https-exceptions">Sites allowed to use HTTP, one host per line</label><textarea id="https-exceptions" spellcheck="false" placeholder="legacy.example.com"></textarea>
+</section>
+<button class="btn" type="submit">Save privacy settings</button>
+</fieldset>
+</form><button id="refresh" class="btn ghost" type="button">Refresh blocked count</button><p id="status" role="status"></p>
+</main><script src="dexerion://assets/page-theme.js"></script><script>
+const el = id => document.getElementById(id);
+const lines = id => el(id).value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+const count = data => { el('blocked').textContent = data.blockedTrackers + ' tracking requests blocked since Dexerion started.'; };
+async function update(patch) {
+  try {
+    const data = await window.dexerion.invoke('dex:privacy-settings', patch);
+    el('tracking').value = data.trackingMode;
+    el('https').checked = data.httpsOnly;
+    el('tracking-exceptions').value = data.trackingExceptions.join('\n');
+    el('https-exceptions').value = data.httpsExceptions.join('\n');
+    count(data);
+    el('controls').disabled = false;
+    el('status').textContent = patch ? 'Privacy settings saved. Reload open pages to apply tracking changes.' : '';
+  } catch (err) { el('status').textContent = err.message; }
+}
+el('privacy').onsubmit = e => {
+  e.preventDefault();
+  update({ trackingMode: el('tracking').value, httpsOnly: el('https').checked, trackingExceptions: lines('tracking-exceptions'), httpsExceptions: lines('https-exceptions') });
+};
+el('refresh').onclick = async () => {
+  try { count(await window.dexerion.invoke('dex:privacy-settings')); }
+  catch (err) { el('status').textContent = err.message; }
+};
+update();
+</script></body></html>

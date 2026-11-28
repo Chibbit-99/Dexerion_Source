@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Reading list · Dexerion</title>
+<link rel="stylesheet" href="dexerion://assets/page-theme.css"></head><body><main class="dx-page">
+<div class="dx-head"><div class="eyebrow">Library</div><h1>Reading list</h1><p>Use “Save to reading list” in the browser menu to keep a page for later. Lists are separate for each account.</p></div>
+<label for="filter">Show</label> <select id="filter"><option value="all">All pages</option><option value="unread">Unread</option><option value="read">Read</option></select>
+<p id="status" role="status"></p><div id="list" class="dx-list"></div>
+</main><script src="dexerion://assets/page-theme.js"></script><script>
+const list = document.querySelector('#list'), filter = document.querySelector('#filter'), status = document.querySelector('#status');
+let items = [];
+function render() {
+  list.replaceChildren();
+  const visible = items.filter(item => filter.value === 'all' || item.read === (filter.value === 'read'));
+  if (!visible.length) { const empty = document.createElement('p'); empty.textContent = 'No pages to show.'; list.append(empty); }
+  for (const item of visible) {
+    const row = document.createElement('div'); row.className = 'dx-item';
+    const main = document.createElement('div'); main.className = 'main';
+    const open = document.createElement('button'); open.className = 'btn ghost'; open.textContent = item.title;
+    open.onclick = () => window.dexerion.invoke('dex:new-tab', item.url, false).catch(err => { status.textContent = err.message; });
+    const host = document.createElement('small'); host.textContent = new URL(item.url).hostname;
+    main.append(open, host);
+    const actions = document.createElement('div'); actions.className = 'actions';
+    for (const [action, label] of [['toggle', item.read ? 'Mark unread' : 'Mark read'], ['remove', 'Remove']]) {
+      const button = document.createElement('button'); button.className = 'btn ghost'; button.textContent = label;
+      button.setAttribute('aria-label', label + ': ' + item.title);
+      button.onclick = () => change(action, item.id);
+      actions.append(button);
+    }
+    row.append(main, actions); list.append(row);
+  }
+}
+async function change(action, id) {
+  try { items = await window.dexerion.invoke('dex:reading-list', action, id); status.textContent = ''; render(); }
+  catch (err) { status.textContent = err.message; }
+}
+filter.onchange = render;
+change('list');
+</script></body></html>

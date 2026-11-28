@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
+const parity = require('./browser-parity');
 // ---------- B3: lazy main-process AI/module stack ----------
 // Boot only needs the browsing core. The AI/report/agent stack below is
 // required on first use instead of at load: every accessor hands back the
@@ -735,6 +736,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         return net.fetch('file://' + file.replace(/\\/g, '/'));
       }
       const page = u.hostname || 'newtab';
+      if (page === 'reader') {
+        const article = readerPages.get(u.pathname.slice(1));
+        if (!article || article.session !== sess) return new Response('Reader view has expired. Return to the original article and reopen Reader view.', { status: 404 });
+        return new Response(article.html, {
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          },
+        });
+      }
       const map = {
         newtab: 'newtab.html', welcome: 'welcome.html', settings: 'settings.html', history: 'history.html',
         bookmarks: 'bookmarks.html', downloads: 'downloads.html', extensions: 'extensions.html',
@@ -742,7 +755,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         inspector: 'inspector-fallback.html',
         connecting: 'connecting.html', offline: 'offline.html',
         report: 'report.html', files: 'files.html',
-        artifact: 'artifact.html',
+        artifact: 'artifact.html', privacy: 'privacy.html', reading: 'reading.html',
       };
       const file = map[page] || 'newtab.html';
       return serveInternalPage(path.join(__dirname, '../renderer/pages', file));
@@ -759,6 +772,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // JS location changes — is covered, in every tab and account.
   // Main-frame only: a blocked page's own subresources are not filtered.
   const guardedSessions = new Set();
+  const readerPages = new Map();
+  let readerScript;
+  let blockedTrackers = 0;
   function blockedUrl(intended, info) {
     const q = new URLSearchParams({
       url: String(intended || '').slice(0, 2048),
@@ -777,9 +793,19 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     try {
       sess.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, cb) => {
         try {
-          if (details.resourceType && details.resourceType !== 'mainFrame') return cb({});
-          if (!pomoBlocked(details.url)) return cb({});
-          return cb({ redirectURL: blockedUrl(details.url, pomodoro.blockInfo(details.url)) });
+          if (details.resourceType === 'mainFrame') {
+            if (pomoBlocked(details.url)) return cb({ redirectURL: blockedUrl(details.url, pomodoro.blockInfo(details.url)) });
+            const upgrade = S.settings.httpsOnly && parity.httpsUpgrade(details.url, S.settings.httpsExceptions);
+            if (upgrade) return cb(details.method && !['GET', 'HEAD'].includes(details.method)
+              ? { cancel: true } : { redirectURL: upgrade });
+          } else if (S.settings.trackingMode !== 'off') {
+            const pageUrl = details.frame?.top?.url || details.webContents?.getURL() || details.initiatorOrigin || details.referrer;
+            if (parity.trackingDecision({ ...details, pageUrl }, S.settings)) {
+              blockedTrackers++;
+              return cb({ cancel: true });
+            }
+          }
+          return cb({});
         } catch (err) { /* fall through to allow, never wedge navigation */ }
         cb({});
       });
@@ -1388,6 +1414,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       exitHtmlFullscreen(winId);
     }
+    if (st.active !== tabId) {
+      try { st.tabs.get(st.active)?.view?.webContents.stopFindInPage('clearSelection'); } catch {}
+    }
     const cur = st.tabs.get(tabId);
     let needLoad = false;
     if (cur) {
@@ -1627,7 +1656,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // The inspected target is going away, so the panel goes with it.
     if (st.inspector && st.inspector.open && st.inspector.tabId === tabId) closeInspector(winId);
     const t = st.tabs.get(tabId);
-    pushClosed(winId, { url: t.url, title: t.title });
+    pushClosed(winId, { url: restorableTabUrl(t.url), title: t.title });
     clearNet(t);   // stop any offline wait this tab was running
     try {
       if (t.view) {
@@ -2629,14 +2658,31 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // click into the page below is a separate native view the renderer cannot
     // observe, so its blur handler never fires either. Dismiss from here: any
     // real input aimed at the page means the user has moved on.
-    wc.on('before-input-event', (ev) => {
-      if (!ev.input) return;
+    wc.on('before-input-event', (ev, input) => {
+      if (!input) return;
+      const st = windows.get(winId);
+      if (st && st.active === tabId && input.type === 'keyDown' && !input.isAutoRepeat) {
+        const mod = process.platform === 'darwin' ? input.meta : input.control;
+        const key = input.key.toLowerCase();
+        const command = !input.alt && (mod
+          ? (input.shift ? ({ e: 'tab-search', '+': 'zoom-in' })[key] : ({
+            f: 'find-page', k: 'command-palette', p: 'print', s: 'save-page',
+            '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset',
+          })[key])
+          : ({ f9: 'reader', f11: 'fullscreen' })[key]);
+        if (command) {
+          ev.preventDefault();
+          st.win.webContents.focus();
+          st.win.webContents.send('dex:menu', command);
+          return;
+        }
+      }
       closeSuggest(winId);
       // Esc must always leave video fullscreen. Chromium normally exits and
       // fires leave-html-full-screen, but if that event ever fails to arrive
       // (the Electron bug class that used to wedge a window until force-close),
       // verify shortly after and force the exit from here.
-      if (ev.input.type === 'keyDown' && ev.input.key === 'Escape') {
+      if (input.type === 'keyDown' && input.key === 'Escape') {
         const st = windows.get(winId);
         if (st && st.htmlFullscreen && st.htmlFullscreenTab === tabId) {
           setTimeout(() => {
@@ -2647,6 +2693,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
           }, 350);
         }
       }
+    });
+    wc.on('found-in-page', (_event, result) => {
+      const st = windows.get(winId);
+      if (st && st.active === tabId) st.win.webContents.send('dex:find-result', { ...result, tabId });
     });
     // Video fullscreen in this tab: the transitions below own the window
     // (tabs run with disableHtmlFullscreenWindowResize, so Electron's built-in
@@ -3341,6 +3391,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   const pendingRows = new Map(); // winId -> row of a window closed within the grace
   let lastRowWids = [];          // winId order of the rows written last (row order = window order)
   let shrinkTimer = null;
+  function restorableTabUrl(url) {
+    const match = /^dexerion:\/\/reader\/([^/?#]+)/.exec(String(url));
+    return match ? readerPages.get(match[1])?.source || 'dexerion://newtab' : url;
+  }
   function snapshotRow(st) {
     // The daily welcome is disposable: it never comes back as a restored tab.
     const keep = st.order.filter(id => {
@@ -3350,7 +3404,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return {
       accountId: st.accountId,
       activeIndex: Math.max(0, keep.indexOf(st.active)),
-      tabs: keep.map(id => { const t = st.tabs.get(id); return { url: t.url, title: t.title, groupId: t.groupId || null }; }),
+      tabs: keep.map(id => { const t = st.tabs.get(id); return { url: restorableTabUrl(t.url), title: t.title, groupId: t.groupId || null }; }),
       groups: [...st.groups.values()],
     };
   }
@@ -3513,6 +3567,193 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!k.st || (!k.shell && !k.internal)) throw new Error('denied');
     return k;
   }
+  // Unlike generic internal-page handlers, page commands only accept the
+  // top-level shell. They target its active tab, never arbitrary webContents.
+  function parityShell(e) {
+    const { st, shell: fromShell } = needChrome(e);
+    if (!fromShell || e.senderFrame !== e.sender.mainFrame) throw new Error('denied');
+    return st;
+  }
+
+  async function openReader(st, wc) {
+    const source = wc.getURL();
+    if (source.startsWith('dexerion://reader/') && wc.navigationHistory.canGoBack()) {
+      wc.navigationHistory.goBack();
+      return { ok: true };
+    }
+    if (!parity.webUrl(source)) return { ok: false, error: 'Open a web article first.' };
+    readerScript ??= fs.readFileSync(path.join(__dirname, '../../assets/vendor/readability.js'), 'utf8');
+    const article = await wc.executeJavaScriptInIsolatedWorld(792, [{ code: `(() => {
+      ${readerScript}
+      const doc = document.cloneNode(true);
+      const result = new Readability(doc, { maxElemsToParse: 45000, serializer: el => el }).parse();
+      if (!result || !result.content) return null;
+      const blocks = [];
+      let budget = 240000;
+      for (const node of result.content.querySelectorAll('p,h1,h2,h3,h4,blockquote,pre,li')) {
+        if (node.querySelector('p,h2,h3,blockquote,pre,li')) continue;
+        const text = node.textContent.trim().slice(0, Math.min(budget, 12000));
+        if (!text) continue;
+        blocks.push({ tag: node.localName, text });
+        budget -= text.length;
+        if (!budget || blocks.length >= 1400) break;
+      }
+      if (!blocks.length && result.textContent.trim()) blocks.push({ tag: 'p', text: result.textContent.trim().slice(0, 12000) });
+      return { title: result.title, blocks };
+    })()` }]).catch(() => null);
+    if (wc.isDestroyed() || wc.getURL() !== source || st.tabs.get(st.active)?.view?.webContents !== wc) return { ok: false, error: 'The active page changed. Try again.' };
+    const html = parity.readerDocument(source, article);
+    if (!html) return { ok: false, error: 'No readable article was found on this page.' };
+    const id = crypto.randomUUID();
+    readerPages.set(id, { html, source, session: wc.session });
+    while (readerPages.size > 25) readerPages.delete(readerPages.keys().next().value);
+    await wc.loadURL('dexerion://reader/' + id);
+    return { ok: true };
+  }
+
+  ipcMain.handle('dex:search-open-tabs', (e) => {
+    const current = parityShell(e);
+    const tabs = [];
+    for (const st of windows.values()) {
+      if (st.accountId !== current.accountId || st.preview) continue;
+      for (const id of st.order) {
+        const t = st.tabs.get(id);
+        if (t) tabs.push({ winId: st.id, id, title: t.title, url: restorableTabUrl(t.url) });
+      }
+    }
+    return tabs;
+  });
+  ipcMain.handle('dex:focus-search-tab', (e, winId, id) => {
+    const current = parityShell(e);
+    const st = windows.get(winId);
+    if (!st || st.accountId !== current.accountId || st.preview || !st.tabs.has(id)) throw new Error('That tab is no longer open.');
+    activateTab(st.id, id);
+    focusWindow(st.id);
+    return true;
+  });
+
+  ipcMain.handle('dex:find-page', (e, text, direction = 'new') => {
+    const st = parityShell(e);
+    const wc = st.tabs.get(st.active)?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return null;
+    if (typeof text !== 'string' || !text.trim()) {
+      wc.stopFindInPage('clearSelection');
+      return null;
+    }
+    if (!['new', 'next', 'previous'].includes(direction)) return null;
+    return { requestId: wc.findInPage(text.slice(0, 500), {
+      forward: direction !== 'previous', findNext: direction === 'new',
+    }), tabId: st.active };
+  });
+
+  ipcMain.handle('dex:browser-command', async (e, action) => {
+    const st = parityShell(e);
+    if (action === 'fullscreen') {
+      if (st.htmlFullscreen) exitHtmlFullscreen(st.id);
+      else st.win.setFullScreen(!st.win.isFullScreen());
+      return { ok: true };
+    }
+    const wc = st.tabs.get(st.active)?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return { ok: false, error: 'No active page.' };
+    if (action === 'reader') return openReader(st, wc);
+    if (action === 'save-reading') {
+      const data = accData(st.accountId);
+      const prev = data.readingList;
+      const next = parity.changeReadingList(prev, 'add', wc.getURL(), wc.getTitle());
+      if (!next) return { ok: false, error: 'Open a web page first or make room in your reading list.' };
+      if (next !== prev) {
+        data.readingList = next;
+        if (!profile.saveAccountData(st.accountId, data)) {
+          data.readingList = prev;
+          throw new Error('Could not save the reading list.');
+        }
+      }
+      return { ok: true, message: next === prev ? 'Already in your reading list' : 'Saved to reading list' };
+    }
+    if (action === 'print') { wc.print(); return { ok: true }; }
+    if (['zoom-in', 'zoom-out', 'zoom-reset'].includes(action)) {
+      const delta = action === 'zoom-in' ? 0.1 : -0.1;
+      const factor = action === 'zoom-reset' ? 1 : Math.min(3, Math.max(0.5, Math.round((wc.getZoomFactor() + delta) * 10) / 10));
+      wc.setZoomFactor(factor);
+      return { ok: true, message: 'Zoom: ' + Math.round(factor * 100) + '%' };
+    }
+    if (action === 'picture-in-picture') {
+      if (!parity.webUrl(wc.getURL())) return { ok: false, error: 'Open a page with a video first.' };
+      return wc.executeJavaScriptInIsolatedWorld(792, [{ code: `(async () => {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+          return { ok: true };
+        }
+        const video = [...document.querySelectorAll('video')].find(v => v.readyState >= 1 && !v.paused)
+          || [...document.querySelectorAll('video')].find(v => v.readyState >= 1);
+        if (!video) return { ok: false, error: 'No playable video found on this page.' };
+        if (!document.pictureInPictureEnabled || video.disablePictureInPicture) return { ok: false, error: 'This page does not allow picture-in-picture.' };
+        await video.requestPictureInPicture();
+        return { ok: true };
+      })()` }], true).catch(() => ({ ok: false, error: 'Picture-in-picture could not start on this page.' }));
+    }
+    if (action === 'save-page') {
+      const source = wc.getURL();
+      const { canceled, filePath } = await dialog.showSaveDialog(st.win, {
+        title: 'Save page as', defaultPath: 'page.html',
+        filters: [
+          { name: 'Web page (HTML only)', extensions: ['html'] },
+          { name: 'Web archive (MHTML)', extensions: ['mhtml', 'mht'] },
+        ],
+      });
+      if (canceled) return { ok: true };
+      if (wc.isDestroyed() || wc.getURL() !== source) return { ok: false, error: 'The page changed while the save dialog was open.' };
+      await wc.savePage(filePath, /\.mhtml?$/i.test(filePath) ? 'MHTML' : 'HTMLOnly');
+      return { ok: true, message: 'Page saved' };
+    }
+    return { ok: false, error: 'Unknown browser command.' };
+  });
+
+  function parityPage(e, host) {
+    const { st, tab } = needChrome(e);
+    const frame = e.senderFrame;
+    if (!tab || !frame || frame !== e.sender.mainFrame || (new URL(frame.url).protocol !== 'dexerion:' || new URL(frame.url).host !== host)) throw new Error('denied');
+    return st;
+  }
+
+  ipcMain.handle('dex:reading-list', (e, action = 'list', value) => {
+    const st = parityPage(e, 'reading');
+    const data = accData(st.accountId);
+    const prev = data.readingList;
+    if (action === 'list') return Array.isArray(prev) ? prev : [];
+    if (!['toggle', 'remove'].includes(action)) throw new Error('Invalid reading-list action.');
+    const next = parity.changeReadingList(prev, action, value);
+    if (!next) throw new Error('That reading-list item no longer exists.');
+    data.readingList = next;
+    if (!profile.saveAccountData(st.accountId, data)) {
+      data.readingList = prev;
+      throw new Error('Could not save the reading list.');
+    }
+    return next;
+  });
+
+  ipcMain.handle('dex:privacy-settings', (e, patch) => {
+    parityPage(e, 'privacy');
+    if (patch != null) {
+      const prev = S.settings;
+      const next = { ...prev };
+      if (['off', 'standard', 'strict'].includes(patch.trackingMode)) next.trackingMode = patch.trackingMode;
+      if (typeof patch.httpsOnly === 'boolean') next.httpsOnly = patch.httpsOnly;
+      for (const key of ['trackingExceptions', 'httpsExceptions']) {
+        if (!Array.isArray(patch[key])) continue;
+        const hosts = patch[key].slice(0, 200).map(parity.normalizeHost);
+        if (hosts.some(host => !host)) throw new Error('Enter host names only, one per line (for example, example.com).');
+        next[key] = [...new Set(hosts)];
+      }
+      S.settings = next;
+      if (!profile.saveNow()) {
+        S.settings = prev;
+        throw new Error('Could not save privacy settings.');
+      }
+    }
+    const { trackingMode, trackingExceptions, httpsOnly, httpsExceptions } = S.settings;
+    return { trackingMode, trackingExceptions, httpsOnly, httpsExceptions, blockedTrackers };
+  });
   ipcMain.handle('dex:new-tab', (e, url, background) => {
     const { st } = needChrome(e); return newTab(st.id, url || 'dexerion://newtab', background);
   });
@@ -5009,6 +5250,50 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
 
+  ipcMain.handle('dex:bookmark-transfer', async (e, action) => {
+    const st = parityPage(e, 'bookmarks');
+    const data = accData(st.accountId);
+    if (action === 'export') {
+      const { canceled, filePath } = await dialog.showSaveDialog(st.win, {
+        title: 'Export bookmarks', defaultPath: 'dexerion-bookmarks.html', filters: [{ name: 'HTML', extensions: ['html'] }],
+      });
+      if (canceled) return null;
+      await fs.promises.writeFile(filePath, parity.exportBookmarkHtml(data.bookmarks.roots), 'utf8');
+      return { exported: true };
+    }
+    if (action !== 'import') throw new Error('Invalid bookmark action.');
+    const { canceled, filePaths } = await dialog.showOpenDialog(st.win, {
+      title: 'Import bookmarks', properties: ['openFile'], filters: [{ name: 'HTML', extensions: ['html', 'htm'] }],
+    });
+    if (canceled || !filePaths[0]) return null;
+    const input = await fs.promises.open(filePaths[0], 'r');
+    let raw;
+    try {
+      const stat = await input.stat();
+      if (!stat.isFile() || stat.size > parity.BOOKMARK_FILE_LIMIT) throw new Error('Choose an HTML bookmark file smaller than 10 MB.');
+      const bytes = Buffer.alloc(stat.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const { bytesRead } = await input.read(bytes, offset, bytes.length - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      raw = bytes.subarray(0, offset).toString('utf8');
+    } finally { await input.close(); }
+    const roots = data.bookmarks.roots;
+    const existing = Object.values(roots).flat().map(item => parity.webUrl(item.url)?.href || item.url);
+    const entries = parity.importBookmarkHtml(raw, existing);
+    if (!entries) throw new Error('That bookmark file could not be read.');
+    if (!entries.length) return { added: 0 };
+    const prev = roots.other;
+    roots.other = [...prev, ...entries];
+    if (!profile.saveAccountData(st.accountId, data)) {
+      roots.other = prev;
+      throw new Error('Could not save the imported bookmarks.');
+    }
+    pushStateForAccount(st.accountId);
+    return { added: entries.length };
+  });
   ipcMain.handle('dex:bookmark-add', (e, bm) => {
     const { st, A } = Aof(e);
     const hint = bm && typeof bm.favicon === 'string' ? bm.favicon : '';
