@@ -196,7 +196,15 @@
       let changed;
       if (existing) {
         wrapper.append(title, existing);
-        changed = visible => { existing.hidden = !visible; if (visible) legacyHooks[item.id]?.(); };
+        changed = visible => {
+          existing.hidden = !visible;
+          // A restored inline tool can mount while the shell's own handlers
+          // are still initializing. Paint legacy state only after that stack
+          // completes so the widget cannot interrupt mounting the next tool.
+          if (visible) win.queueMicrotask(() => {
+            if (!existing.hidden && existing.isConnected) legacyHooks[item.id]?.();
+          });
+        };
       } else {
         const body = make('div'); body.className = 'sidebar-tool-fields'; wrapper.append(title, body);
         changed = builders[item.id](body);

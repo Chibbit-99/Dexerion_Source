@@ -6,6 +6,8 @@ const fs = require('node:fs');
 test('sidebar tools are opt-in, work in both placements and persist', async () => {
   const run = await launchDexerion({ attempts: 1 });
   const { win } = run;
+  const errors = [];
+  win.on('pageerror', error => errors.push(error.message));
   const dock = win.locator('#sidebar-tool-dock');
   const settings = win.getByRole('button', { name: 'Tab sidebar settings' });
   const placement = name => win.getByLabel(name + ' placement');
@@ -54,7 +56,16 @@ test('sidebar tools are opt-in, work in both placements and persist', async () =
     });
     await win.reload({ waitUntil: 'load' });
     await expect(win.locator('#tabstrip')).toHaveClass(/rail-open/);
-    await expect(win.getByLabel('Local notes')).toHaveValue('A persistent local note');
+    try { await expect(win.getByLabel('Local notes')).toHaveValue('A persistent local note'); }
+    catch (error) {
+      const restored = await win.evaluate(() => ({
+        placements: localStorage.getItem('dexerion.sidebarTools.v1'),
+        mounted: Boolean(window.DexSidebarTools),
+        panels: [...document.querySelectorAll('.sidebar-tool-panel')].map(el => el.getAttribute('aria-label')),
+      }));
+      console.error('Sidebar tool reload:', JSON.stringify({ errors, restored }));
+      throw error;
+    }
     await expect(calculator).toBeVisible();
     await configure();
     await win.getByLabel('Sidebar mode').selectOption('compact');
