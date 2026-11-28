@@ -176,6 +176,19 @@ class ProfileStore {
     return data;
   }
 
+  saveAccountBookmarks(id, bookmarks) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'bookmarks.json'), bookmarks);
+      return true;
+    } catch (e) {
+      this.lastError = String((e && e.message) || e);
+      console.warn('[dexerion] bookmark save failed', id, this.lastError);
+      return false;
+    }
+  }
+
   // Returns true when every account file was written, false when any write
   // failed (the reason stays in lastError). A silent empty catch here would
   // hide a full disk or a locked profile — the person quitting Dexerion would

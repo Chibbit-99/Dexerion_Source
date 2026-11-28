@@ -83,3 +83,47 @@ it('the vendored Readability extraction produces bounded article blocks', () => 
     assert.ok(article.blocks.some(b => b.text.startsWith('Snowgum trees')));
   } finally { dom.window.close(); }
 });
+
+it('Bookmarks displays saved-tab folders and refreshes without mixing ordinary bookmarks', async () => {
+  const item = { id: 'a', title: 'Personal page', url: 'https://other.test/' };
+  const grouped = { id: 'b', title: 'From a tab', url: 'https://example.com/', tabFolderId: 'f1' };
+  const dom = new JSDOM(fs.readFileSync(path.join(source, 'src/renderer/pages/bookmarks.html'), 'utf8'), {
+    url: 'https://fixture.invalid/', runScripts: 'outside-only',
+  });
+  const bookmarks = { roots: { bar: [], other: [item, grouped] }, tabFolders: [{ id: 'f1', name: 'Tabs, today' }] };
+  let onChange;
+  let moved;
+  dom.window.DexPage = { guard: task => task() };
+  dom.window.dexerion = {
+    on: (event, fn) => { assert.equal(event, 'dex:bookmarks-changed'); onChange = fn; },
+    invoke: async (channel, ...args) => {
+      if (channel === 'dex:bookmark-move') {
+        moved = args;
+        bookmarks.roots.other = [item];
+        bookmarks.roots.bar = [{ ...grouped, tabFolderId: undefined }];
+        bookmarks.tabFolders = [];
+        return;
+      }
+      assert.equal(channel, 'dex:get-state');
+      return { bookmarks };
+    },
+  };
+  try {
+    for (const script of dom.window.document.querySelectorAll('script:not([src])')) dom.window.eval(script.textContent);
+    await flush();
+    const $ = id => dom.window.document.getElementById(id);
+    assert.match($('tab-folders').querySelector('summary').textContent, /Tabs, today.*1 bookmark/);
+    assert.match($('tab-folders').querySelector('.bookmark-link').textContent, /From a tab/);
+    assert.match($('other').textContent, /Personal page/);
+    assert.doesNotMatch($('other').textContent, /From a tab/);
+    $('tab-folders').querySelector('details').open = false;
+    onChange();
+    await flush();
+    assert.equal($('tab-folders').querySelector('details').open, false);
+    $('tab-folders').querySelector('.actions button').click();
+    await flush();
+    assert.deepEqual(moved, ['b', 'bar']);
+    assert.equal($('tab-folders').childElementCount, 0);
+    assert.match($('bar').textContent, /From a tab/);
+  } finally { dom.window.close(); }
+});

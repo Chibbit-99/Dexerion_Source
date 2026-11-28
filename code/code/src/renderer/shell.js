@@ -1072,7 +1072,7 @@ const commandDialog = $('#command-dialog');
 const commandQuery = $('#command-query');
 const commandResults = $('#command-results');
 let commandTabsOnly = false, commandTabs = [], commandFetch = 0, commandItems = [], commandIndex = 0, commandStatusTimer, commandReturnFocus;
-const browserCommands = new Set(['reader', 'save-reading', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
+const browserCommands = new Set(['bookmark-all-tabs', 'reader', 'save-reading', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
 
 function commandStatus(text) {
   if (!text) return;
@@ -1226,7 +1226,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'r' && !e.shiftKey) { e.preventDefault(); menuAction('reload'); }
   else if (e.shiftKey && k === 'r') { e.preventDefault(); menuAction('hard-reload'); }
   else if (k === 'n' && !e.shiftKey) { e.preventDefault(); menuAction('new-window'); }
-  else if (k === 'd' && !e.shiftKey) { e.preventDefault(); menuAction('bookmark'); }
+  else if (k === 'd') { e.preventDefault(); menuAction(e.shiftKey ? 'bookmark-all-tabs' : 'bookmark'); }
   else if (k === 's' && e.shiftKey) { e.preventDefault(); menuAction('snip'); }
   else if (k === 'a' && e.shiftKey) { e.preventDefault(); menuAction('ai-panel'); }
   else if (k === 'o' && e.shiftKey) { e.preventDefault(); menuAction('ai-new-chat'); }
