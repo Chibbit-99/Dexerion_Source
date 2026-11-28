@@ -59,3 +59,15 @@ $('another-window').onclick = () => command('new-window');
 $('back').onclick = () => command('back');
 $('forward').onclick = () => command('forward');
 refresh.onclick = () => command(current?.loading ? 'stop' : 'reload');
+// Keep shortcuts available when the shell owns focus. The main process also
+// consumes them for the native page view, where this DOM cannot see keys.
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.repeat || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  const action = key === 'tab' ? (e.shiftKey ? 'previous' : 'next')
+    : e.shiftKey ? ({ n: 'new-window' })[key]
+      : ({ t: 'new-tab', w: 'close-tab', l: 'address', r: 'reload' })[key];
+  if (!action) return;
+  e.preventDefault();
+  void command(action);
+});

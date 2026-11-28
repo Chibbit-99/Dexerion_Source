@@ -49,7 +49,11 @@ test('private windows use only temporary shared state and never join the normal 
     await navigate(p1, firstURL);
     expect(await page(firstURL, 'typeof window.dexerion + "/" + typeof window.dexPrivate')).toBe('undefined/undefined');
     expect(await read(firstURL)).toEqual({ cookie: '', normal: null, private: null });
-    expect(await app.evaluate(({ webContents }, address) => webContents.getAllWebContents().find(wc => wc.getURL() === address).session.storagePath, firstURL)).toBe(null);
+    expect(await app.evaluate(({ webContents }, address) => {
+      // Inspect the old session after close too, not just the next partition.
+      globalThis.privateFixtureSession = webContents.getAllWebContents().find(wc => wc.getURL() === address).session;
+      return globalThis.privateFixtureSession.storagePath;
+    }, firstURL)).toBe(null);
     await page(firstURL, 'document.cookie="private=shared; Path=/"; localStorage.setItem("private","ephemeral");');
 
     // Adding and closing an unused private tab doesn't touch the normal tab list.
@@ -69,8 +73,13 @@ test('private windows use only temporary shared state and never join the normal 
     // The shortcut is the entry point for another private window, which
     // shares this temporary session but remains separate from the regular one.
     const openedSecond = app.waitForEvent('window');
-    await address(p1).focus();
-    await p1.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+N' : 'Control+Shift+N');
+    await app.evaluate(({ webContents }, address) => {
+      const contents = webContents.getAllWebContents().find(wc => wc.getURL() === address);
+      contents.focus();
+      const modifiers = [process.platform === 'darwin' ? 'meta' : 'control', 'shift'];
+      contents.sendInputEvent({ type: 'keyDown', keyCode: 'N', modifiers });
+      contents.sendInputEvent({ type: 'keyUp', keyCode: 'N', modifiers });
+    }, firstURL);
     const p2 = await openedSecond;
     await navigate(p2, secondURL);
     expect(await read(secondURL)).toEqual({ cookie: 'private=shared', normal: null, private: 'ephemeral' });
@@ -81,6 +90,7 @@ test('private windows use only temporary shared state and never join the normal 
     await p1.close();
     expect(await read(secondURL)).toEqual({ cookie: 'private=shared', normal: null, private: 'ephemeral' });
     await p2.close();
+    await expect.poll(() => app.evaluate(async () => (await globalThis.privateFixtureSession.cookies.get({})).length)).toBe(0);
 
     const reopened = app.waitForEvent('window');
     await ipc('dex:new-private-window');
