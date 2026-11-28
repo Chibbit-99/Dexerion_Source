@@ -9,6 +9,7 @@ const { credentialOrigin, createCredentialVault, matchingLoginChoices } = requir
 const { beginCredentialSubmission, advanceCredentialSubmission, eligibleCredentialDocument } = require('./credential-navigation');
 const { stageIdentifier, advanceIdentifier, isIdentifierDestination } = require('./credential-steps');
 const { MAX_RULES: MAX_POPUP_RULES, popupRuleOrigin, popupBlockList, blocksSeparatePopup } = require('./site-popups');
+const { readKeywordRules, changeKeywordRules, resolveKeywordInput } = require('./search-keywords');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
@@ -570,6 +571,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // a new account really has nothing saved. The 'default' account uses the
   // shared default session.
   const accountCache = new Map(); // id -> { bookmarks, history, topSites, closedTabs, logins }
+  const accountKeywords = new Map(); // loaded only from Settings or an explicit address prefix
   const accountPopupBlocks = new Map(); // lazy, separate from general profile writes
   const accountSessions = new Map(); // id -> session
   const accountTimers = new Map();
@@ -580,6 +582,19 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function accData(id) {
     if (!accountCache.has(id)) accountCache.set(id, profile.loadAccountData(id));
     return accountCache.get(id);
+  }
+  function keywordsFor(id) {
+    if (!accountKeywords.has(id)) {
+      accountKeywords.set(id, { rules: readKeywordRules(profile.loadAccountKeywords(id)), revision: 0 });
+    }
+    return accountKeywords.get(id);
+  }
+  function addressKeyword(st, raw) {
+    if (st.preview || st.private || typeof raw !== 'string' || !raw.trimStart().startsWith('!') ||
+        !getAccountMeta(st.accountId)) return null;
+    const { rules, revision } = keywordsFor(st.accountId);
+    const shortcut = resolveKeywordInput(raw, rules);
+    return shortcut && { ...shortcut, revision };
   }
   function popupBlocksFor(id) {
     if (!accountPopupBlocks.has(id)) accountPopupBlocks.set(id, popupBlockList(profile.loadAccountPopupBlocks(id)));
@@ -4245,6 +4260,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return next;
   });
 
+  ipcMain.handle('dex:search-keywords', (e, patch = null) => {
+    const st = parityPage(e, 'settings');
+    if (st.preview || st.private || !getAccountMeta(st.accountId)) throw new Error('denied');
+    const current = keywordsFor(st.accountId);
+    if (patch === null) return [...current.rules.values()];
+    const rules = changeKeywordRules(current.rules, patch);
+    const list = [...rules.values()];
+    if (!profile.saveAccountKeywords(st.accountId, list)) throw new Error('Could not save the shortcuts.');
+    accountKeywords.set(st.accountId, { rules, revision: current.revision + 1 });
+    for (const win of windows.values()) if (win.accountId === st.accountId) closeSuggest(win.id);
+    return list;
+  });
   ipcMain.handle('dex:popup-site-settings', (e, patch = null) => {
     const st = parityPage(e, 'privacy');
     if (st.preview || st.private || !getAccountMeta(st.accountId)) throw new Error('denied');
@@ -4713,20 +4740,30 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     pushState(st.id);
     return true;
   });
-  ipcMain.handle('dex:navigate', (e, tabId, input) => {
+  ipcMain.handle('dex:navigate', (e, tabId, input, address = null) => {
     const k = chromeSender(e); if (!k.st) return;
     closeAllCtx();
     // Untrusted pages may only navigate their own tab (equivalent to
     // window.location, which they already have). Shell/internal may target any.
     const target = (k.shell || k.internal) ? (tabId || senderTabId(e) || k.st.active) : k.tab;
     const t = k.st.tabs.get(target); if (!t) return;
+    const shortcutIntent = address?.source === 'keyword';
+    const fromAddress = address?.source === 'typed' || shortcutIntent;
+    if (fromAddress && (!k.shell || e.senderFrame !== e.sender.mainFrame || target !== k.st.active)) {
+      return { error: 'The active tab changed. Try again.' };
+    }
+    const shortcut = fromAddress ? addressKeyword(k.st, input) : null;
+    if (shortcutIntent && (!shortcut || shortcut.revision !== address.revision)) {
+      return { error: 'That shortcut changed. Check Settings → Search and try again.' };
+    }
+    if (shortcut?.error) return { error: shortcut.error };
     if (!t.view) wakeTab(k.st.id, target); // navigating a slept tab wakes it first
     if (!t.view) return;
     // A direct navigation supersedes both lazy and slept state.
     t.lazy = false; t.sleeping = false; delete t.pendingUrl;
     // Navigating a lazily restored tab retires the pending URL first.
     if (t.lazy) { t.lazy = false; delete t.pendingUrl; t.loading = true; }
-    t.view.webContents.loadURL(resolveInput(input)).catch(() => {});
+    t.view.webContents.loadURL(shortcut?.url || resolveInput(input)).catch(() => {});
   });
   ipcMain.handle('dex:nav', (e, tabId, action) => {
     const { st } = needChrome(e); const t = st.tabs.get(tabId || st.active); if (!t) return;
@@ -4989,8 +5026,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const { st } = k;
     if (st.win.isMinimized() || st.htmlFullscreen || st.searchOpen || st.optionsMenu) return false;
     const max = Math.max(1, Math.min(10, Math.round(Number(opts.max)) || 10));
-    const items = buildSuggestLocal(e, query, max);
+    const shortcut = k.shell ? addressKeyword(st, rawQuery) : null;
     closeSuggest(st.id);
+    if (shortcut?.error) return false; // never send a recognized shortcut to the default suggestion provider
+    const items = shortcut ? [{
+      label: (shortcut.kind === 'search' ? 'Search ' : 'Open ') + shortcut.host,
+      sub: 'Shortcut · !' + shortcut.keyword, kind: 'keyword', phrase: shortcut.phrase,
+      revision: shortcut.revision, icon: shortcut.kind === 'search' ? '⌕' : '★',
+    }] : buildSuggestLocal(e, query, max);
     const request = {
       id: ++suggestSeq, token: opts.token, owner: e.sender, tab: k.tab,
       query, max, items, index: 0, anchor: k.shell ? opts.anchor : null,
@@ -4999,7 +5042,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     suggestRequests.set(st.id, request);
     if (request.anchor) ensureSuggestView(st);
     paintSuggest(st, request);
-    enrichSuggestions(request).then(full => {
+    if (!shortcut) enrichSuggestions(request).then(full => {
       if (suggestRequests.get(st.id) !== request || full.length === items.length) return;
       request.items = full;
       paintSuggest(st, request);
@@ -6606,6 +6649,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (S.defaultAccountId === id) S.defaultAccountId = 'default';
     accountCache.delete(id);
     accountPopupBlocks.delete(id);
+    accountKeywords.delete(id);
     accountReaderAppearance.delete(id);
     for (const [key, article] of readerPages) if (article.accountId === id) readerPages.delete(key);
     try { fs.rmSync(profile.accountDir(id), { recursive: true, force: true }); } catch {}

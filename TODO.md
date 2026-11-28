@@ -59,6 +59,7 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 
 ## Browser features verified in the desktop app
 
+- [x] Add profile-specific address shortcuts (`!docs` for a saved URL, `!find query` for a fixed search template). No defaults, background provider lookups for matches, or use from web pages/private windows.
 - [x] Add an explicit, bounded JSON tree for already loaded top-level HTTP(S) JSON responses. Raw/Original keep Chromium’s exact displayed text; no request replay, automatic viewer, downloads, subframes or extra renderer. [PR #72](https://github.com/Chibbit-99/Dexerion_Source/pull/72) verified the [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46142826850) and [installed](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46142826887) cases on Windows, Ubuntu and Debian.
 - [x] Verify Find in Page, Reader View and return to the original article, reading list, tab search, and privacy settings on Windows, Ubuntu 24.04 and Debian 12. See the [parity run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46096573525).
 - [x] Per-account Reader appearance (Light, Dark or System at launch, size, spacing and width) without running article scripts or saving reading history. [PR #72](https://github.com/Chibbit-99/Dexerion_Source/pull/72) verified native settings and isolation after restart on Windows, Ubuntu and Debian. Reading position remains separate.

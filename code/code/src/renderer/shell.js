@@ -31,7 +31,11 @@ function releaseOmnibox() {
 function navigateOmnibox(item, value = omni.value, tabId = S?.active) {
   if (tabId === S?.active) releaseOmnibox();
   const input = item ? (item.kind === 'goto' && item.url ? item.url : item.phrase || item.label) : value;
-  return window.dexerion.invoke('dex:navigate', tabId, input);
+  const source = item?.kind === 'keyword' ? { source: 'keyword', revision: item.revision }
+    : !item ? { source: 'typed' } : null;
+  return window.dexerion.invoke('dex:navigate', tabId, input, source).then(result => {
+    if (result?.error) commandStatus(result.error);
+  });
 }
 omni.addEventListener('input', () => { editedOmniboxTab = S?.active ?? null; });
 omni.addEventListener('blur', restoreOmnibox);

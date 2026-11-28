@@ -193,6 +193,22 @@ class ProfileStore {
     }
   }
 
+  loadAccountKeywords(id) {
+    try {
+      const file = path.join(this.accountDir(id), 'search-keywords.json');
+      return fs.statSync(file).size <= 128 * 1024 ? readJson(file) : [];
+    } catch { return []; }
+  }
+
+  saveAccountKeywords(id, rules) {
+    try {
+      const dir = this.accountDir(id);
+      fs.mkdirSync(dir, { recursive: true });
+      writeJsonAtomic(path.join(dir, 'search-keywords.json'), rules);
+      return true;
+    } catch { return false; }
+  }
+
   loadAccountPopupBlocks(id) {
     try {
       const file = path.join(this.accountDir(id), 'popup-blocks.json');
