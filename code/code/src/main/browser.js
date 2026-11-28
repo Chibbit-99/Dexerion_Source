@@ -797,11 +797,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // Only the committed top frame's own URL may select its playback rule;
   // no caller-supplied origin, file IO, preference data or page API.
   ipcMain.on('dex:autoplay-document-policy', e => {
-    e.returnValue = false;
     const frame = e.senderFrame;
-    if (frame && frame === e.sender.mainFrame && autoplayPreloads.has(e.sender.session)) {
-      e.returnValue = autoplayPolicy.holds(frame.url);
-    }
+    // Setting returnValue sends the reply immediately. Compute before assigning;
+    // a later assignment can't replace the fallback value.
+    e.returnValue = Boolean(frame && frame === e.sender.mainFrame &&
+      autoplayPreloads.has(e.sender.session) && autoplayPolicy.holds(frame.url));
   });
   const readerPages = new Map();
   let readerScript;
