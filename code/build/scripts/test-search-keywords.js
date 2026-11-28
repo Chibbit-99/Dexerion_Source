@@ -8,7 +8,7 @@ const open = (target, keyword = 'docs') => ({ keyword, kind: 'open', target });
 
 test('normalizes one ASCII word and only accepts a fixed secure destination with one whole query value', () => {
   assert.equal(keywordName(' FiNd-42 '), 'find-42');
-  for (const bad of ['wiki.org', '!docs', '1local', 'a\nb', 'a'.repeat(25), 'ＤＯＣＳ']) assert.equal(keywordName(bad), null);
+  for (const bad of ['wiki.org', '!docs', '1local', 'a\nb', 'a'.repeat(25), 'ＤＯＣＳ', 'Key']) assert.equal(keywordName(bad), null);
   const template = 'https://EXAMPLE.net:443/search?q=%s&sort=alpha';
   assert.deepEqual(validateKeywordRule(search(template)), search('https://example.net/search?q=%s&sort=alpha'));
   assert.deepEqual(validateKeywordRule(search('http://127.0.0.1:9000/x?q=%s')), search('http://127.0.0.1:9000/x?q=%s'));

@@ -8,8 +8,8 @@ const MAX_DRAFT = 2048;
 // or the first word of a normal search as a keyword.
 function keywordName(raw) {
   if (typeof raw !== 'string' || raw.length > 80) return null;
-  const keyword = raw.trim().toLowerCase();
-  return /^[a-z][a-z0-9-]{0,23}$/.test(keyword) ? keyword : null;
+  const keyword = raw.trim();
+  return /^[A-Za-z][A-Za-z0-9-]{0,23}$/.test(keyword) ? keyword.toLowerCase() : null;
 }
 
 function destination(raw) {

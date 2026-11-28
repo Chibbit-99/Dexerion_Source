@@ -32,7 +32,8 @@ function navigateOmnibox(item, value = omni.value, tabId = S?.active) {
   if (tabId === S?.active) releaseOmnibox();
   const input = item ? (item.kind === 'goto' && item.url ? item.url : item.phrase || item.label) : value;
   const source = item?.kind === 'keyword' ? { source: 'keyword', revision: item.revision }
-    : !item ? { source: 'typed' } : null;
+    : !item && typeof input === 'string' && /^\s*![A-Za-z][A-Za-z0-9-]{0,23}(?: |$)/.test(input) ? { source: 'typed' } : null;
+  if (!source) return window.dexerion.invoke('dex:navigate', tabId, input);
   return window.dexerion.invoke('dex:navigate', tabId, input, source).then(result => {
     if (result?.error) commandStatus(result.error);
   });
