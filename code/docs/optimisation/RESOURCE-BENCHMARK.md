@@ -177,3 +177,36 @@ post-dispatch path did not get slower. The Windows pre-profile figures vary
 across hosted runners, so judge a registration-only change in a separate
 same-run comparison of otherwise identical packages. This remains a CLI
 first-request measurement, not a visible-paint benchmark.
+
+### Same-runtime Windows registration comparison
+
+[CI run 46138072082](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138072082)
+measured PR #53 at `80f4d2659d135afc5519d10e9e93168b9f72f56b` against its base
+`a0d27dc232770775f47e13f78245f29c43329afc` on the same Windows runner. The
+runtime difference was batching 16 per-user browser registration writes into
+one import, with the original sequential writes preserved as fallback. It did
+not change link dispatch order, association values, or the default app.
+
+| Median of three paired observations | Sequential writes | Batched import |
+| --- | ---: | ---: |
+| Warmed restart → first loopback request (ms) | 1,131 | 861 |
+| Warmed Electron ready → profile read (ms) | 334.5 | 60.8 |
+| Warmed launch → CLI URL dispatch (ms) | 799.9 | 530.3 |
+| Warmed CLI URL dispatch → loopback request (ms) | 327.9 | 330.4 |
+| Recent tab activation (ms) | 33 | 33 |
+| Fresh profile → first loopback request (ms) | 1,959 | 1,357 |
+
+The warmed improvement is 270 ms (about 24%) in this fixture on this runner.
+It appears before reading the profile, not in network dispatch or tab
+activation. Fresh runs have more process, filesystem and shell-init noise;
+do not extrapolate their difference or treat it as a first-paint result.
+
+Both packaged revisions confirmed all 16 exact registry strings and
+unchanged URL/HTML UserChoice values, then handed a URL and a spaced local
+HTML file to their existing window in separate Windows launches. The
+[installed package gates](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138071900)
+also passed on Windows, Ubuntu, and Debian 12. Earlier multi-target attempts
+were invalid on Windows and were rejected equally before either app ran;
+the verified checks use the existing one-target Windows association command.
+These are prior valid pairs on the runtime before split view and two-step
+credentials. Current combined builds still need their own matching checks.
