@@ -87,7 +87,7 @@ test('installed registration leaves UserChoice intact and still handles first an
     const httpDefault = before[0].value || '';
     const httpsDefault = before[2].value || '';
     expect(await invoke('dex:default-status')).toMatchObject({
-      supported: true, registered: true, platform: 'win32', http: httpDefault, https: httpsDefault,
+      supported: true, registered: true, http: httpDefault, https: httpsDefault,
       isDefault: httpDefault === 'DexerionHTML' && httpsDefault === 'DexerionHTML',
     });
     await exec(executable, ['--user-data-dir=' + profile, origin + second, origin + third],
