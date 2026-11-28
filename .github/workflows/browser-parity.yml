@@ -9,6 +9,7 @@ on:
       - 'code/build/scripts/test-onboarding.js'
       - 'code/build/scripts/test-credential-*'
       - 'code/build/scripts/test-private-policy.js'
+      - 'code/build/scripts/test-workspaces.js'
       - 'code/build/package*.json'
       - 'code/code/**'
       - '.github/workflows/browser-parity.yml'
@@ -36,13 +37,13 @@ jobs:
           cache: npm
           cache-dependency-path: code/build/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js
+      - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js scripts/test-workspaces.js
       - name: Install a window manager on Ubuntu
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openbox dbus-x11 gnome-keyring libsecret-1-0
       - name: Exercise the desktop browser on Ubuntu
         if: runner.os == 'Linux'
-        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js
+        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/workspaces.spec.js
       - name: Verify real protected Linux credential storage
         if: runner.os == 'Linux'
         run: bash scripts/test-credential-keyring.sh
@@ -51,7 +52,7 @@ jobs:
         run: xvfb-run -a sh -c 'openbox & npx playwright test e2e/window-chrome.spec.js'
       - name: Exercise the desktop browser on Windows
         if: runner.os == 'Windows'
-        run: npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/window-chrome.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js
+        run: npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/window-chrome.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/workspaces.spec.js
 
   debian:
     name: Browser parity on Debian 12
@@ -71,9 +72,9 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends xvfb xauth openbox libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation dbus-x11 gnome-keyring libsecret-1-0
       - run: npm ci --no-audit --no-fund
-      - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js
+      - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js scripts/test-workspaces.js
       - name: Exercise the desktop browser on Debian
-        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js
+        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/workspaces.spec.js
       - name: Verify real protected Linux credential storage
         if: runner.os == 'Linux'
         run: bash scripts/test-credential-keyring.sh

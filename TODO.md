@@ -60,7 +60,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [x] Private Windows use temporary cookies and site storage, never enter normal history/sessions, and cannot use or save profile passwords. [PR #39](https://github.com/Chibbit-99/Dexerion_Source/pull/39), verified on Windows, Ubuntu and Debian in [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46129687684) and [installed package](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46129687654) tests.
 - [ ] Add reusable isolated containers and verify that their sessions do not mix with normal or private sessions.
 - [x] Pin individual tabs, save them across restarts, and preserve lazy background loading.
-- [ ] Workspaces, split view, multi-select and better tab session/restore behavior.
+- [ ] Verify the first workspace slice: name and switch workspaces, move ordinary tabs via the tab menu, keep pinned tabs in every workspace, and preserve window workspaces when session restore is enabled. No renderer is allocated for hidden tabs during startup.
+- [ ] Workspace rename/removal, split view, multi-select and further tab session/restore improvements.
 - [x] Bookmark all tabs in the current window into a dated folder, skipping duplicate and already-bookmarked URLs.
 - [ ] General-purpose nested bookmark folders, cleanup of existing duplicates and direct browser-profile import.
 - [x] Top-level web page autoplay preferences with global defaults and exact-host exceptions. [PR #39](https://github.com/Chibbit-99/Dexerion_Source/pull/39), verified in the desktop and installed package tests above.
