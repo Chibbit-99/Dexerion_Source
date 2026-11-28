@@ -7,6 +7,7 @@ window.dexerion.on('dex:suggest-data', (packet) => {
   document.documentElement.dataset.theme = packet.theme;
   document.documentElement.style.setProperty('--accent', packet.accent);
   paint(panel, packet.items, packet.index);
+  invoke('overlay-painted', packet.id, packet.revision);
 });
 window.dexerion.on('dex:suggest-selection', (packet) => {
   if (packet.id === requestId) select(panel, packet.index);
@@ -18,3 +19,5 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   invoke('overlay-command', requestId, command);
 });
+// An on-disk document can finish loading before the suggestion listener is ready.
+invoke('overlay-ready');

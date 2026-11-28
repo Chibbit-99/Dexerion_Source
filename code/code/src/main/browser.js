@@ -942,7 +942,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       lastAudioWin = id;
       markInteraction();
     });
-    win.on('blur', () => { markWindowEvent(); closeSuggest(id); closeOptionsMenu(state); });
+    win.on('blur', () => {
+      markWindowEvent();
+      closeOptionsMenu(state);
+      // Windows may deliver blur and the corresponding activation together
+      // during native child view creation. Check the top-level state before
+      // closing the focused input's list, without losing real app-switch blur.
+      setImmediate(() => {
+        if (!win.isDestroyed() && !win.isFocused()) closeSuggest(id);
+      });
+    });
     win.on('minimize', () => { closeSuggest(id); closeOptionsMenu(state); markWindowEvent(); try { setWindowViewsVisible(id, false); } catch {} });
     win.on('restore', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
     win.on('show', () => { markInteraction(); try { setWindowViewsVisible(id, true); } catch {} });
@@ -2710,7 +2719,6 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (mouse?.type === 'mouseDown') leaveOmnibox();
       if (mouse?.type === 'mouseDown' || mouse?.type === 'mouseWheel') closeShellSuggestions();
     });
-    wc.on('focus', closeShellSuggestions);
     wc.on('before-input-event', (ev, input) => {
       if (!input) return;
       const st = windows.get(winId);
@@ -4394,7 +4402,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function repositionSuggest(st) {
     const request = suggestRequests.get(st.id);
     const overlay = st.suggestView;
-    if (!request || !request.anchor || !overlay?.ready || !overlay.view || overlay.view.webContents.isDestroyed()) return;
+    if (!request?.anchor || overlay?.painted !== request.id || overlay.view.webContents.isDestroyed()) return;
     if (st.htmlFullscreen || st.searchOpen) { closeSuggest(st.id); return; }
     const { width: winW, height: winH } = st.win.getContentBounds();
     const a = request.anchor;
@@ -4405,22 +4413,41 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     // panel scrolls internally if work-area constraints leave fewer rows.
     const height = Math.max(0, Math.min(36 * request.items.length + 12, winH - y));
     if (height < 48 || width < 90) {
-      if (overlay.attached) {
-        st.win.contentView.removeChildView(overlay.view);
-        overlay.attached = false;
-      }
+      hideSuggestView(st, overlay);
       return;
     }
-    overlay.view.setBounds({ x, y, width, height });
-    st.win.contentView.addChildView(overlay.view);
+    const content = st.win.contentView;
+    // Re-adding an already topmost view can kick native focus back to the page
+    // during a Windows resize or when Chromium emits a late layout callback.
+    if (content.children.at(-1) !== overlay.view) content.addChildView(overlay.view);
+    const bounds = overlay.view.getBounds();
+    if (bounds.x !== x || bounds.y !== y || bounds.width !== width || bounds.height !== height) {
+      overlay.view.setBounds({ x, y, width, height });
+    }
+    if (!overlay.attached) {
+      overlay.view.setVisible(true);
+      overlay.published = 0;
+    }
     overlay.attached = true;
+    if (overlay.published !== overlay.paintedRevision) {
+      overlay.published = overlay.paintedRevision;
+      // Keep screen-reader state in sync with the matching visible list.
+      try { request.owner.send('dex:suggest-data', suggestPacket(request)); } catch {}
+    }
+  }
+  function hideSuggestView(st, overlay) {
+    if (!overlay.attached) return;
+    overlay.attached = false;
+    try { overlay.view.setVisible(false); } catch {}
+    try { st.win.contentView.removeChildView(overlay.view); } catch {}
   }
   function disposeSuggestView(st) {
     const overlay = st.suggestView;
     if (!overlay) return;
     st.suggestView = null;
     clearTimeout(overlay.idle);
-    if (overlay.attached) { try { st.win.contentView.removeChildView(overlay.view); } catch {} }
+    clearTimeout(overlay.startup);
+    hideSuggestView(st, overlay);
     try { overlay.view.webContents.close(); } catch {}
   }
   function closeSuggest(winId) {
@@ -4432,10 +4459,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const st = windows.get(winId);
     const overlay = st?.suggestView;
     if (!overlay) return;
-    if (overlay.attached) {
-      try { st.win.contentView.removeChildView(overlay.view); } catch {}
-      overlay.attached = false;
-    }
+    hideSuggestView(st, overlay);
     // Reuse across fast edits; don't hold on to a dormant renderer.
     clearTimeout(overlay.idle);
     overlay.idle = setTimeout(() => {
@@ -4450,14 +4474,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
   function paintSuggest(st, request) {
     const packet = suggestPacket(request);
-    try { request.owner.send('dex:suggest-data', packet); } catch {}
-    const overlay = st.suggestView;
-    if (request.anchor && overlay?.ready) {
-      try {
-        overlay.view.webContents.send('dex:suggest-data', packet);
-        repositionSuggest(st);
-      } catch {}
+    if (!request.anchor) {
+      try { request.owner.send('dex:suggest-data', packet); } catch {}
+      return;
     }
+    const overlay = st.suggestView;
+    if (!overlay?.ready) return;
+    try {
+      overlay.view.webContents.send('dex:suggest-data', { ...packet, revision: ++overlay.revision });
+    } catch {}
   }
   function ensureSuggestView(st) {
     if (st.suggestView && !st.suggestView.view.webContents.isDestroyed()) {
@@ -4470,21 +4495,54 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         contextIsolation: true, nodeIntegration: false, sandbox: true,
       },
     });
-    const overlay = st.suggestView = { view, ready: false, attached: false, idle: null };
+    const overlay = st.suggestView = { view, ready: false, attached: false, painted: 0, revision: 0, paintedRevision: 0, published: 0, idle: null, startup: null };
     const wc = view.webContents;
     view.setBackgroundColor((S.settings.theme || 'dark') === 'light' ? '#ffffff' : '#202020');
+    view.setVisible(false);
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', (event) => event.preventDefault());
-    wc.once('did-finish-load', () => {
+    const fail = () => {
       if (st.suggestView !== overlay) return;
-      overlay.ready = true;
       const request = suggestRequests.get(st.id);
-      if (request?.anchor) paintSuggest(st, request);
-    });
-    wc.loadFile(path.join(__dirname, '../renderer/suggest.html')).catch(() => {
-      if (st.suggestView === overlay) disposeSuggestView(st);
-    });
+      disposeSuggestView(st);
+      if (!request?.anchor) return;
+      // A cold renderer can disappear or load without its resource script.
+      // Recreate once while the same request is live, then dismiss cleanly.
+      if (!request.restarted) { request.restarted = true; ensureSuggestView(st); }
+      else closeSuggest(st.id);
+    };
+    wc.on('render-process-gone', fail);
+    overlay.startup = setTimeout(fail, 3000);
+    wc.loadFile(path.join(__dirname, '../renderer/suggest.html')).catch(fail);
   }
+  function suggestOverlaySender(e) {
+    if (e.senderFrame !== e.sender.mainFrame) return null;
+    for (const st of windows.values()) {
+      if (st.suggestView?.view.webContents === e.sender) return st;
+    }
+    return null;
+  }
+  ipcMain.handle('dex:suggest-overlay-ready', e => {
+    const st = suggestOverlaySender(e);
+    if (!st) return false;
+    const overlay = st.suggestView;
+    if (overlay.ready) return true;
+    overlay.ready = true;
+    const request = suggestRequests.get(st.id);
+    if (request?.anchor) paintSuggest(st, request);
+    return true;
+  });
+  ipcMain.handle('dex:suggest-overlay-painted', (e, id, revision) => {
+    const st = suggestOverlaySender(e);
+    const request = st && suggestRequests.get(st.id);
+    if (!request?.anchor || request.id !== id || revision !== st.suggestView.revision) return false;
+    const overlay = st.suggestView;
+    overlay.painted = id;
+    overlay.paintedRevision = revision;
+    clearTimeout(overlay.startup);
+    repositionSuggest(st);
+    return overlay.attached;
+  });
   ipcMain.handle('dex:suggest-show', (e, rawQuery, opts = {}) => {
     const k = suggestOwner(e);
     if (!k || (k.shell && !validSuggestAnchor(opts?.anchor))) return false;

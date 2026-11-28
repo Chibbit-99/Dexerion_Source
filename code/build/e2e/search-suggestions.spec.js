@@ -49,11 +49,35 @@ test('Search suggestions stay in-window and support keyboard, pointer, and dismi
     await expect.poll(async () => Boolean(await activeUrl())).toBe(true);
     await invoke('dex:new-tab', from, false);
     await expect.poll(activeUrl).toBe(from);
+    // State changes before the loopback document commits. Wait for the
+    // native view to finish its initial focus transition before typing.
+    await expect.poll(() => app.evaluate(({ webContents }, target) => {
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === target);
+      return wc?.executeJavaScript('document.readyState + ":" + document.title') ?? null;
+    }, from)).toBe('complete:Local test page');
     await invoke('dex:bookmark-add', { title: 'Dex-fixture entry', url: to });
     const address = win.locator('#omnibox');
+    await address.click();
+    await expect(address).toBeFocused();
     await address.fill('dex-fixture');
-    await expect(address).toHaveAttribute('aria-expanded', 'true');
-    await expect.poll(async () => (await overlay())?.selected).toBe('dex-fixture');
+    try {
+      await expect(address).toHaveAttribute('aria-expanded', 'true');
+      await expect.poll(async () => (await overlay())?.selected).toBe('dex-fixture');
+    } catch (err) {
+      const probe = await app.evaluate(async ({ BrowserWindow, webContents }) => {
+        const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/shell.html'));
+        const suggestion = webContents.getAllWebContents().find(w => w.getURL().endsWith('/suggest.html'));
+        return {
+          hostFocused: host?.isFocused(), shellFocused: host?.webContents.isFocused(),
+          focus: host && await host.webContents.executeJavaScript(
+            '({ id: document.activeElement?.id, value: document.querySelector("#omnibox")?.value, script: Boolean(window.DexerionSuggestions) })'),
+          suggestion: suggestion && await suggestion.executeJavaScript(
+            '({ state: document.readyState, script: Boolean(window.DexerionSuggestions), rows: document.querySelectorAll(".dex-suggestion").length })'),
+        };
+      }).catch(() => null);
+      console.error('Address-suggestion fixture state:', probe);
+      throw err;
+    }
     const popup = await overlay();
     expect(popup).toMatchObject({ windowCount: 1, top: true });
     const field = await address.boundingBox();
