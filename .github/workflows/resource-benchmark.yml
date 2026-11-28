@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/resource-benchmark.yml'
       - 'code/build/scripts/bench-resources.cjs'
+      - 'code/build/scripts/*resource-startup*.cjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +23,7 @@ jobs:
     env:
       RELEASE_VERSION: '1.0.0-benchmark'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      DEX_RESOURCE_STARTUP_PHASES: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +50,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node --test candidate/code/build/scripts/test-resource-startup.cjs
+          node candidate/code/build/scripts/instrument-resource-startup.cjs baseline candidate
           for revision in baseline candidate; do
             echo "::group::Build $revision"
             (
