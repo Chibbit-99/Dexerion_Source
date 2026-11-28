@@ -22,9 +22,9 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 
 ## First-run onboarding
 
-- [ ] Automatically show a short setup tour to every profile that has never seen it, including existing profiles. Remember completion or Skip so it does not reopen automatically; let people replay it from Settings.
-- [ ] Keep the complete setup under one minute. Show Dexerion’s distinctive features and let people try or configure them, including how to enable sidebar tools and choose Inline or Icon / popup. Leave features off unless the person opts in.
-- [ ] Make the tour and related setup screens clean and scTerra-inspired, with Dexerion’s own typography, accent colours, and visual identity. Check Light and Dark mode, keyboard navigation, and narrow layouts on Windows and Linux.
+- [x] Automatically show a short setup tour to every profile that has never seen it, including existing profiles. Remember completion or Skip so it does not reopen automatically; let people replay it from Settings.
+- [x] Implement a three-step tour designed to take under one minute. It previews appearance, lets people opt into sidebar tools and choose Inline or Icon / popup, and introduces tab pins and shortcuts. See the [cross-platform desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46115688397) and [installed package](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46115688355) runs.
+- [ ] Manually time the full tour and review Light/Dark appearance, keyboard use, and small layouts on Windows and Linux. Automated tests cover a compact layout, focus movement, live light/dark preview, and Skip/replay across restarts.
 
 ## Browser features verified in the desktop app
 
