@@ -118,18 +118,27 @@ test('installed registration leaves UserChoice intact and still handles first an
     const localFile = path.join(profile, 'launch fixture.html');
     const localUrl = pathToFileURL(localFile).href;
     fs.writeFileSync(localFile, '<title>Local HTML launch fixture</title><main>Ready</main>');
-    await app.evaluate(({ app }, localPath) => {
+    const primaryPaths = await app.evaluate(({ app }, localPath) => {
       app.dexNativeTestHandoffs = [];
-      app.on('second-instance', (_event, args) => {
-        app.dexNativeTestHandoffs.push(args.filter(arg => arg === localPath || String(arg).startsWith('http://127.0.0.1:')));
+      app.on('second-instance', (_event, args, cwd) => {
+        app.dexNativeTestHandoffs.push({ cwd, profileArg: args.find(arg => arg.startsWith('--user-data-dir=')),
+          urls: args.filter(arg => arg === localPath || String(arg).startsWith('http://127.0.0.1:')) });
       });
+      return { userData: app.getPath('userData'), cwd: process.cwd() };
     }, localFile);
-    const secondaryExit = await sendSecondInstance(profile, [origin + second, localFile, origin + third]);
+    const secondaryExit = await sendSecondInstance(primaryPaths.userData, [origin + second, localFile, origin + third]);
     // A secondary process's numeric exit code is not the delivery API.
     // Diagnose it, but verify the original process actually got the argv.
     console.log('Secondary process status:', JSON.stringify(secondaryExit));
-    await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flat()))
-      .toEqual([origin + second, localFile, origin + third]);
+    try {
+      await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flatMap(handoff => handoff.urls)))
+        .toEqual([origin + second, localFile, origin + third]);
+    } finally {
+      const handoffs = await app.evaluate(({ app }) => app.dexNativeTestHandoffs);
+      console.log('Native handoff paths:', JSON.stringify({ primary: { requestedProfile: profile, ...primaryPaths },
+        secondaryRequested: { profile: primaryPaths.userData, cwd: path.dirname(executable) },
+        callbacks: handoffs.length, handoffs }));
+    }
     expect(Number.isInteger(secondaryExit.code)).toBe(true);
     await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
     await expect.poll(active).toBe(origin + third);
