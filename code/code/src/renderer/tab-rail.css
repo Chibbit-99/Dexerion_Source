@@ -15,13 +15,7 @@ body.vertical #tabstrip.rail-open .gchip :is(.gnm,.gct,.gstate) { transition:non
 #rail-head button { display:grid; place-items:center; width:29px; height:29px; padding:0; color:var(--fg2); background:transparent; border:1px solid transparent; }
 #rail-head button:hover, #rail-head button[aria-pressed="true"], #rail-head button[aria-expanded="true"] { color:var(--fg); background:var(--hover); border-color:var(--hair); }
 body.vertical #tabstrip.rail-collapsed #rail-head { justify-content:center; padding-inline:0; }
-body.vertical #tabstrip.rail-collapsed :is(#rail-label,#rail-settings-btn) { display:none; }
-#rail-settings { flex:0 1 auto; max-height:45vh; overflow:auto; padding:8px; margin-bottom:6px; display:grid; gap:6px; background:var(--field); border:1px solid var(--hair); border-radius:var(--r-md); }
-#rail-settings[hidden] { display:none; }
-#rail-settings label { display:flex; flex-direction:column; gap:3px; color:var(--fg2); font-size:11px; }
-#rail-settings label.rail-check { flex-direction:row; align-items:center; gap:5px; }
-#rail-settings :is(select,input[type=number]) { min-width:0; width:100%; font-size:11px; color:var(--fg); background:var(--bg); border:1px solid var(--hair2); border-radius:var(--r-xs); padding:4px; }
-#rail-settings-status { margin:0; color:var(--warn); font-size:11px; }
+body.vertical #tabstrip.rail-collapsed #rail-label { display:none; }
 body.vertical #tabstrip #rail-timer, body.vertical #tabstrip #rail-tasks {
   flex:0 1 auto; max-height:min(29vh,230px); margin-top:4px; border-top-color:var(--hair);
 }

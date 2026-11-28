@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'code/build/e2e/tab-sidebar.spec.js'
+      - 'code/build/e2e/sidebar-settings.js'
+      - 'code/build/e2e/bookmark-bar.spec.js'
       - 'code/build/e2e/sidebar-tools.spec.js'
       - 'code/build/scripts/test-sidebar-tools.js'
       - 'code/build/e2e/pinned-tabs.spec.js'
@@ -40,10 +42,10 @@ jobs:
       - run: node --test scripts/test-tab-rail.js scripts/test-pinned-tabs.js scripts/test-sidebar-tools.js scripts/test-adaptive-power.js
       - name: Exercise the desktop UI on Ubuntu
         if: runner.os == 'Linux'
-        run: xvfb-run -a npx playwright test e2e/tab-sidebar.spec.js e2e/pinned-tabs.spec.js e2e/sidebar-tools.spec.js
+        run: xvfb-run -a npx playwright test e2e/tab-sidebar.spec.js e2e/pinned-tabs.spec.js e2e/sidebar-tools.spec.js e2e/bookmark-bar.spec.js
       - name: Exercise the desktop UI on Windows
         if: runner.os == 'Windows'
-        run: npx playwright test e2e/tab-sidebar.spec.js e2e/pinned-tabs.spec.js e2e/sidebar-tools.spec.js
+        run: npx playwright test e2e/tab-sidebar.spec.js e2e/pinned-tabs.spec.js e2e/sidebar-tools.spec.js e2e/bookmark-bar.spec.js
 
   debian:
     name: Tab sidebar on Debian 12
@@ -62,4 +64,4 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node --test scripts/test-tab-rail.js scripts/test-pinned-tabs.js scripts/test-sidebar-tools.js scripts/test-adaptive-power.js
       - name: Exercise the desktop UI on Debian
-        run: xvfb-run -a npx playwright test e2e/tab-sidebar.spec.js e2e/pinned-tabs.spec.js e2e/sidebar-tools.spec.js
+        run: xvfb-run -a npx playwright test e2e/tab-sidebar.spec.js e2e/pinned-tabs.spec.js e2e/sidebar-tools.spec.js e2e/bookmark-bar.spec.js

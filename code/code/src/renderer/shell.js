@@ -462,11 +462,11 @@ function updateChromeRest(s) {
   const dacc = $('#dmenu-acc');
   if (dacc) dacc.textContent = `${an}${s.defaultAccountId === (s.account && s.account.id) ? ' (default)' : ''}`;
   updateBookmarkStar(act);
-  // bookmarks bar — hidden when the setting is off or the bar is empty, so an
-  // empty bar never leaves a dead strip under the toolbar.
+  // When enabled, show the bar even if empty, with a way to find older
+  // bookmarks that were saved to Other bookmarks.
   const bar = $('#bookmarkbar');
   const barItems = (s.bookmarks && s.bookmarks.roots && s.bookmarks.roots.bar) || [];
-  bar.style.display = (s.bookmarksBar && barItems.length) ? 'flex' : 'none';
+  bar.style.display = s.bookmarksBar ? 'flex' : 'none';
   bar.innerHTML = '';
   // No cap: every bookmark on the bar (it scrolls horizontally when it overflows).
   for (const b of barItems) {
@@ -474,6 +474,13 @@ function updateChromeRest(s) {
     a.title = b.url;
     a.onclick = () => window.dexerion.invoke('dex:navigate', s.active, b.url);
     bar.appendChild(a);
+  }
+  if (!barItems.length) {
+    const manage = document.createElement('a');
+    manage.href = 'dexerion://bookmarks';
+    manage.textContent = 'Manage bookmarks';
+    manage.onclick = e => { e.preventDefault(); window.dexerion.invoke('dex:new-tab', manage.href, false); };
+    bar.appendChild(manage);
   }
   // extensions toolbar — real action icons, cached per session
   const eb = $('#extbar'); eb.innerHTML = '';
@@ -872,7 +879,7 @@ function toggleBookmark() {
   btn.title = nowMarked ? 'Remove this bookmark' : 'Bookmark this page';
   if (S.bookmarks && S.bookmarks.roots) {
     if (nowMarked) {
-      S.bookmarks.roots.other.unshift({ id: 'tmp' + Date.now(), title: act.title, url, at: Date.now() });
+      S.bookmarks.roots[S.bookmarksBar ? 'bar' : 'other'].unshift({ id: 'tmp' + Date.now(), title: act.title, url, at: Date.now() });
     } else {
       for (const k of Object.keys(S.bookmarks.roots)) {
         S.bookmarks.roots[k] = (S.bookmarks.roots[k] || []).filter(b => b.url !== url);
@@ -882,7 +889,7 @@ function toggleBookmark() {
   (nowMarked
     // The tab's favicon (page-favicon-updated) travels along so main can
     // inline the site icon onto the bookmark record for the start page grid.
-    ? window.dexerion.invoke('dex:bookmark-add', { title: act.title, url, favicon: act.favicon })
+    ? window.dexerion.invoke('dex:bookmark-add', { title: act.title, url, favicon: act.favicon, folder: S.bookmarksBar ? 'bar' : 'other' })
     : window.dexerion.invoke('dex:bookmark-remove', url)
   ).catch(() => {});
 }
@@ -1533,6 +1540,7 @@ async function initializeSidebar() {
   const railModule = window.DexTabRail || await restoreSidebarModule('DexTabRail', 'tab-rail.js');
   if (!railModule) throw new Error('Tab sidebar controls could not be reloaded.');
   const tabRail = railModule.mount(document, window, reportChrome);
+  window.DexSidebarRailSettings = { read: tabRail.read, apply: tabRail.apply };
   const toolsModule = window.DexSidebarTools || await restoreSidebarModule('DexSidebarTools', 'sidebar-tools.js');
   if (!toolsModule) throw new Error('Sidebar tools could not be reloaded.');
   window.DexSidebarToolSettings = toolsModule.mount(document, window, tabRail, {

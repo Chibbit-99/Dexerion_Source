@@ -3765,6 +3765,39 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return st;
   }
 
+  ipcMain.handle('dex:sidebar-settings', async (e, patch = null) => {
+    const st = parityPage(e, 'settings');
+    const { defaults } = require('../renderer/tab-rail');
+    const { catalog } = require('../renderer/sidebar-tools');
+    const sender = st.win.webContents;
+    if (patch !== null) {
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).length !== 1)
+        throw new Error('Invalid sidebar setting.');
+      let toggle, updates;
+      if (patch.rail && typeof patch.rail === 'object' && !Array.isArray(patch.rail)) {
+        toggle = 'DexSidebarRailSettings';
+        updates = Object.fromEntries(Object.entries(patch.rail).filter(([key, value]) => {
+          if (!Object.hasOwn(defaults, key)) return false;
+          if (key === 'railMode') return ['auto', 'expanded', 'compact'].includes(value);
+          if (key === 'railAnimate') return typeof value === 'boolean';
+          return typeof value === 'number' && Number.isFinite(value);
+        }));
+      } else if (patch.tools && typeof patch.tools === 'object' && !Array.isArray(patch.tools)) {
+        toggle = 'DexSidebarToolSettings';
+        updates = Object.fromEntries(catalog.flatMap(({ id }) => ['off', 'inline', 'popup'].includes(patch.tools[id]) ? [[id, patch.tools[id]]] : []));
+      }
+      if (!toggle || !Object.keys(updates).length) throw new Error('Invalid sidebar setting.');
+      // The fixed shell bridge reuses the same device preferences as the rail
+      // pin and setup tour. Only allowlisted finite/enum values cross it.
+      const ok = await sender.executeJavaScript('window.' + toggle + '?.apply(' + JSON.stringify(updates) + ')');
+      if (!ok) throw new Error('Could not save the sidebar setting.');
+    }
+    const current = await sender.executeJavaScript(
+      '({ rail: window.DexSidebarRailSettings?.read(), tools: window.DexSidebarToolSettings?.read() })');
+    if (!current?.rail || !current.tools) throw new Error('Sidebar settings are not ready yet.');
+    return { ...current, catalog: catalog.map(({ id, title }) => ({ id, title })) };
+  });
+
   ipcMain.handle('dex:onboarding-open', e => openOnboarding(parityPage(e, 'settings')));
   ipcMain.handle('dex:onboarding-state', async e => {
     const st = parityPage(e, 'onboarding');
@@ -5458,7 +5491,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const hint = bm && typeof bm.favicon === 'string' ? bm.favicon : '';
     // A data-URL hint stores as-is; a remote URL is resolved out of band and
     // patched onto the record when it lands.
-    A.bookmarks.roots.other.unshift(Object.assign(
+    const folder = bm.folder === 'bar' && chromeSender(e).shell ? 'bar' : 'other';
+    A.bookmarks.roots[folder].unshift(Object.assign(
       { id: 'b' + Date.now(), title: bm.title, url: bm.url, at: Date.now() },
       /^data:image\//i.test(hint) ? { favicon: hint } : {}
     ));
