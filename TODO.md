@@ -11,7 +11,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [x] Pass Electron sidebar tests for pinning, mode and width preferences, hover and persistence on Windows and Ubuntu 24.04. See the [desktop run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46092108231).
 - [ ] Verify keyboard and drag behavior, rapid pointer crossings, touch, and narrow windows manually on Windows, Ubuntu and Debian.
 - [ ] Continue the scTerra-inspired UI pass for navigation, menus, library and Settings. Use clean hierarchy and familiar placement, while retaining Dexerion’s accent, type, icons and branding.
-- [ ] Install and test the actual Debian/Ubuntu `.deb` and Windows installer. Check first launch, default-browser integration, update and uninstall behavior, and profile preservation.
+- [x] Install and launch the actual Windows NSIS installer and `.deb` on Ubuntu 24.04 and Debian 12. The sidebar smoke test passed on all three in the [artifact-only installer run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46100607206).
+- [ ] Verify normal desktop launch and default-browser integration (including KDE/Wayland), AppImage launch, upgrade, uninstall, and profile preservation.
 - [ ] Measure cold start, idle RAM, RAM with 1 and 10 tabs, and packaged disk size against the previous build on both platforms. Add measured regression limits.
 - [ ] Check High DPI, light/dark, low screen resolutions, and native dialogs on both platforms.
 
