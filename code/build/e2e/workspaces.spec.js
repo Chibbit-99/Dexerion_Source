@@ -214,6 +214,8 @@ test('workspaces can be renamed or safely removed without closing or waking thei
     run = await launchDexerion({ attempts: 1, profile });
     await expect.poll(active).toBe(base + '/current');
     await expect.poll(() => hits.slice()).toEqual(['/current']);
+    // The request arrives before Chromium has committed its main-frame URL.
+    await expect.poll(currentPageId).toEqual(expect.any(Number));
   }
   async function restart() {
     await run.app.close();
