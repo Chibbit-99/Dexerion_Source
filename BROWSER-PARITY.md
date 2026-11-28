@@ -19,6 +19,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
 | Address shortcuts | Settings → Search → Address shortcuts. Add a profile-specific `!docs` to open a saved URL or `!find words` to search a chosen site. Matching suggestions stay local until submitted. No entries are enabled by default, and ordinary typing, URLs, and private windows are unchanged. |
+| Download routing by file type | Settings → Downloads. Add one optional extension and select its folder with the native picker. Unmatched types or unavailable folders use the usual destination. Rules are per account; normal download history is still shared. Private windows still deny downloads. |
 | JSON tree | Open a JSON response normally, then Browser menu → View JSON tree. Fold branches in the current tab, see the unchanged text Chromium was displaying with **Raw**, or return to Chromium’s controls with **Original page**. If Chromium’s built-in Pretty print was enabled, turn it off before opening the tree to inspect the original spellings. Oversized, deeply nested, ambiguous or invalid responses stay as they are. Nothing is re-fetched. |
 | Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source. Reader preferences for size, spacing, width and appearance are saved per account. **System at launch** uses the OS preference at startup. |
 | Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
@@ -30,6 +31,8 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Page zoom, print, fullscreen, and HTML or MHTML save | Browser menu and standard shortcuts |
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
+Address shortcuts and single-rule download routing were [verified in installed builds](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46151191595) on Windows, Ubuntu 24.04, and Debian 12 ([PR #78](https://github.com/Chibbit-99/Dexerion_Source/pull/78)).
+
 These changes avoid new runtime dependencies or persistent background services. Features like split view reuse existing tab renderers rather than creating another duplicate view. The palette searches tab metadata only, so it does not wake sleeping tabs. Reader extracts a bounded text snapshot on request and uses Dexerion's existing vendored Readability. Snapshots are kept only in memory (up to 25), and restore uses the original URL when it is still available. Tracking uses a small built-in list, not a comprehensive ad-blocking engine. No RAM, startup, or installer-size improvement is claimed without measurement.
 
 scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it to the available layout. Dexerion independently extends that idea to multiple tools and defaults the tool dock to empty.
@@ -40,7 +43,7 @@ This is not full scTerra parity. Areas still needing implementation or behavior-
 
 - **Windows and tabs:** reusable isolated containers, scheduling, adjustable or persistent split pairs, a horizontal tab strip, recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, link hints, link previews, installed web apps, reading position, native PDF reader parity, highlights, and page monitoring.
-- **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
+- **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), multiple download routing rules, separate normal-account download history, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, popup exceptions beyond blocking separate windows, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, same-document sign-in saving, native playback controls, two-factor codes, update/rollback UX, release testing and macOS packaging.
 
 The known intermittent black screen that can occur without opening a menu remains tracked in [TODO.md](TODO.md). A passing synthetic test does not identify that cause.
