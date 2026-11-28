@@ -13,6 +13,7 @@ const parity = require('./browser-parity');
 const autoplay = require('./autoplay');
 const pinnedTabs = require('./pinned-tabs');
 const workspaceTabs = require('./workspaces');
+const splitView = require('./split-view');
 const { appearancePatch } = require('./appearance');
 const { TOUR_URL, needsOnboarding, isOnboardingUrl, tourToolPatch, onboardingPatch } = require('./onboarding');
 // ---------- B3: lazy main-process AI/module stack ----------
@@ -345,21 +346,31 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // Derive active-page visibility from the window/surface state, not from the
   // last IPC that happened to toggle this particular tab. A resize, activation,
   // navigation, or restore can all repair a missing view without forcing a reload.
+  function isPresented(st, id) {
+    return st.active === id || Boolean(st.split?.includes(id));
+  }
   function syncActivePage(st, visible, detachWhenHidden = true) {
-    const view = st.tabs.get(st.active)?.view;
-    if (!view || view.webContents.isDestroyed()) return;
     const searchDetach = st.searchOpen && Number(BUDGETS.searchPageDetach) !== 0 && process.env.DEX_SEARCH_DETACH !== 'off';
     const shouldShow = visible && !st.commandPaletteOpen && !searchDetach;
     const content = st.win.contentView;
-    const attached = content.children.includes(view);
-    if (shouldShow) {
-      if (!attached) content.addChildView(view);
-      if (!view.getVisible()) view.setVisible(true);
-    } else {
-      if (attached && (detachWhenHidden || searchDetach || st.commandPaletteOpen)) content.removeChildView(view);
-      if (view.getVisible()) view.setVisible(false);
-    }
+    const pair = st.split;
+    if (pair) st.syncingSplitViews = true;
+    try {
+      for (const id of pair || [st.active]) {
+        const view = st.tabs.get(id)?.view;
+        if (!view || view.webContents.isDestroyed()) continue;
+        const attached = content.children.includes(view);
+        if (shouldShow) {
+          if (!attached) content.addChildView(view);
+          if (!view.getVisible()) view.setVisible(true);
+        } else {
+          if (attached && (detachWhenHidden || searchDetach || st.commandPaletteOpen)) content.removeChildView(view);
+          if (view.getVisible()) view.setVisible(false);
+        }
+      }
+    } finally { if (pair) st.syncingSplitViews = false; }
   }
+
   function setWindowViewsVisible(winId, visible) {
     const st = windows.get(winId); if (!st) return;
     const detachLev = Number(BUDGETS.tabDetachOnMinimize) !== 0 && process.env.DEX_TAB_DETACH !== 'off';
@@ -373,7 +384,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!visible && !windowHidden) return;
     const canDetach = detachLev;
     for (const [tid, t] of st.tabs) {
-      if (!t || !t.view || tid === st.active) continue;
+      if (!t || !t.view || isPresented(st, tid)) continue;
       if (canDetach) detachView(winId, t.view);
       else { try { t.view.setVisible(false); } catch {} }
     }
@@ -976,6 +987,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const state = { id, win, accountId: aid, tabs: new Map(), order: [], active: null, groups: new Map(), aiOpen: false, searchOpen: false, aiRequestId: null, aiRequestChatId: null, memNotice: null, memNoticeMutedUntil: 0, preview: Boolean(opts.preview), skin: opts.skin || '', inspector: { open: false, dock: 'bottom', tabId: null, win: null }, htmlFullscreen: false, htmlFullscreenTab: null, fsRestore: null, fsHealTimer: null, commandPaletteOpen: false, optionsMenu: null, previewMode: opts.skin ? mode : null };
     const workspaceRestore = workspaceTabs.readWorkspaces(saved);
     state.workspaces = workspaceRestore.workspaces;
+    state.split = null; // Presentation-only; never persisted or restored.
     state.activeWorkspace = workspaceRestore.activeWorkspace;
     windows.set(id, state);
     win.on('resize', () => layoutSoon(id));
@@ -1544,6 +1556,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
 
   function activateTab(winId, tabId) {
     const st = windows.get(winId); if (!st || !workspaceTabs.belongs(st, st.tabs.get(tabId))) return;
+    if (st.split && !st.split.includes(tabId)) clearSplit(st, tabId);
     // Switching away from the video-fullscreen tab drops fullscreen first (like
     // Chrome): the outgoing tab's element exits and the window/chrome restore
     // before the next tab takes the view slot.
@@ -1568,7 +1581,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (!cur.view) { wakeTab(winId, tabId, false); needLoad = true; }
     }
     for (const [id, t] of st.tabs) {
-      if (id !== tabId && t.view) detachView(winId, t.view);
+      if (id !== tabId && !st.split?.includes(id) && t.view) detachView(winId, t.view);
     }
     st.active = tabId;
     st.workspaces.get(st.activeWorkspace).lastTab = tabId;
@@ -1611,7 +1624,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function sleepTabNow(st, t) {
     // Never tear down the video-fullscreen tab: its page state (element
     // fullscreen) dies with the view and the window would lose its exit path.
-    if (st.htmlFullscreen && st.htmlFullscreenTab === t.id) return;
+    if ((st.htmlFullscreen && st.htmlFullscreenTab === t.id) || st.split?.includes(t.id)) return;
     try { st.win.contentView.removeChildView(t.view); } catch {}
     try { t.view.webContents.close(); } catch {}
     t.view = null;
@@ -1628,7 +1641,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         let audible = false;
         try { audible = Boolean(t.view && t.view.webContents.isCurrentlyAudible()); } catch {}
         const decision = shouldSleepTab({
-          active: id === st.active,
+          active: isPresented(st, id),
           loading: Boolean(t.loading),
           lazy: Boolean(t.lazy),
           sleeping: Boolean(t.sleeping),
@@ -1710,7 +1723,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         out.push({
           winId: st.id, tabId: id, url: t.url, pid,
           memMB: pid ? (snap.pidMB.get(pid) || 0) : 0,
-          active: id === st.active, loading: Boolean(t.loading), lazy: Boolean(t.lazy),
+          active: isPresented(st, id), loading: Boolean(t.loading), lazy: Boolean(t.lazy),
           sleeping: Boolean(t.sleeping), hasView: Boolean(t.view), audible,
           lastActive: t.lastActive || 0,
         });
@@ -1785,7 +1798,13 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
 
   function closeTab(winId, tabId) {
     const st = windows.get(winId); if (!st || !st.tabs.has(tabId)) return;
-    if (st.active === tabId) closeOptionsMenu(st);
+    const otherPane = splitPeer(st, tabId);
+    let focusOther = false;
+    if (otherPane && st.active === tabId) {
+      try { focusOther = st.tabs.get(tabId)?.view?.webContents.isFocused(); } catch {}
+    }
+    if (otherPane) clearSplit(st, otherPane);
+    if (otherPane || st.active === tabId) closeOptionsMenu(st);
     // Closing the video-fullscreen tab must restore the window first: the
     // leave event dies with the webContents below, and without this the
     // window would stay borderless with no taskbar.
@@ -1807,8 +1826,12 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     sweepGroups(st); // drop groups left with no members
     if (st.active === tabId) {
       const visible = workspaceTabs.visibleIds(st);
-      ensureWorkspaceTab(st, visible.includes(t.onboardingReturnId) ? t.onboardingReturnId : visible.at(-1));
-    } else pushState(winId);
+      ensureWorkspaceTab(st, otherPane || (visible.includes(t.onboardingReturnId) ? t.onboardingReturnId : visible.at(-1)));
+      if (focusOther) focusSplitPage(st);
+    } else {
+      if (otherPane) layout(winId);
+      pushState(winId);
+    }
     nowPlaying.sync(st);
     persistSoon();
   }
@@ -1836,6 +1859,62 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return last || null;
   }
 
+  function splitPeer(st, id) {
+    return st?.split?.includes(id) ? st.split.find(other => other !== id) : null;
+  }
+
+  function clearSplit(st, keep = st.active) {
+    if (!st.split) return false;
+    const previous = st.split;
+    st.split = null;
+    for (const id of previous) {
+      const view = st.tabs.get(id)?.view;
+      if (id !== keep && view) detachView(st.id, view);
+    }
+    return true;
+  }
+
+  function splitSurfaceAvailable(st) {
+    return !st.preview && !st.htmlFullscreen && !st.searchOpen && !st.inspector?.open
+      && !snipState.has(st.id) && !reportOverlayState.has(st.id) && !siteOverlayState.has(st.id);
+  }
+
+  function splitCandidate(st, id) {
+    return id !== st.active && workspaceTabs.belongs(st, st.tabs.get(id))
+      && splitView.readyToSplit(st.tabs.get(id)) && splitView.readyToSplit(st.tabs.get(st.active));
+  }
+
+  function startSplit(st, id) {
+    if (st.split || !splitSurfaceAvailable(st) || st.commandPaletteOpen || !splitCandidate(st, id)
+        || !splitView.splitRects(reportOverlayBounds(st))) return false;
+    closeSuggest(st.id);
+    closeOptionsMenu(st);
+    st.split = [st.active, id];
+    layout(st.id);
+    pushState(st.id);
+    return Boolean(st.split);
+  }
+
+  function focusSplitPage(st) {
+    try { if (st.win.isVisible() && !st.win.isMinimized() && !st.commandPaletteOpen) st.tabs.get(st.active)?.view?.webContents.focus(); } catch {}
+  }
+
+  function selectSplitPane(st, id) {
+    if (!st?.split?.includes(id) || st.active === id || st.syncingSplitViews || st.commandPaletteOpen
+        || st.win.isDestroyed() || !st.win.isVisible() || st.win.isMinimized()) return;
+    const view = st.tabs.get(id)?.view;
+    if (view?.getVisible()) activateTab(st.id, id);
+  }
+
+  function brokenSplitPane(st, id) {
+    const peer = splitPeer(st, id);
+    if (!peer) return;
+    const changeFocus = st.active === id;
+    clearSplit(st, peer);
+    if (changeFocus) activateTab(st.id, peer);
+    else { layout(st.id); pushState(st.id); }
+  }
+
   function layout(winId) {
     const st = windows.get(winId); if (!st) return;
     try {
@@ -1856,14 +1935,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         width: Math.max(0, b.width - rail - (fs ? 0 : (st.aiOpen ? aiSidebarWidth(st, b.width) : 0))),
         height: Math.max(0, b.height - top),
       });
+      const pair = st.split;
+      const panes = pair && splitSurfaceAvailable(st) ? splitView.splitRects(page) : null;
+      const endedSplit = pair && !panes && clearSplit(st);
       // A slept tab has no view (and a destroyed one throws): skip it per-tab so
       // one dead entry can never abort positioning for the tabs after it.
       for (const [id, t] of st.tabs) {
         if (!t || !t.view) continue;
         try {
-          if (id === st.active) {
-            t.view.setBounds(page);
-          } else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
+          const pane = panes && panes[pair.indexOf(id)];
+          if (pane) t.view.setBounds(pane);
+          else if (id === st.active) t.view.setBounds(page);
+          else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
         } catch {}
       }
       const visible = st.win.isVisible() && !st.win.isMinimized();
@@ -1909,6 +1992,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       repositionSuggest(st);
       positionOptionsMenu(st, b);
+      if (endedSplit) pushState(winId);
     } catch {}
   }
 
@@ -1981,6 +2065,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function enterHtmlFullscreen(winId, tabId) {
     const st = windows.get(winId); if (!st || st.win.isDestroyed()) return;
     if (st.htmlFullscreen && st.htmlFullscreenTab === tabId) return;
+    if (st.split?.includes(tabId) && st.active !== tabId) activateTab(winId, tabId);
     clearCredentialChoice(st);
     if (!st.htmlFullscreen) {
       // One snapshot per fullscreen run: a window that was maximised comes
@@ -2797,14 +2882,19 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const request = suggestRequests.get(winId);
       if (request && !request.tab && windows.get(winId)?.active === tabId) closeSuggest(winId);
     }
+    wc.on('focus', () => selectSplitPane(windows.get(winId), tabId));
     wc.on('before-mouse-event', (_ev, mouse) => {
-      if (mouse?.type === 'mouseDown') leaveOmnibox();
+      if (mouse?.type === 'mouseDown') {
+        selectSplitPane(windows.get(winId), tabId);
+        leaveOmnibox();
+      }
       if (mouse?.type === 'mouseDown' || mouse?.type === 'mouseWheel') closeShellSuggestions();
     });
     wc.on('before-input-event', (ev, input) => {
       if (!input) return;
       const st = windows.get(winId);
       if (input.type === 'keyDown') {
+        selectSplitPane(st, tabId);
         closeShellSuggestions();
         if (st?.active === tabId) closeOptionsMenu(st);
       }
@@ -2884,7 +2974,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     };
     wc.once('destroyed', () => {
       clearWatchdog();
-      clearTabCredentials(windows.get(winId), wc);
+      const st = windows.get(winId);
+      clearTabCredentials(st, wc);
+      if (st && !st.win.isDestroyed()) brokenSplitPane(st, tabId);
     });
     function markFailure(kind, target) {
       const tab = currentTab();
@@ -2892,6 +2984,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       clearWatchdog();
       awaitingDocument = false;
       tabPatch(winId, tabId, { failure: { kind, target }, stalledNavigation: false, loading: false });
+      brokenSplitPane(windows.get(winId), tabId);
     }
     wc.on('did-start-navigation', (event, oldUrl, oldInPlace, oldMainFrame) => {
       const url = event.url ?? oldUrl;
@@ -3492,7 +3585,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const visible = workspaceTabs.visibleIds(st);
     const groupIds = new Set(visible.map(id => st.tabs.get(id)?.groupId).filter(Boolean));
     return {
-      winId, active, activeWorkspace: st.activeWorkspace,
+      winId, active, activeWorkspace: st.activeWorkspace, split: st.split ? [...st.split] : null,
       workspaces: [...st.workspaces.values()].map(({ id, name }) => ({ id, name })),
       memNotice: st.memNotice ? { ...st.memNotice } : null,
       navigationWaiting: Boolean(st.tabs.get(active)?.stalledNavigation),
@@ -4179,6 +4272,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function selectWorkspace(st, workspace, preferred) {
     if (!st.workspaces.has(workspace)) return false;
     if (st.activeWorkspace === workspace && !preferred) return true;
+    if (st.activeWorkspace !== workspace) clearSplit(st);
     if (st.inspector?.open && !workspaceTabs.belongs(st, st.tabs.get(st.inspector.tabId), workspace)) closeInspector(st.id);
     st.activeWorkspace = workspace;
     ensureWorkspaceTab(st, preferred);
@@ -4198,6 +4292,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const tab = st.tabs.get(id);
     if (!workspaceTabs.belongs(st, tab) || tab.pinned || !st.workspaces.has(workspace)
         || st.activeWorkspace === workspace) return false;
+    const endedSplit = st.split?.includes(id) && clearSplit(st);
     const ordinary = workspaceTabs.visibleIds(st).filter(other => !st.tabs.get(other)?.pinned);
     const index = ordinary.indexOf(id);
     const adjacent = ordinary[index + 1] || ordinary[index - 1];
@@ -4208,7 +4303,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     st.order.push(id);
     sweepGroups(st);
     if (st.active === id) ensureWorkspaceTab(st, adjacent);
-    else pushState(st.id);
+    else { if (endedSplit) layout(st.id); pushState(st.id); }
     persistSoon();
     return true;
   }
@@ -4237,11 +4332,13 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const st = parityShell(e);
     if (!workspaceTabs.rehomeWorkspace(st, id)) return { error: 'That workspace cannot be removed.' };
     if (st.activeWorkspace === id) {
+      const endedSplit = clearSplit(st);
       // The selected tab joined Main. Keep its live native view in place;
       // there is no reason to touch a cold tab just to update the label.
       st.activeWorkspace = workspaceTabs.DEFAULT_ID;
       if (workspaceTabs.belongs(st, st.tabs.get(st.active))) {
         st.workspaces.get(workspaceTabs.DEFAULT_ID).lastTab = st.active;
+        if (endedSplit) layout(st.id);
         pushState(st.id);
       } else ensureWorkspaceTab(st);
     } else pushState(st.id);
@@ -4249,6 +4346,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return { ok: true };
   });
 
+  ipcMain.handle('dex:split-exit', e => {
+    const st = parityShell(e);
+    if (!clearSplit(st)) return false;
+    closeSuggest(st.id);
+    closeOptionsMenu(st);
+    layout(st.id);
+    pushState(st.id);
+    focusSplitPage(st);
+    return true;
+  });
   ipcMain.handle('dex:close-tab', (e, tabId) => {
     const { st } = needChrome(e);
     const id = tabId || st.active;
@@ -4280,6 +4387,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const otherVisible = () => pinnedTabs.closeOtherIds(st, id).filter(other => workspaceTabs.belongs(st, st.tabs.get(other)));
     const menu = Menu.buildFromTemplate([
       { label: tab.pinned ? 'Unpin tab' : 'Pin tab', click: () => setTabPinned(st, id, !tab.pinned) },
+      ...(!st.split && id !== st.active ? [{
+        label: 'Split with current tab',
+        enabled: splitSurfaceAvailable(st) && splitCandidate(st, id) && Boolean(splitView.splitRects(reportOverlayBounds(st))),
+        click: () => startSplit(st, id),
+      }] : []),
       ...(destinations.length ? [{ label: 'Move to workspace', submenu: destinations.map(w => ({
         label: w.name.replaceAll('&', '&&'), click: () => moveToWorkspace(st, id, w.id),
       })) }] : []),
@@ -6632,7 +6744,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const rec = st?.optionsMenu;
     if (!rec) return;
     st.optionsMenu = null;
-    try { rec.pageContents?.off('before-mouse-event', rec.onPagePress); } catch {}
+    for (const wc of rec.pageContents) { try { wc.off('before-mouse-event', rec.onPagePress); } catch {} }
     try { st.win.contentView.removeChildView(rec.view); } catch {}
     try { rec.view.webContents.close(); } catch {}
     try {
@@ -6669,15 +6781,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     view.setVisible(false);
     const rec = {
       view, ready: false,
-      pageContents: st.tabs.get(st.active)?.view?.webContents,
-      // Do not register a per-mouse-move listener on every ordinary tab.
-      // Only the page currently beneath an open menu needs this callback.
+      pageContents: (st.split || [st.active]).map(id => st.tabs.get(id)?.view?.webContents).filter(Boolean),
+      // Add listeners only to the pages actually beneath an open menu.
       onPagePress: (_event, input) => { if (input.type === 'mouseDown') closeOptionsMenu(st); },
       right: Math.max(6, b.width - Math.round(anchor.x)),
       top: Math.max(0, Math.round(anchor.y) + 5),
     };
     st.optionsMenu = rec;
-    rec.pageContents?.on('before-mouse-event', rec.onPagePress);
+    for (const pageContents of rec.pageContents) pageContents.on('before-mouse-event', rec.onPagePress);
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', ev => ev.preventDefault());
     wc.on('render-process-gone', () => { if (st.optionsMenu === rec) closeOptionsMenu(st); });
@@ -10249,6 +10360,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     try { mediaSourceId = st.win.getMediaSourceId() || ''; } catch {}
     const rec = { view, attach: Boolean(opts && opts.attach), recording: false, mediaSourceId };
     snipState.set(st.id, rec);
+    if (st.split) layout(st.id);
     try { st.win.webContents.send('dex:snip-active', { open: true, recording: false }); } catch {}
     let shown = false;
     let guard = null;
