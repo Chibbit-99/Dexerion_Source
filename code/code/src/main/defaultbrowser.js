@@ -18,38 +18,77 @@ function reg(args) {
   });
 }
 
-async function add(key, name, data, type = 'REG_SZ') {
-  const a = ['add', key];
-  if (name) a.push('/v', name); else a.push('/ve');
-  a.push('/t', type, '/d', data, '/f');
-  await reg(a);
+function registrationEntries(exePath) {
+  if (!exePath) throw new Error('no exe path');
+  const id = `HKCU\\Software\\Classes\\${PROG_ID}`;
+  const cli = `HKCU\\Software\\Clients\\StartMenuInternet\\${CLIENT}`;
+  const cap = cli + '\\Capabilities';
+  return [
+    [id, '', 'Dexerion HTML Document'],
+    [id + '\\DefaultIcon', '', `"${exePath}",0`],
+    [id + '\\shell\\open\\command', '', `"${exePath}" "%1"`],
+    [cli, '', CLIENT],
+    [cli + '\\DefaultIcon', '', `"${exePath}",0`],
+    [cli + '\\shell\\open\\command', '', `"${exePath}"`],
+    [cap, 'ApplicationName', CLIENT],
+    [cap, 'ApplicationDescription', 'Dexerion — standalone Chromium-based desktop web browser.'],
+    [cap, 'ApplicationIcon', `"${exePath}",0`],
+    ...['http', 'https'].map(scheme => [cap + '\\URLAssociations', scheme, PROG_ID]),
+    ...['.htm', '.html', '.xhtml'].map(ext => [cap + '\\FileAssociations', ext, PROG_ID]),
+    [cap + '\\StartMenu', 'StartMenuInternet', CLIENT],
+    ['HKCU\\Software\\RegisteredApplications', CLIENT, `Software\\Clients\\StartMenuInternet\\${CLIENT}\\Capabilities`],
+  ];
+}
+
+// These entries are compiled from the fixed manifest above, never pathname-
+// derived keys. A .reg import is one subprocess instead of one per value.
+function encodeRegistration(entries) {
+  const quote = value => {
+    if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value) || value.length > 33000) {
+      throw new Error('Cannot safely represent registry value');
+    }
+    return '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
+  };
+  let body = '\ufeffWindows Registry Editor Version 5.00\r\n';
+  let previous = '';
+  for (const [key, name, data] of entries) {
+    if (key !== previous) {
+      body += '\r\n[HKEY_CURRENT_USER' + key.slice('HKCU'.length) + ']\r\n';
+      previous = key;
+    }
+    body += (name ? quote(name) : '@') + '=' + quote(data) + '\r\n';
+  }
+  if (body.length > 262144) throw new Error('Registry import exceeds its fixed budget');
+  return Buffer.from(body + '\r\n', 'utf16le');
+}
+
+async function writeBrowserRegistration(exePath, runReg) {
+  const entries = registrationEntries(exePath);
+  try {
+    const payload = encodeRegistration(entries);
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'dexerion-reg-'));
+    try {
+      const file = path.join(dir, 'browser.reg');
+      await fs.writeFile(file, payload, { flag: 'wx', mode: 0o600 });
+      await runReg(['import', file]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 2, retryDelay: 25 }).catch(() => {});
+    }
+  } catch {
+    // Policies or restricted temporary storage can deny importing files.
+    // Repeat the same writes with the already-supported sequential path.
+    for (const [key, name, data] of entries) {
+      await runReg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', data, '/f']);
+    }
+  }
+  return true;
 }
 
 async function registerBrowser(exePath) {
   if (process.platform !== 'win32') throw new Error('Windows only');
-  if (!exePath) throw new Error('no exe path');
-  // ProgId: what opens .html files and http(s) links.
-  await add(`HKCU\\Software\\Classes\\${PROG_ID}`, '', 'Dexerion HTML Document');
-  await add(`HKCU\\Software\\Classes\\${PROG_ID}\\DefaultIcon`, '', `"${exePath}",0`);
-  await add(`HKCU\\Software\\Classes\\${PROG_ID}\\shell\\open\\command`, '', `"${exePath}" "%1"`);
-  // StartMenuInternet client = the "browser" entry Windows lists.
-  const cli = `HKCU\\Software\\Clients\\StartMenuInternet\\${CLIENT}`;
-  await add(cli, '', CLIENT);
-  await add(cli + '\\DefaultIcon', '', `"${exePath}",0`);
-  await add(cli + '\\shell\\open\\command', '', `"${exePath}"`);
-  await add(cli + '\\Capabilities', 'ApplicationName', CLIENT);
-  await add(cli + '\\Capabilities', 'ApplicationDescription', 'Dexerion — standalone Chromium-based desktop web browser.');
-  await add(cli + '\\Capabilities', 'ApplicationIcon', `"${exePath}",0`);
-  for (const scheme of ['http', 'https']) {
-    await add(cli + '\\Capabilities\\URLAssociations', scheme, PROG_ID);
-  }
-  for (const ext of ['.htm', '.html', '.xhtml']) {
-    await add(cli + '\\Capabilities\\FileAssociations', ext, PROG_ID);
-  }
-  await add(cli + '\\Capabilities\\StartMenu', 'StartMenuInternet', CLIENT);
-  await add('HKCU\\Software\\RegisteredApplications', CLIENT,
-    `Software\\Clients\\StartMenuInternet\\${CLIENT}\\Capabilities`);
-  return true;
+  return writeBrowserRegistration(exePath, reg);
 }
 
 async function queryUserChoiceProgId(scheme) {
@@ -101,4 +140,4 @@ function findLaunchUrls(argv) {
   return urls;
 }
 
-module.exports = { registerBrowser, defaultStatus, findLaunchUrls, PROG_ID };
+module.exports = { registerBrowser, defaultStatus, findLaunchUrls, PROG_ID, writeBrowserRegistration };

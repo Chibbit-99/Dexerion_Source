@@ -1,0 +1,107 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { promisify } = require('node:util');
+const { expect, test } = require('@playwright/test');
+const { launchDexerion } = require('./app');
+const { expectedRegistration } = require('./windows-registration-fixture');
+
+const exec = promisify(execFile);
+const executable = process.env.DEX_E2E_PACKAGED_EXECUTABLE;
+test.skip(process.platform !== 'win32' || !executable || process.env.GITHUB_ACTIONS !== 'true',
+  'Uses the disposable installed Windows runner HKCU, never a local developer profile');
+
+async function readValues(rows) {
+  const input = Buffer.from(JSON.stringify(rows.map(([key, name]) => [key, name])), 'utf8').toString('base64');
+  // .NET reads raw values and exact registry types, avoiding reg.exe's
+  // localized output and console codepage for an international install path.
+  const source = `
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $ErrorActionPreference = 'Stop'
+    $items = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${input}')))
+    $values = foreach ($item in $items) {
+      $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey([string]$item[0])
+      $name = [string]$item[1]
+      $value = $null
+      $kind = $null
+      if ($key) {
+        try {
+          if ($key.GetValueNames() -contains $name) {
+            $kind = [string]$key.GetValueKind($name)
+            $value = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+          }
+        } finally { $key.Dispose() }
+      }
+      [pscustomobject]@{ value = $value; kind = $kind }
+    }
+    ConvertTo-Json -InputObject @($values) -Compress
+  `;
+  const script = Buffer.from(source, 'utf16le').toString('base64');
+  const { stdout } = await exec('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', script],
+    { encoding: 'utf8', windowsHide: true });
+  return JSON.parse(stdout.trim());
+}
+
+test('installed registration leaves UserChoice intact and still handles first and later links', async () => {
+  const urlChoice = scheme => 'Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\' + scheme + '\\UserChoice';
+  const fileChoice = extension => 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\' + extension + '\\UserChoice';
+  const choices = [urlChoice('http'), urlChoice('https'), fileChoice('.htm'), fileChoice('.html'), fileChoice('.xhtml')]
+    .flatMap(key => [[key, 'ProgId'], [key, 'Hash']]);
+  const before = await readValues(choices);
+  const seen = new Set();
+  const server = http.createServer((req, response) => {
+    seen.add(req.url);
+    response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+    response.end('<title>Local launch fixture</title><main>Ready</main>');
+  });
+  let run;
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const first = '/first?q=a%20b&src=windows';
+    const second = '/second';
+    const third = '/third?other=2';
+    run = await launchDexerion({ attempts: 1, args: [origin + first] });
+    const { app, win, profile } = run;
+    const invoke = channel => win.evaluate(name => window.dexerion.invoke(name), channel);
+    const active = async () => {
+      const state = await invoke('dex:get-state');
+      return state.tabs.find(tab => tab.id === state.active)?.url;
+    };
+    await expect.poll(() => seen.has(first)).toBe(true);
+    await expect.poll(active).toBe(origin + first);
+    const actualExe = await app.evaluate(({ app }) => app.getPath('exe'));
+    assert.equal(path.resolve(actualExe).toLowerCase(), path.resolve(executable).toLowerCase());
+    const entries = expectedRegistration(actualExe);
+    expect(entries).toHaveLength(16);
+    const registered = await readValues(entries);
+    expect(registered).toEqual(entries.map(([, , value]) => ({ value, kind: 'String' })));
+
+    const httpDefault = before[0].value || '';
+    const httpsDefault = before[2].value || '';
+    expect(await invoke('dex:default-status')).toMatchObject({
+      supported: true, registered: true, platform: 'win32', http: httpDefault, https: httpsDefault,
+      isDefault: httpDefault === 'DexerionHTML' && httpsDefault === 'DexerionHTML',
+    });
+    await exec(executable, ['--user-data-dir=' + profile, origin + second, origin + third],
+      { windowsHide: true, timeout: 30000 });
+    await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
+    await expect.poll(active).toBe(origin + third);
+    expect(await readValues(choices)).toEqual(before);
+    expect(await readValues(entries)).toEqual(registered);
+  } finally {
+    if (run) {
+      try { await run.app.close(); }
+      finally { fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+    }
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
