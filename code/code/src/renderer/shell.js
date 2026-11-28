@@ -459,8 +459,6 @@ function updateChromeRest(s) {
     av.style.background = `linear-gradient(150deg, ${(s.account && s.account.color) || '#35c4ff'}, var(--paper-ink))`;
   }
   $('#account-btn').title = `Signed in as ${an}${s.account && s.account.googleEmail ? ' (' + s.account.googleEmail + ')' : ''} — manage accounts`;
-  const dacc = $('#dmenu-acc');
-  if (dacc) dacc.textContent = `${an}${s.defaultAccountId === (s.account && s.account.id) ? ' (default)' : ''}`;
   updateBookmarkStar(act);
   // bookmarks bar — hidden when the setting is off or the bar is empty, so an
   // empty bar never leaves a dead strip under the toolbar.
@@ -886,42 +884,27 @@ function toggleBookmark() {
     : window.dexerion.invoke('dex:bookmark-remove', url)
   ).catch(() => {});
 }
-let menuOpen = false;
-async function openMenu() {
-  if (menuOpen) return closeMenu();
-  // Set the state and paint the overlay FIRST. The native tab view is a child
-  // window that can cover HTML, so main must hide it — but a rejected or slow
-  // IPC must never leave the user staring at an invisible menu.
-  menuOpen = true;
-  document.querySelectorAll('#dmenu .mitem').forEach((b, i) => { b.style.animationDelay = (i * 18) + 'ms'; });
-  const scrim = $('#scrim');
-  const m = $('#dmenu');
-  scrim.hidden = false;
-  m.hidden = false;
-  m.classList.remove('show'); void m.offsetWidth; m.classList.add('show');
-  $('#menu-btn').classList.add('open');
-  try {
-    await window.dexerion.invoke('dex:menu-open');
-  } catch (err) {
-    // Best effort: the HTML overlay is fully usable without the native hide.
-    console.warn('dex:menu-open was unavailable:', err && (err.message || err));
-  }
-  // A second click while the IPC was in flight closes the menu; do not let the
-  // resolved promise resurrect the "open" button state.
-  if (!menuOpen) $('#menu-btn').classList.remove('open');
-}
+const menuButton = $('#menu-btn');
+window.dexerion.on('dex:options-menu-state', ({ open, restoreFocus }) => {
+  menuButton.classList.toggle('open', open);
+  menuButton.setAttribute('aria-expanded', String(open));
+  if (restoreFocus) menuButton.focus({ preventScroll: true });
+});
+menuButton.onclick = (event) => {
+  const r = menuButton.getBoundingClientRect();
+  window.dexerion.invoke('dex:options-menu-toggle', {
+    x: r.right, y: r.bottom, keyboard: event.detail === 0,
+  }).catch(() => {});
+};
+// The menu's native view has its own focus. A click on the shell (except its
+// toggle button) dismisses it without swallowing the target control's click.
+document.addEventListener('pointerdown', (event) => {
+  if (menuButton.classList.contains('open') && !menuButton.contains(event.target)) closeMenu();
+}, true);
 function closeMenu() {
-  if (!menuOpen) return;
-  menuOpen = false;
-  $('#scrim').hidden = true;
-  const m = $('#dmenu');
-  m.hidden = true;
-  m.classList.remove('show');
-  document.querySelectorAll('#dmenu .mitem').forEach((b) => { b.style.animationDelay = ''; });
-  $('#menu-btn').classList.remove('open');
-  window.dexerion.invoke('dex:menu-close').catch(() => {});
+  if (menuButton.classList.contains('open')) window.dexerion.invoke('dex:options-menu-close').catch(() => {});
 }
-$('#menu-btn').onclick = openMenu;
+
 // Snip tool (screenshot: area / full page + window video). The overlay is an
 // in-window view over the tab content; the button just opens/focuses it
 // (during a recording it brings back the Stop strip).
@@ -994,9 +977,6 @@ $('#loginbar-x').onclick = () => {
   window.dexerion.invoke('dex:login-save', false).catch(() => {});
   reportChrome();
 };
-$('#scrim').onclick = closeMenu;
-document.querySelectorAll('#dmenu [data-m]').forEach(b => b.onclick = () => { const m = b.dataset.m; closeMenu(); setTimeout(() => menuAction(m), 30); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuOpen) closeMenu(); });
 
 const findBox = $('#page-find'), findQuery = $('#page-find-query'), findCount = $('#page-find-count');
 let findRequest = null, findTimer, findSeq = 0, findTab, lastFindQuery = '';
@@ -1066,6 +1046,7 @@ window.dexerion.on('dex:state', state => {
 const commandDialog = $('#command-dialog');
 const commandQuery = $('#command-query');
 const commandResults = $('#command-results');
+let commandActions;
 let commandTabsOnly = false, commandTabs = [], commandFetch = 0, commandItems = [], commandIndex = 0, commandStatusTimer, commandReturnFocus;
 const browserCommands = new Set(['bookmark-all-tabs', 'reader', 'save-reading', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
 
@@ -1079,9 +1060,14 @@ function commandStatus(text) {
 }
 function drawCommandItems() {
   const query = commandQuery.value.trim().toLowerCase().split(/\s+/);
-  const actions = commandTabsOnly ? [] : [...document.querySelectorAll('#dmenu button[data-m]')]
-    .filter(b => !['command-palette', 'tab-search'].includes(b.dataset.m))
-    .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
+  if (!commandActions && !commandTabsOnly) {
+    const template = document.createElement('template');
+    template.innerHTML = optionsMenuMarkup;
+    commandActions = [...template.content.querySelectorAll('.mitem[data-m]')]
+      .filter(b => !['command-palette', 'tab-search'].includes(b.dataset.m))
+      .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
+  }
+  const actions = commandTabsOnly ? [] : commandActions;
   const tabs = commandTabs.map(t => ({ title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
   commandItems = [...actions, ...tabs].filter(item => query.every(word => (item.title + ' ' + item.meta).toLowerCase().includes(word))).slice(0, 80);
   commandIndex = 0;
@@ -1106,11 +1092,11 @@ async function runCommand(index) {
   const item = commandItems[index];
   if (!item) return;
   commandDialog.close();
-  await window.dexerion.invoke('dex:menu-close').catch(() => {});
+  await window.dexerion.invoke('dex:command-palette-visible', false).catch(() => {});
   try { await item.action(); } catch (err) { commandStatus(err.message); }
 }
 function openCommands(tabsOnly) {
-  if (commandDialog.open) return;
+  if (commandDialog.open || document.body.classList.contains('html-fs')) return;
   commandReturnFocus = document.activeElement;
   commandTabsOnly = tabsOnly;
   $('#command-label').textContent = tabsOnly ? 'Search open tabs' : 'Command palette';
@@ -1126,11 +1112,11 @@ function openCommands(tabsOnly) {
     drawCommandItems();
   }).catch(() => {});
   commandQuery.focus();
-  window.dexerion.invoke('dex:menu-open').catch(() => {});
+  window.dexerion.invoke('dex:command-palette-visible', true).catch(() => {});
 }
 commandDialog.addEventListener('close', () => {
   if (!commandDialog.open) {
-    window.dexerion.invoke('dex:menu-close').catch(() => {});
+    window.dexerion.invoke('dex:command-palette-visible', false).catch(() => {});
     if (commandReturnFocus && commandReturnFocus !== document.body) commandReturnFocus.focus();
   }
 });
