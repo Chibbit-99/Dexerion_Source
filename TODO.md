@@ -4,15 +4,17 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 
 ## Hands-on test feedback
 
-- [ ] Move sidebar settings into **Sidebar** in `dexerion://settings` and keep a direct shortcut from the tab rail. Include the tool placements and expansion settings.
-- [ ] Offer optional auto-expand animation, without repeated native page resizes. Respect reduced motion and keep animation off by default.
-- [ ] Replace the default system title bar with Dexerion-themed minimize, maximize/restore, and close controls on Linux and Windows. Keep dragging, keyboard window actions, and fullscreen working.
-- [ ] Move address-bar search suggestions into the same window instead of a separate native popup window.
-- [ ] Show the destination URL in the address bar after a search or navigation. Select the entire value on the first click into the field; allow normal caret placement and editing on subsequent clicks.
-- [ ] Keep loaded pages visible when opening or closing the three-dot menu. Verify real page pixels, page clicks and tab switching on Windows and Linux.
+Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on Windows, Ubuntu 24.04 and Debian 12: [desktop behaviour](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46117790721), [sidebar and bookmarks](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46117790706), and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46117790728).
+
+- [x] Move sidebar settings into **Sidebar** in `dexerion://settings` and keep a direct shortcut from the tab rail. Include the tool placements and expansion settings.
+- [x] Offer optional auto-expand animation, without repeated native page resizes. Respect reduced motion and keep animation off by default.
+- [x] Replace the default system title bar with Dexerion-themed minimize, maximize/restore, and close controls on Linux and Windows. Keep dragging, keyboard window actions, and fullscreen working.
+- [x] Move address-bar search suggestions into the same window instead of a separate native popup window.
+- [x] Show the destination URL in the address bar after a search or navigation. Select the entire value on the first click into the field; allow normal caret placement and editing on subsequent clicks.
+- [x] Keep loaded pages visible when opening or closing the three-dot menu. Verify real page pixels, page clicks and tab switching on Windows and Linux.
 - [ ] Investigate and fix black or failed loads **without opening any menu**. Check fresh navigation, tab switching, refresh and waking sleeping tabs. Distinguish a network or renderer failure from a loaded page whose view is hidden; keep this open until the reported symptom is reproduced and verified.
-- [ ] Add a clearly labeled Startup setting to disable the recurring Welcome page without disabling the first-run tour. Verify the preference after restarting on Windows, Ubuntu, and Debian.
-- [ ] Make the enabled bookmarks bar discoverable even when empty, and put newly starred web pages on it while enabled without moving existing bookmarks.
+- [x] Add a clearly labeled Startup setting to disable the recurring Welcome page without disabling the first-run tour. Verify the preference after restarting on Windows, Ubuntu, and Debian.
+- [x] Make the enabled bookmarks bar discoverable even when empty, and put newly starred web pages on it while enabled without moving existing bookmarks.
 
 ## Next after the bug fixes
 
