@@ -45,11 +45,10 @@
 
   function mount(doc, win, rail, legacyHooks = {}) {
     const find = id => doc.getElementById(id);
-    const tabstrip = find('tabstrip'), options = find('sidebar-tool-options');
+    const tabstrip = find('tabstrip');
     const inline = find('sidebar-tool-inline'), dock = find('sidebar-tool-dock'), icons = find('sidebar-tool-icons');
     const popup = find('sidebar-tool-popup'), popupBody = find('sidebar-tool-popup-body');
     const stash = find('sidebar-tool-stash'), closeButton = find('sidebar-tool-close');
-    const status = find('sidebar-tool-status');
     const records = new Map();
     let prefs, active = null, expanded = rail.isExpanded();
     function make(name, text) {
@@ -270,35 +269,18 @@
       popup.hidden = !active;
       if (active) find('sidebar-tool-popup-title').textContent = catalog.find(item => item.id === active).title;
     }
-    const controls = new Map();
-    for (const item of catalog) {
-      const s = selection(options, item.title + ' placement', [['off', 'Off'], ['inline', 'Inline'], ['popup', 'Icon / popup']]);
-      s.parentElement.firstChild.textContent = item.title;
-      controls.set(item.id, s);
-      s.addEventListener('change', () => save({ [item.id]: s.value }));
-    }
-    function paint() {
-      for (const [id, el] of controls) el.value = prefs[id] || 'off';
-      render();
-    }
     function save(changes) {
       const next = preferences({ ...prefs, ...changes });
       try {
         win.localStorage.setItem(storeKey, JSON.stringify(next));
         prefs = next;
-        status.hidden = true;
-        paint();
+        render();
         return true;
-      } catch {
-        status.hidden = false;
-        status.textContent = 'Tool choices could not be saved on this device.';
-        paint();
-        return false;
-      }
+      } catch { return false; }
     }
     function read() {
       try { prefs = preferences(JSON.parse(win.localStorage.getItem(storeKey) || '{}')); } catch { prefs ||= {}; }
-      paint();
+      render();
     }
     closeButton.onclick = () => dismiss();
     tabstrip.addEventListener('dexerion:rail-layout', e => { expanded = e.detail.expanded; render(); });

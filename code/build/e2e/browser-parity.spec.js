@@ -1,12 +1,24 @@
 const { test, expect } = require('@playwright/test');
 const http = require('node:http');
 const { launchDexerion } = require('./app');
+const { clickOption, optionsEval } = require('./options-menu-fixture');
 const fs = require('node:fs');
 
-async function withArticle(check) {
-  const fixture = http.createServer((_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end('<!doctype html><title>Mountain field notes</title><main><article><h1>Mountain field notes</h1>' +
+async function withArticle(check, launchOptions = {}) {
+  const visits = new Map();
+  const fixture = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/redirect-search') {
+      res.writeHead(302, { Location: '/results' + url.search });
+      res.end();
+      return;
+    }
+    visits.set(req.url, (visits.get(req.url) || 0) + 1);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    const paper = req.url === '/second-paint' ? '#c34b42' : '#36b254';
+    res.end('<!doctype html><title>Mountain field notes</title><style>html{background:' + paper +
+      '}</style><body data-clicks="0" onclick="this.dataset.clicks = Number(this.dataset.clicks) + 1">' +
+      '<main><article><h1>Mountain field notes</h1>' +
       '<p>Snowgum trees are a familiar sight on the alpine ridges. At the lake we watched the changing light and noted the tracks left in the snow.</p>' +
       '<p>The second snowgum stood by the walking trail, where we stopped to sketch the view and record the weather before heading home.</p></article></main>');
   });
@@ -14,7 +26,7 @@ async function withArticle(check) {
   const url = 'http://127.0.0.1:' + fixture.address().port + '/article';
   let run;
   try {
-    run = await launchDexerion({ attempts: 1 });
+    run = await launchDexerion({ attempts: 1, ...launchOptions });
     const { app, win } = run;
     const invoke = (channel, ...args) => win.evaluate(([name, data]) => window.dexerion.invoke(name, ...data), [channel, args]);
     async function pageEval(prefix, code) {
@@ -33,12 +45,69 @@ async function withArticle(check) {
     await invoke('dex:new-tab', url, false);
     await expect.poll(activeUrl).toBe(url);
     await expect.poll(() => pageEval(url, 'document.title')).toBe('Mountain field notes');
-    await check({ app, win, url, pageEval, sendMenu, invoke, activeUrl });
+    await check({ app, win, url, pageEval, sendMenu, invoke, activeUrl, visits });
   } finally {
     if (run) { await run.app.close(); fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
     await new Promise(resolve => fixture.close(resolve));
   }
 }
+
+test('the address bar selects on first entry and tracks resolved navigation', () =>
+  withArticle(async ({ app, win, url, pageEval, activeUrl }) => {
+    const origin = new URL(url).origin;
+    const omni = win.getByRole('combobox', { name: 'Search Dexerion or type a URL' });
+    const selection = () => omni.evaluate(input => [input.selectionStart, input.selectionEnd]);
+    await expect(omni).toHaveValue(url);
+
+    await omni.click();
+    expect(await selection()).toEqual([0, url.length]);
+    await omni.click({ position: { x: 31, y: 13 } });
+    const [start, end] = await selection();
+    expect(start).toBe(end); // subsequent click sets a caret instead
+    await omni.press('Control+l');
+    expect(await selection()).toEqual([0, url.length]);
+
+    // Click in the separate native page view, not another shell element.
+    await app.evaluate(({ webContents }, page) => {
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === page);
+      wc.focus();
+      const at = { x: 50, y: 35, button: 'left', clickCount: 1 };
+      wc.sendInputEvent({ type: 'mouseDown', ...at });
+      wc.sendInputEvent({ type: 'mouseUp', ...at });
+    }, url);
+    await expect(omni).not.toBeFocused();
+    await omni.click();
+    expect(await selection()).toEqual([0, url.length]);
+
+    // Main-frame same-document navigation counts even while merely focused.
+    const article = origin + '/article#section';
+    await pageEval(url, 'history.replaceState(null, "", "#section")');
+    await expect(omni).toHaveValue(article);
+    await omni.fill('unfinished draft');
+    const notes = origin + '/article#notes';
+    await pageEval(article, 'history.replaceState(null, "", "#notes")');
+    await expect.poll(activeUrl).toBe(notes);
+    await expect(omni).toHaveValue('unfinished draft');
+    await omni.press('Escape');
+    await expect(omni).toHaveValue(notes);
+
+    // Keep the actual search input path under test without contacting Google.
+    // This handler only replaces the listener in this throwaway app session.
+    await app.evaluate(({ webContents }, [page, fixture]) => {
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === page);
+      wc.session.webRequest.onBeforeRequest({ urls: ['https://www.google.com/search*'] }, (request, next) => {
+        next({ redirectURL: fixture + '/redirect-search' + new URL(request.url).search });
+      });
+    }, [notes, origin]);
+    await omni.fill('mountain field');
+    await omni.press('Enter');
+    const results = origin + '/results?q=mountain%20field';
+    await expect.poll(activeUrl).toBe(results);
+    await expect(omni).toHaveValue(results);
+    await expect(omni).not.toBeFocused();
+    await omni.click();
+    expect(await selection()).toEqual([0, results.length]);
+  }));
 
 test('Find in Page from the native tab', () =>
   withArticle(async ({ app, win, url, activeUrl }) => {
@@ -201,10 +270,128 @@ test('Bookmark all tabs saves unique pages from only the invoking window and acc
     // A repeat through the visible menu must not create an empty folder.
     await new Promise(resolve => setTimeout(resolve, 375)); // duplicate accelerator guard
     await win.locator('#menu-btn').click();
-    await win.locator('#dmenu [data-m="bookmark-all-tabs"]').click();
+    await expect.poll(() => optionsEval(app, 'Boolean(document.querySelector("[data-m=bookmark-all-tabs]"))')).toBe(true);
+    expect(await clickOption(app, 'bookmark-all-tabs')).toBe(true);
     await expect(status).toHaveText(/already bookmarked/);
     expect((await invoke('dex:get-state')).bookmarks.tabFolders).toHaveLength(1);
     await invoke('dex:new-tab', 'dexerion://bookmarks', false);
     await expect.poll(() => pageEval('dexerion://bookmarks', 'document.querySelector("#tab-folders summary")?.textContent')).toContain('2 bookmarks');
     expect(await pageEval('dexerion://bookmarks', 'document.querySelectorAll("#tab-folders .bookmark-link").length')).toBe(2);
   }));
+
+test('live tab remains rendered while the options menu is open, and after tab switches and reload', () =>
+  withArticle(async ({ app, win, url, pageEval, invoke, sendMenu, visits }) => {
+    const otherUrl = new URL('/second-paint', url).href;
+    const original = (await invoke('dex:get-state')).active;
+    const other = await invoke('dex:new-tab', otherUrl, true);
+    const toggle = win.locator('#menu-btn');
+    const snapshot = (target, capture = false) => app.evaluate(async ({ BrowserWindow, nativeImage }, [url, capture]) => {
+      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+      const children = owner.contentView.children;
+      const page = children.find(view => view.webContents?.getURL() === url);
+      const overlay = children.find(view => view.webContents?.getURL().includes('/options-menu.html'));
+      let pixel, captureError;
+      if (page?.getVisible() && capture) {
+        // Electron capturePage() can throw UnknownVizError on Linux child
+        // views. CDP reads the Chromium tab surface directly instead.
+        const debug = page.webContents.debugger;
+        let detach = false;
+        try {
+          if (!debug.isAttached()) { debug.attach('1.3'); detach = true; }
+          const { data } = await debug.sendCommand('Page.captureScreenshot', {
+            format: 'png', clip: { x: 10, y: 10, width: 6, height: 6, scale: 1 },
+          });
+          pixel = [...nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap().subarray(0, 4)];
+        } catch (error) {
+          // A tab can be visible but not yet painted on the first poll.
+          captureError = error.message;
+        } finally {
+          if (detach && debug.isAttached()) debug.detach();
+        }
+      }
+      return {
+        attached: Boolean(page), visible: Boolean(page?.getVisible()), page: page?.getBounds(),
+        overlay: overlay?.getBounds(), overlayVisible: Boolean(overlay?.getVisible()),
+        layerAbove: Boolean(page && overlay && children.indexOf(overlay) > children.indexOf(page)), pixel, captureError,
+      };
+    }, [target, capture]);
+    const color = async (target, expected) => {
+      const { pixel, captureError } = await snapshot(target, true);
+      if (!pixel || pixel.length !== 4 || pixel[3] < 250) return captureError || 'No opaque pixels';
+      const low = Math.min(pixel[0], pixel[2]), high = Math.max(pixel[0], pixel[2]);
+      const matches = expected === 'green' ? pixel[1] > 150 && high < 130 :
+        pixel[1] < 130 && low < 130 && high > 170;
+      return matches || 'Unexpected tab pixel: ' + pixel.join(',');
+    };
+    const paintsGreen = () => color(url, 'green');
+    const paintsRed = () => color(otherUrl, 'red');
+    await expect.poll(paintsGreen).toBe(true);
+    const before = await snapshot(url);
+    expect(before).toMatchObject({ attached: true, visible: true });
+    expect((await snapshot(otherUrl)).attached).toBe(false);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => optionsEval(app, 'Boolean(document.querySelector("#dmenu"))')).toBe(true);
+    const during = await snapshot(url);
+    expect(during).toMatchObject({ page: before.page, visible: true, overlayVisible: true, layerAbove: true });
+    expect(during.overlay.width).toBeLessThan(during.page.width);
+    expect(during.overlay.x).toBeGreaterThan(during.page.x + 30);
+    await expect.poll(paintsGreen).toBe(true);
+
+    // A real press in the uncovered native web page dismisses the menu and
+    // reaches the page as a click, instead of getting swallowed by a scrim.
+    await app.evaluate(({ BrowserWindow }, target) => {
+      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+      const page = owner.contentView.children.find(view => view.webContents?.getURL() === target);
+      owner.focus();
+      page.webContents.sendInputEvent({ type: 'mouseDown', x: 20, y: 100, button: 'left', clickCount: 1 });
+      page.webContents.sendInputEvent({ type: 'mouseUp', x: 20, y: 100, button: 'left', clickCount: 1 });
+    }, url);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => pageEval(url, 'Number(document.body.dataset.clicks)')).toBe(1);
+    expect((await snapshot(url)).visible).toBe(true);
+
+    // A menu open during a tab switch must be removed instead of hiding or
+    // accidentally bringing the old page back over the new one.
+    await toggle.click();
+    await expect.poll(() => optionsEval(app, 'true')).toBe(true);
+    await invoke('dex:activate-tab', other);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(paintsRed).toBe(true);
+    expect((await snapshot(url)).attached).toBe(false);
+    const previousVisits = visits.get('/second-paint');
+    await win.locator('[data-nav=reload]').click();
+    await expect.poll(() => visits.get('/second-paint')).toBeGreaterThan(previousVisits);
+    await expect.poll(paintsRed).toBe(true);
+    // Exercise the existing idle-sleep path, which destroys the background
+    // renderer; merely switching an already-loaded view is not the same test.
+    await invoke('dex:debloat-set-idle', { ageMs: 3600000 });
+    await invoke('dex:debloat-sweep');
+    await expect.poll(async () => (await invoke('dex:get-state')).tabs.find(t => t.id === original)?.sleeping).toBe(true);
+    const originalVisits = visits.get('/article');
+    await invoke('dex:activate-tab', original);
+    await expect.poll(() => visits.get('/article')).toBeGreaterThan(originalVisits);
+    await expect.poll(paintsGreen).toBe(true);
+
+    // Reproduce a native view left hidden out of band, independently of the
+    // menu operation. A regular refresh must repair the View before load.
+    await app.evaluate(({ BrowserWindow }, target) => {
+      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+      const page = owner.contentView.children.find(view => view.webContents?.getURL() === target);
+      owner.contentView.removeChildView(page);
+      page.setVisible(false);
+    }, url);
+    expect((await snapshot(url)).attached).toBe(false);
+    await win.locator('[data-nav=reload]').click();
+    await expect.poll(paintsGreen).toBe(true);
+
+    // The command palette, unlike the menu, is deliberately modal. Its
+    // Escape-then-restore sequence must reattach the current browser view.
+    await sendMenu('command-palette');
+    await expect(win.locator('#command-dialog')).toBeVisible();
+    await expect.poll(async () => (await snapshot(url)).attached).toBe(false);
+    await win.locator('#command-query').press('Escape');
+    await expect(win.locator('#command-dialog')).toBeHidden();
+    await expect.poll(paintsGreen).toBe(true);
+  }, { gpu: 'adaptive' }));

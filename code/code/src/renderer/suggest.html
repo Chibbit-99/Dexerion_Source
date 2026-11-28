@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Search suggestions</title>
+<link rel="stylesheet" href="../../assets/tokens.css">
+<link rel="stylesheet" href="../../assets/search-suggestions.css">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; }
+#dex-suggestions { height: 100%; border-radius: 0; }
+</style>
+</head>
+<body>
+<div id="dex-suggestions" class="dex-suggestions" aria-hidden="true" hidden></div>
+<script src="../../assets/search-suggestions.js"></script>
+<script src="suggest.js"></script>
+</body>
+</html>

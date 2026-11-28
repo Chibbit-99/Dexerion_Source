@@ -35,17 +35,26 @@ jobs:
           cache-dependency-path: code/build/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js
+      - name: Install a window manager on Ubuntu
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openbox
       - name: Exercise the desktop browser on Ubuntu
         if: runner.os == 'Linux'
-        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js
+        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js
+      - name: Exercise the window chrome with a desktop window manager
+        if: runner.os == 'Linux'
+        run: xvfb-run -a sh -c 'openbox & npx playwright test e2e/window-chrome.spec.js'
       - name: Exercise the desktop browser on Windows
         if: runner.os == 'Windows'
-        run: npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js
+        run: npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/window-chrome.spec.js e2e/search-suggestions.spec.js
 
   debian:
     name: Browser parity on Debian 12
     runs-on: ubuntu-24.04
-    container: node:24-bookworm
+    container:
+      image: node:24-bookworm
+      # Electron's multi-window cases can exceed Docker's 64 MiB default.
+      options: --shm-size=256m
     timeout-minutes: 12
     defaults:
       run:
@@ -55,8 +64,11 @@ jobs:
       - name: Install Debian desktop libraries
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation
+          apt-get install -y --no-install-recommends xvfb xauth openbox libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation
       - run: npm ci --no-audit --no-fund
       - run: node --test scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js
       - name: Exercise the desktop browser on Debian
-        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js
+        run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js
+      - name: Exercise the window chrome with a desktop window manager
+        if: success() || failure()
+        run: xvfb-run -a sh -c 'openbox & npx playwright test e2e/window-chrome.spec.js'

@@ -11,6 +11,14 @@ npm install
 npm start
 ```
 
+## Window controls
+
+On Windows and Linux, the top strip uses Dexerion's theme with your desktop's
+native window controls. Drag or double-click the strip as you would the system
+titlebar. If your desktop hides a caption button, press Alt to reach the
+**Window** menu. To switch back to the system titlebar, launch with
+`--native-titlebar` (e.g. `dexerion --native-titlebar` on Linux).
+
 ## Self-test (automated, needs a display + network)
 
 ```powershell

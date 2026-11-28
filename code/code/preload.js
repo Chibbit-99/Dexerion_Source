@@ -35,6 +35,7 @@ function isWebPage() {
 // notifications for first-party pages only; web pages keep the WEB_CHANNELS
 // restriction above and cannot subscribe here.
 const RENDERER_EVENTS = new Set([
+  'dex:window-fullscreen', // BrowserWindow has entered or left OS fullscreen
   'dex:overlay-fullscreen-changed', // preview overlay button label/aria-pressed
 ]);
 

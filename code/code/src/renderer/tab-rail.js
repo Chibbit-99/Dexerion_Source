@@ -1,7 +1,7 @@
 'use strict';
 
 (function expose(root) {
-  const defaults = Object.freeze({ railMode: 'auto', railWidth: 220, railHoverDelay: 280, railCloseDelay: 380 });
+  const defaults = Object.freeze({ railMode: 'auto', railWidth: 220, railHoverDelay: 280, railCloseDelay: 380, railAnimate: false });
   function preferences(input = {}, base = defaults) {
     const result = { ...defaults };
     for (const [key, min, max] of [['railWidth', 176, 300], ['railHoverDelay', 0, 900], ['railCloseDelay', 0, 1500]]) {
@@ -9,6 +9,7 @@
       result[key] = Number.isFinite(n) ? Math.round(Math.max(min, Math.min(max, n))) : base[key];
     }
     result.railMode = ['auto', 'expanded', 'compact'].includes(input.railMode) ? input.railMode : base.railMode;
+    result.railAnimate = typeof input.railAnimate === 'boolean' ? input.railAnimate : base.railAnimate;
     return result;
   }
   function createRailController(onChange, { setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
@@ -59,20 +60,48 @@
     const rail = doc.getElementById('tabstrip');
     const pin = doc.getElementById('rail-pin');
     const settingsButton = doc.getElementById('rail-settings-btn');
-    const panel = doc.getElementById('rail-settings');
-    const status = doc.getElementById('rail-settings-status');
-    const controls = [...panel.querySelectorAll('[data-rail-pref]')];
     const storageKey = 'dexerion.tabSidebar.v1';
     let prefs = defaults, lastUnpinned = 'auto', policyOpen = false, toolPopup = false;
+    let motion = null;
+    const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
     function applyWidth() {
-      const expanded = policyOpen || !panel.hidden;
-      const open = expanded || toolPopup;
+      const open = policyOpen || toolPopup;
       rail.classList.toggle('rail-open', open);
       rail.classList.toggle('rail-collapsed', !open);
       reportWidth();
-      rail.dispatchEvent(new win.CustomEvent('dexerion:rail-layout', { detail: { expanded } }));
+      rail.dispatchEvent(new win.CustomEvent('dexerion:rail-layout', { detail: { expanded: policyOpen } }));
     }
-    const policy = createRailController(open => { policyOpen = open; applyWidth(); });
+    function stopMotion() {
+      if (!motion) return;
+      motion.onfinish = null;
+      motion.cancel();
+      motion = null;
+    }
+    function transition(open) {
+      const wasOpen = rail.classList.contains('rail-open');
+      const wasAnimating = Boolean(motion);
+      stopMotion();
+      policyOpen = open;
+      if (wasOpen === open || !prefs.railAnimate || prefs.railMode !== 'auto' || toolPopup || reduced.matches || typeof rail.animate !== 'function') {
+        applyWidth();
+        return;
+      }
+      // Resize the native page only at the transition boundary. The optional
+      // motion is a compositor reveal of the rail, not a stream of JS resizes.
+      if (open) applyWidth();
+      const cut = Math.max(0, Math.round(rail.getBoundingClientRect().width) - 48);
+      if (!cut || (open && wasAnimating)) { applyWidth(); return; }
+      const full = 'inset(0 0 0 0)', compact = 'inset(0 ' + cut + 'px 0 0)';
+      motion = rail.animate(
+        [{ clipPath: open ? compact : full }, { clipPath: open ? full : compact }],
+        { duration: 140, easing: 'ease-out' },
+      );
+      motion.onfinish = () => {
+        motion = null;
+        if (!open) applyWidth();
+      };
+    }
+    const policy = createRailController(transition);
     function show(next) {
       prefs = next;
       if (next.railMode !== 'expanded') lastUnpinned = next.railMode;
@@ -82,14 +111,9 @@
       pin.setAttribute('aria-pressed', String(pinned));
       pin.setAttribute('aria-label', pinLabel);
       pin.title = pinLabel;
-      for (const control of controls) {
-        const key = control.dataset.railPref;
-        if (control.type === 'checkbox') control.checked = next[key];
-        else control.value = next[key];
-        if (key === 'railHoverDelay' || key === 'railCloseDelay') control.disabled = next.railMode !== 'auto';
-      }
+      stopMotion();
       policy.setPreferences(next);
-      applyWidth();
+      if (!motion) applyWidth();
     }
     function read() {
       try {
@@ -101,22 +125,10 @@
       const next = preferences(patch, read());
       try {
         win.localStorage.setItem(storageKey, JSON.stringify(next));
-        status.hidden = true;
-      } catch {
-        status.textContent = 'These settings could not be saved on this device.';
-        status.hidden = false;
-      }
+      } catch { return false; }
       show(next);
+      return true;
     }
-    function toggleSettings(open) {
-      panel.hidden = !open;
-      settingsButton.setAttribute('aria-expanded', String(open));
-      applyWidth();
-      if (open) controls[0].focus();
-      else if (rail.classList.contains('rail-open')) settingsButton.focus();
-      else pin.focus();
-    }
-
     show(read());
     win.addEventListener('storage', e => { if (e.key === storageKey || e.key === null) show(read()); });
     rail.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') policy.pointerOver(true); });
@@ -132,28 +144,22 @@
     doc.addEventListener('drop', () => policy.drag(false));
     doc.addEventListener('keydown', e => {
       if (e.defaultPrevented || e.key !== 'Escape' || !rail.contains(doc.activeElement)) return;
-      if (!panel.hidden) toggleSettings(false);
-      else policy.dismiss();
+      policy.dismiss();
     });
     win.addEventListener('blur', () => { policy.pointerOver(false); policy.keyboardFocus(false); policy.drag(false); });
     pin.addEventListener('click', () => save({ railMode: prefs.railMode === 'expanded' ? lastUnpinned : 'expanded' }));
-    settingsButton.addEventListener('click', () => toggleSettings(panel.hidden));
-    for (const el of controls) {
-      el.addEventListener('change', () => {
-        const key = el.dataset.railPref;
-        if (el.type === 'number' && (!el.checkValidity() || !Number.isFinite(el.valueAsNumber))) {
-          status.textContent = 'Enter a value between ' + el.min + ' and ' + el.max + '.';
-          status.hidden = false;
-          el.value = prefs[key];
-          return;
-        }
-        const value = el.type === 'number' ? el.valueAsNumber : el.type === 'checkbox' ? el.checked : el.value;
-        save({ [key]: value });
-      });
-    }
-    return { isExpanded: () => policyOpen || !panel.hidden, setToolPopup(open) {
+    settingsButton.addEventListener('click', () => {
+      win.dexerion.invoke('dex:new-tab', 'dexerion://settings#sidebar', false).catch(() => {});
+    });
+    reduced.addEventListener('change', () => {
+      if (!reduced.matches || !motion) return;
+      stopMotion();
+      applyWidth();
+    });
+    return { isExpanded: () => policyOpen, read: () => ({ ...prefs }), apply: save, setToolPopup(open) {
       if (toolPopup === open) return;
       toolPopup = open;
+      stopMotion();
       applyWidth();
     } };
   }

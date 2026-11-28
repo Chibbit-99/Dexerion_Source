@@ -1,6 +1,7 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const { launchDexerion } = require('./app');
+const { sidebarSettings } = require('./sidebar-settings');
 const fs = require('node:fs');
 
 test('sidebar tools are opt-in, work in both placements and persist', async () => {
@@ -9,25 +10,19 @@ test('sidebar tools are opt-in, work in both placements and persist', async () =
   const errors = [];
   win.on('pageerror', error => errors.push(error.message));
   const dock = win.locator('#sidebar-tool-dock');
-  const settings = win.getByRole('button', { name: 'Tab sidebar settings' });
-  const placement = name => win.getByLabel(name + ' placement');
-  async function configure() {
-    await settings.click();
-    const summary = win.locator('#sidebar-tool-settings summary');
-    if (!(await win.locator('#sidebar-tool-settings').getAttribute('open') !== null)) await summary.click();
-  }
+  const settings = sidebarSettings(run);
   try {
     await expect(dock).toBeHidden();
     await expect(win.locator('#sidebar-tool-inline')).toBeHidden();
     await expect(win.locator('#rail-timer')).toBeHidden();
     await expect(win.locator('#rail-tasks')).toBeHidden();
-    await configure();
-    await expect(placement('Focus timer')).toHaveValue('off');
-    await placement('Focus timer').selectOption('inline');
-    await placement('Quick notes').selectOption('inline');
-    await placement('Calculator').selectOption('popup');
-    await win.getByLabel('Sidebar mode').selectOption('expanded');
-    await settings.click();
+    await settings.open();
+    expect(await settings.get('Focus timer placement')).toBe('off');
+    await settings.set('Focus timer placement', 'inline');
+    await settings.set('Quick notes placement', 'inline');
+    await settings.set('Calculator placement', 'popup');
+    await settings.set('Sidebar mode', 'expanded');
+    await settings.close();
     await expect(win.locator('#rail-timer')).toBeVisible();
     await win.getByLabel('Local notes').fill('A persistent local note');
     await win.getByRole('button', { name: 'Save note' }).click();
@@ -74,9 +69,9 @@ test('sidebar tools are opt-in, work in both placements and persist', async () =
       throw error;
     }
     await expect(calculator).toBeVisible();
-    await configure();
-    await win.getByLabel('Sidebar mode').selectOption('compact');
-    await settings.click();
+    await settings.open();
+    await settings.set('Sidebar mode', 'compact');
+    await settings.close();
     const notesIcon = win.getByRole('button', { name: 'Open Quick notes' });
     await expect(notesIcon).toBeVisible();
     await notesIcon.click();
@@ -93,15 +88,14 @@ test('sidebar tools are opt-in, work in both placements and persist', async () =
 test('the local tool catalog opens from compact mode', async () => {
   const run = await launchDexerion({ attempts: 1 });
   const { win } = run;
-  const settings = win.getByRole('button', { name: 'Tab sidebar settings' });
+  const settings = sidebarSettings(run);
   try {
-    await settings.click();
-    await win.getByLabel('Sidebar mode').selectOption('compact');
-    await win.locator('#sidebar-tool-settings summary').click();
+    await settings.open();
+    await settings.set('Sidebar mode', 'compact');
     for (const name of ['Focus timer', 'Tasks', 'Unit converter', 'Stopwatch', 'World clock', 'Dice and coin', 'Text tools']) {
-      await win.getByLabel(name + ' placement').selectOption('popup');
+      await settings.set(name + ' placement', 'popup');
     }
-    await settings.click();
+    await settings.close();
     async function use(name, check) {
       const icon = win.getByRole('button', { name: 'Open ' + name, exact: true });
       await icon.click();

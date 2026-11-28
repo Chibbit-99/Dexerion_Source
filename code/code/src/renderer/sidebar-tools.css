@@ -40,13 +40,8 @@ body.vertical #tabstrip .sidebar-tool-panel :is(#rail-timer,#rail-tasks) {
 .sidebar-tool-fields button:hover { border-color:var(--accent); }
 .sidebar-tool-fields output { min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; color:var(--fg); }
 .sidebar-tool-actions { display:flex; gap:4px; }
-#sidebar-tool-settings { border-top:1px solid var(--hair); padding-top:7px; color:var(--fg); font-size:11px; }
-#sidebar-tool-settings summary { font-weight:650; cursor:pointer; }
-#sidebar-tool-settings p { margin:6px 0; color:var(--fg2); }
-#sidebar-tool-options { display:grid; gap:4px; }
-#sidebar-tool-options label { display:grid; grid-template-columns:1fr minmax(76px,.9fr); align-items:center; }
 /* These controls are interactive even when the rest of the rail can drag the window. */
-#rail-head, #rail-settings, #sidebar-tool-inline, #sidebar-tool-dock {
+#rail-head, #sidebar-tool-inline, #sidebar-tool-dock {
   -webkit-app-region:no-drag;
 }
 /* Tool placement now controls the Tasks body, not the legacy rail toggle. */

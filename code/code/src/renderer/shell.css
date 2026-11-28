@@ -120,6 +120,35 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   }
 }
 
+/* Electron reserves the caption controls on whichever side is native to
+   this desktop. Only its control-free rectangle becomes a drag target. */
+:root {
+  --window-titlebar-height:0px;
+  --window-titlebar-bg:#171717;
+  --window-titlebar-fg:#f2f2f2;
+}
+:root[data-theme="light"] { --window-titlebar-bg:#f9f9f9; --window-titlebar-fg:#111111; }
+:root[data-window-overlay] { --window-titlebar-height:env(titlebar-area-height, 32px); }
+body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
+#window-titlebar { display:none; }
+:root[data-window-overlay] body:not(.html-fs) #window-titlebar {
+  display:block; position:fixed; inset:0 0 auto;
+  height:var(--window-titlebar-height); z-index:300;
+  background:var(--window-titlebar-bg); color:var(--window-titlebar-fg);
+  box-shadow:inset 0 -1px var(--hair); pointer-events:none;
+}
+#window-title-drag {
+  margin-left:env(titlebar-area-x, 0px); width:env(titlebar-area-width, 100%);
+  height:100%; display:flex; align-items:center; gap:7px; padding:0 12px;
+  overflow:hidden; user-select:none; -webkit-app-region:drag; pointer-events:auto;
+  font-size:11px; font-weight:600; letter-spacing:.045em;
+}
+#window-title-drag svg { color:var(--accent); flex:none; }
+:root[data-window-overlay] body.vertical #tabstrip { height:100%; }
+/* Keep positioned shell controls clear of the native caption's hit targets. */
+#ais { margin-top:var(--window-titlebar-height); }
+#page-find, #browser-command-status { margin-top:var(--window-titlebar-height); }
+
 /* ---------- tab strip ---------- */
 #tabstrip {
   display:flex; align-items:flex-end; gap:6px;
@@ -250,6 +279,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #lock.secure { color:var(--ok); }
 
 #omni-wrap { position:relative; flex:1; margin:0 6px; min-width:0; }
+.suggestions-a11y {
+  position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap; pointer-events:none;
+}
 #omnibox {
   width:100%; height:36px; padding:0 15px; font-size:12.5px;
   font-family:var(--font-mono);
@@ -413,55 +446,6 @@ body.vertical #tabs.drop-end { box-shadow:inset 0 -2px 0 var(--accent); }
 .grow button.danger { color:var(--err); }
 .grow button.danger:hover { background:color-mix(in srgb,var(--err) 14%,transparent); border-color:color-mix(in srgb,var(--err) 40%,transparent); }
 
-/* ---------- overlay menu (glass is correct here) ---------- */
-/* The menu is a modal: it must paint above the AI sidebar and settings
-   overlays, otherwise it opens but is hidden behind a full-screen layer. */
-#scrim { position:fixed; inset:0; z-index:260; background:rgba(0,0,0,.32); }
-#scrim[hidden] { display:none; }
-#dmenu {
-  position:fixed; top:96px; right:12px; width:300px; z-index:270;
-  max-height:calc(100vh - 120px); overflow-x:hidden; overflow-y:auto;
-  overscroll-behavior:contain;
-  background:color-mix(in srgb,var(--bg2) 92%,transparent);
-  backdrop-filter:blur(28px) saturate(1.3);
-  border:1px solid var(--hair2); border-radius:var(--r-lg);
-  box-shadow:var(--shpop); padding:6px;
-}
-#dmenu[hidden] { display:none; }
-#dmenu.show { animation:pop .18s var(--ease) both; }
-.mgroup { padding:3px 0; }
-.mgroup + .mgroup { border-top:1px solid var(--hair); margin-top:3px; }
-.mlabel {
-  font-family:var(--font-display); font-size:9.5px; letter-spacing:.16em;
-  text-transform:uppercase; color:var(--faint); padding:9px 11px 5px;
-}
-.mitem {
-  display:flex; align-items:center; gap:11px; width:100%; min-height:36px;
-  background:none; border:none; color:var(--fg); text-align:left;
-  padding:8px 11px; cursor:pointer; border-radius:var(--r-sm);
-  /* Visible by DEFAULT; the shared pop keyframes move only, never fade. */
-  font-size:13px; opacity:1; animation:pop .2s var(--ease) forwards;
-  transition:background var(--dur-fast) var(--ease);
-}
-.mitem:hover { background:var(--hover); }
-.mitem .ic { width:18px; display:grid; place-items:center; color:var(--muted); flex:none; }
-.mitem .ic svg { display:block; }
-.mitem:hover .ic { color:var(--accent); }
-.mitem .tx { flex:1; }
-.mitem kbd {
-  font-family:var(--font-mono); font-size:10px; color:var(--faint);
-  background:var(--hover); border:1px solid var(--hair);
-  border-radius:4px; padding:2px 6px;
-}
-.mfoot {
-  padding:9px 11px 6px; margin-top:4px; font-size:11px; color:var(--faint);
-  display:flex; align-items:center; gap:8px;
-  border-top:1px solid var(--hair);
-}
-.mdot { width:5px; height:5px; border-radius:50%; background:var(--ok); }
-.mfoot .about-link { margin-left:auto; color:var(--muted); cursor:pointer; }
-.mfoot .about-link:hover { color:var(--accent); }
-
 /* ---------- vertical tabs ---------- */
 body.vertical { display:flex; }
 body.vertical #tabstrip {
@@ -602,7 +586,6 @@ body.vertical .tab.grouped::before { display:none; }
 body.vertical .gchip { width:100%; margin:3px 0; }
 body.vertical #newtab-btn { width:100%; height:28px; margin:5px 0 0; flex:none; }
 body.vertical #mid { flex:1; display:flex; flex-direction:column; min-width:0; }
-body.vertical #dmenu { top:56px; }
 
 #ai-btn:hover { color:var(--accent); background:var(--hover); border-color:var(--hair); }
 #ai-sidebar[hidden] { display:none !important; }
@@ -1394,14 +1377,13 @@ body.vertical #tabstrip.rail-open.show-tasks #tasks-mini { display:none; }
    ----------------------------------------------------------------------------
    A page's video/element fullscreen hands the window to the tab view: the
    shell drops every piece of chrome — rail, toolbar (searchbar), bookmark
-   bar, banners, AI sidebar, scrim, inspector header — so the page owns every
+   bar, banners, AI sidebar, inspector header — so the page owns every
    pixel. Main process keeps the flag in sync (dex:html-fullscreen) and
    restores the window state on exit; these rules only ever toggle with it.
    ========================================================================= */
 body.html-fs #tabstrip,
 body.html-fs #mid,
 body.html-fs #store-banner,
-body.html-fs #scrim,
 body.html-fs #inspector { display:none !important; }
 
 /* ============================================================================
