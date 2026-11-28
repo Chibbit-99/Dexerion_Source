@@ -24,7 +24,9 @@ titlebar. If your desktop hides a caption button, press Alt to reach the
 Open **Workspaces** in the sidebar to name a workspace or switch to an existing
 one. Right-click an ordinary tab and choose **Move to workspace**. Pinned tabs
 stay visible in every workspace in that window, and tab search can find tabs
-across workspaces. Workspaces follow each normal window when restoring your
+across workspaces. Open the **⋯** next to a named workspace to rename or remove
+it. Removing a workspace moves all its tabs and groups to **Main** without
+closing anything. Workspaces follow each normal window when restoring your
 session; they do not share data with private windows.
 
 ## Self-test (automated, needs a display + network)
