@@ -912,18 +912,19 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     win.on('resize', () => layoutSoon(id));
     // Windows may keep reporting overlay geometry in OS fullscreen. Use the
     // actual native state to hide the shell strip even without geometrychange.
-    const notifyWindowFullscreen = () => {
+    const notifyWindowFullscreen = (on = win.isFullScreen()) => {
       if (customWindowFrame && !win.webContents.isDestroyed()) {
-        win.webContents.send('dex:window-fullscreen', win.isFullScreen());
+        win.webContents.send('dex:window-fullscreen', on);
       }
     };
-    const onWindowFullscreen = () => {
-      notifyWindowFullscreen();
+    const onWindowFullscreen = on => {
+      // Electron 44 emits the event before updating isFullScreen() on Windows.
+      notifyWindowFullscreen(on);
       // Track new content bounds and reconcile any active HTML fullscreen.
       layoutSoon(id);
     };
-    win.on('enter-full-screen', onWindowFullscreen);
-    win.on('leave-full-screen', onWindowFullscreen);
+    win.on('enter-full-screen', () => onWindowFullscreen(true));
+    win.on('leave-full-screen', () => onWindowFullscreen(false));
     win.on('focus', () => {
       lastAudioWin = id;
       markInteraction();
