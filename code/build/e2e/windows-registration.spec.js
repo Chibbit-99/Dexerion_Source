@@ -90,17 +90,26 @@ test('installed registration leaves UserChoice intact and still handles first an
       supported: true, registered: true, http: httpDefault, https: httpsDefault,
       isDefault: httpDefault === 'DexerionHTML' && httpsDefault === 'DexerionHTML',
     });
-    try {
-      await exec(executable, ['--user-data-dir=' + profile, origin + second, origin + third],
-        { windowsHide: true, timeout: 30000 });
-    } catch (error) {
-      // The secondary process hands off argv and then exits. Its exit code
-      // isn't the delivery API; require real requests and primary tabs below.
-      if (error.killed || error.signal || !Number.isInteger(error.code) || error.code < 0 || error.code > 255) throw error;
-      console.log('Secondary process exit after handoff attempt:', error.code);
-    }
+    await app.evaluate(({ app }) => {
+      app.dexNativeTestHandoffs = [];
+      app.on('second-instance', (_event, args) => {
+        app.dexNativeTestHandoffs.push(args.filter(arg => String(arg).startsWith('http://127.0.0.1:')));
+      });
+    });
+    const secondaryExit = await exec(executable, ['--user-data-dir=' + profile, '--gpu=off', origin + second, origin + third],
+      { cwd: path.dirname(executable), windowsHide: false, timeout: 30000 })
+      .then(() => ({ code: 0 }), error => ({ code: error.code, killed: error.killed, signal: error.signal, stderr: error.stderr }));
+    // A secondary process's numeric exit code is not the delivery API.
+    // Diagnose it, but verify the original process actually got the argv.
+    console.log('Secondary process status:', JSON.stringify(secondaryExit));
+    await expect.poll(() => app.evaluate(({ app }) => app.dexNativeTestHandoffs.flat())).toEqual([origin + second, origin + third]);
+    expect(secondaryExit.killed).not.toBe(true);
+    expect(secondaryExit.signal).toBeFalsy();
+    expect(Number.isInteger(secondaryExit.code)).toBe(true);
     await expect.poll(() => seen.has(second) && seen.has(third)).toBe(true);
     await expect.poll(active).toBe(origin + third);
+    const original = await invoke('dex:get-state');
+    expect(original.tabs.map(tab => tab.url)).toEqual(expect.arrayContaining([origin + second, origin + third]));
     expect(await readValues(choices)).toEqual(before);
     expect(await readValues(entries)).toEqual(registered);
   } finally {
