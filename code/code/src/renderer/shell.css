@@ -273,6 +273,13 @@ body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
 #toolbar button:active:not(:disabled) { background:var(--active); }
 #toolbar button:disabled { opacity:.25; cursor:default; }
 #toolbar button svg { display:block; }
+#toolbar #split-exit {
+  gap:5px; width:auto; padding:0 7px; white-space:nowrap;
+  border-color:var(--hair); color:var(--fg); background:var(--field);
+}
+#toolbar #split-exit[hidden] { display:none; }
+#split-exit svg { color:var(--accent); }
+.tab[data-split-side]:not(.active) .tab-select { color:var(--accent); }
 
 #lock { width:24px; display:grid; place-items:center; color:var(--faint); flex:none; }
 #lock svg { display:block; }

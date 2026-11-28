@@ -7,6 +7,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Tool | Where to find it |
 | --- | --- |
 | Sidebar tools | Settings → Sidebar, or the gear on the tab sidebar. Enable Focus timer, Tasks, Quick notes, Calculator, Unit converter, Stopwatch, World clock, Dice and coin, or Text tools. Pick Inline or Icon / popup. No tools are enabled by default. |
+| Two-step saved logins | Click a clearly marked sign-in field to choose **Fill username**, submit the site form yourself, then choose **Fill password** on the verified same-tab and same-origin second page. No automatic submit or standalone password-only autofill. |
 | Private windows | Browser menu or Ctrl+Shift+P. In-memory tabs, cookies and site storage stay separate from normal browsing. No saved passwords, other profile tools, downloads, or anonymity promise. |
 | Quick setup tour | Opens once for unseen profiles; replay from Settings. Preview appearance and choose optional sidebar tools. |
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |

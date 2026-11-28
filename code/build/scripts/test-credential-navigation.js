@@ -45,3 +45,49 @@ test('a still-present password field, failure alert or malformed page result nev
     assert.equal(eligibleCredentialDocument(rec, action, state), false);
   }
 });
+
+const { stageIdentifier, advanceIdentifier, isIdentifierDestination } =
+  require('../../code/src/main/credential-steps');
+
+test('identifier requires a trusted-submit candidate, observed main-frame POST and successful exact same-origin commit', () => {
+  const step = stageIdentifier(origin, action);
+  assert.equal(isIdentifierDestination(step, success), false);
+  assert.equal(advanceIdentifier(step, 'submit', action), true);
+  assert.equal(advanceIdentifier(step, 'start', action), true);
+  assert.equal(advanceIdentifier(step, 'request', action, { method: 'POST', id: 7 }), true);
+  assert.equal(advanceIdentifier(step, 'redirect', success), true);
+  assert.equal(advanceIdentifier(step, 'request', success, { method: 'GET', id: 7 }), true);
+  assert.equal(advanceIdentifier(step, 'commit', success, 200), true);
+  assert.equal(isIdentifierDestination(step, success), true);
+  assert.equal(isIdentifierDestination(step, success + '?changed'), false);
+});
+
+test('identifier handoff fails on manual navigation, wrong method, origin, route, ID or unsuccessful response', () => {
+  assert.equal(stageIdentifier(origin, 'http://example.com/submit'), null);
+  assert.equal(stageIdentifier(origin, 'https://example.com:8443/submit'), null);
+  assert.equal(advanceIdentifier(stageIdentifier(origin, action), 'start', action), false);
+  for (const [event, url, detail] of [
+    ['start', action + '?replaced'],
+    ['request', action, { method: 'GET', id: 7 }],
+    ['commit', action, 200],
+  ]) {
+    const step = stageIdentifier(origin, action);
+    advanceIdentifier(step, 'submit', action);
+    if (event !== 'start') advanceIdentifier(step, 'start', action);
+    assert.equal(advanceIdentifier(step, event, url, detail), false);
+  }
+  for (const [event, url, detail] of [
+    ['redirect', 'https://example.com:8443/next'],
+    ['request', success, { method: 'GET', id: 8 }],
+    ['commit', action, 401],
+    ['commit', action, 204],
+    ['commit', success, 200],
+    ['start', action],
+  ]) {
+    const step = stageIdentifier(origin, action);
+    advanceIdentifier(step, 'submit', action);
+    advanceIdentifier(step, 'start', action);
+    advanceIdentifier(step, 'request', action, { method: 'POST', id: 7 });
+    assert.equal(advanceIdentifier(step, event, url, detail), false);
+  }
+});
