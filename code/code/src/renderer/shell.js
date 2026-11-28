@@ -1158,6 +1158,15 @@ function menuAction(m) {
   if (m === 'find-page') openPageFind();
   if (m === 'command-palette' || m === 'tab-search') openCommands(m === 'tab-search');
   if (m === 'privacy' || m === 'reading') window.dexerion.invoke('dex:new-tab', 'dexerion://' + m, false).catch(err => commandStatus(err.message));
+  if (m === 'site-autoplay') {
+    let host = '';
+    try {
+      const page = new URL(url);
+      if (['http:', 'https:'].includes(page.protocol)) host = page.hostname;
+    } catch {}
+    const target = 'dexerion://privacy' + (host ? '?autoplayHost=' + encodeURIComponent(host) : '') + '#autoplay';
+    window.dexerion.invoke('dex:new-tab', target, false).catch(err => commandStatus(err.message));
+  }
   if (browserCommands.has(m)) window.dexerion.invoke('dex:browser-command', m)
     .then(result => commandStatus(result?.error || result?.message)).catch(err => commandStatus(err.message));
   if (m === 'new-tab') window.dexerion.invoke('dex:new-tab', 'dexerion://newtab', false);

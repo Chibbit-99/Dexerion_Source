@@ -39,7 +39,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [ ] Workspaces, split view, multi-select and better tab session/restore behavior.
 - [x] Bookmark all tabs in the current window into a dated folder, skipping duplicate and already-bookmarked URLs.
 - [ ] General-purpose nested bookmark folders, cleanup of existing duplicates and direct browser-profile import.
-- [ ] Site settings for popups, notifications, storage, and autoplay exceptions as in [scTerra 1.0.2](https://github.com/sc-simpledev/scBrowser/releases/tag/v1.0.2).
+- [x] Top-level web page autoplay preferences with global defaults and exact-host exceptions.
+- [ ] Autoplay coverage beyond ordinary top-level HTML media (including cross-origin embeds and Web Audio); site settings for popups, notifications and storage.
 - [ ] Evaluate scTerra’s Now Playing controls as an optional sidebar tool; keep the dock empty by default.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
 

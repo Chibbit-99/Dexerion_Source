@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
+const autoplay = require('./autoplay');
 const pinnedTabs = require('./pinned-tabs');
 const { appearancePatch } = require('./appearance');
 const { TOUR_URL, needsOnboarding, isOnboardingUrl, tourToolPatch, onboardingPatch } = require('./onboarding');
@@ -775,6 +776,33 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // JS location changes — is covered, in every tab and account.
   // Main-frame only: a blocked page's own subresources are not filtered.
   const guardedSessions = new Set();
+  const autoplayPreloads = new Map();
+  let autoplayPolicy = autoplay.compileAutoplay(S.settings);
+  function setAutoplayPreload(sess) {
+    const registration = autoplayPreloads.get(sess);
+    if (autoplayPolicy.needed && !registration) {
+      autoplayPreloads.set(sess, sess.registerPreloadScript({
+        type: 'frame', filePath: path.join(__dirname, 'autoplay-preload.js'),
+      }));
+    } else if (!autoplayPolicy.needed && registration) {
+      sess.unregisterPreloadScript(registration);
+      autoplayPreloads.delete(sess);
+    }
+  }
+  function syncAutoplayPolicy() {
+    autoplayPolicy = autoplay.compileAutoplay(S.settings);
+    for (const sess of guardedSessions) setAutoplayPreload(sess);
+  }
+  // The opted-in preload asks once at document start, before site scripts.
+  // Only the committed top frame's own URL may select its playback rule;
+  // no caller-supplied origin, file IO, preference data or page API.
+  ipcMain.on('dex:autoplay-document-policy', e => {
+    e.returnValue = false;
+    const frame = e.senderFrame;
+    if (frame && frame === e.sender.mainFrame && autoplayPreloads.has(e.sender.session)) {
+      e.returnValue = autoplayPolicy.holds(frame.url);
+    }
+  });
   const readerPages = new Map();
   let readerScript;
   let blockedTrackers = 0;
@@ -793,6 +821,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   function installBlockGuard(sess) {
     if (!sess || guardedSessions.has(sess)) return;
     guardedSessions.add(sess);
+    try { setAutoplayPreload(sess); }
+    catch (err) { console.warn('[dexerion] could not install autoplay preference:', err.message); }
     try {
       sess.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, cb) => {
         try {
@@ -3835,8 +3865,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   ipcMain.handle('dex:privacy-settings', (e, patch) => {
     parityPage(e, 'privacy');
     if (patch != null) {
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Invalid privacy settings.');
       const prev = S.settings;
-      const next = { ...prev };
+      const media = autoplay.autoplayPatch(patch);
+      const next = { ...prev, ...media };
+      if (Object.keys(media).length) {
+        const allowed = new Set(Array.isArray(next.autoplayAllowedHosts) ? next.autoplayAllowedHosts : []);
+        if (Array.isArray(next.autoplayBlockedHosts) && next.autoplayBlockedHosts.some(host => allowed.has(host))) {
+          throw new Error('Remove any host listed in both autoplay exception lists.');
+        }
+      }
       if (['off', 'standard', 'strict'].includes(patch.trackingMode)) next.trackingMode = patch.trackingMode;
       if (typeof patch.httpsOnly === 'boolean') next.httpsOnly = patch.httpsOnly;
       for (const key of ['trackingExceptions', 'httpsExceptions']) {
@@ -3846,13 +3884,20 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         next[key] = [...new Set(hosts)];
       }
       S.settings = next;
-      if (!profile.saveNow()) {
+      const changedMedia = Object.keys(media).length > 0;
+      try {
+        if (changedMedia) syncAutoplayPolicy();
+        if (!profile.saveNow()) throw new Error('Could not save privacy settings.');
+      } catch (err) {
         S.settings = prev;
-        throw new Error('Could not save privacy settings.');
+        if (changedMedia) {
+          try { syncAutoplayPolicy(); } catch {}
+        }
+        throw err;
       }
     }
     const { trackingMode, trackingExceptions, httpsOnly, httpsExceptions } = S.settings;
-    return { trackingMode, trackingExceptions, httpsOnly, httpsExceptions, blockedTrackers };
+    return { trackingMode, trackingExceptions, httpsOnly, httpsExceptions, blockedTrackers, ...autoplay.readAutoplaySettings(S.settings) };
   });
   ipcMain.handle('dex:new-tab', (e, url, background) => {
     const { st } = needChrome(e); return newTab(st.id, url || 'dexerion://newtab', background);

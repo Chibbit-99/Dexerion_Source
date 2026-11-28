@@ -49,6 +49,9 @@ const DEFAULT_SETTINGS = {
   trackingExceptions: [],
   httpsOnly: false,
   httpsExceptions: [],
+  autoplayDefault: 'allow',
+  autoplayAllowedHosts: [],
+  autoplayBlockedHosts: [],
   theme: DEFAULT_THEME, // dark | light
   accent: DEFAULT_ACCENT,
   // V51+ interface density: compact | comfortable | spacious.

@@ -14,6 +14,17 @@
 <label><input type="checkbox" id="https"> Try HTTPS instead of HTTP for web pages</label>
 <p>Dexerion won't fall back to HTTP if the secure page fails to load. Add an exception only if you trust the site. Localhost is not upgraded.</p>
 <label for="https-exceptions">Sites allowed to use HTTP, one host per line</label><textarea id="https-exceptions" spellcheck="false" placeholder="legacy.example.com"></textarea>
+</section><section id="autoplay"><h2>Autoplay</h2>
+<label for="autoplay-default">Default for websites</label>
+<select id="autoplay-default"><option value="allow">Allow audible autoplay</option><option value="block">Wait for interaction before playing sound</option></select>
+<p>Applies on the next load of an ordinary web page. Silent media may play. Embedded players, Web Audio and other audio outside the main page may not follow this preference.</p>
+<div id="autoplay-current" hidden>
+<label for="autoplay-site-rule">Autoplay on <strong id="autoplay-site-host"></strong></label>
+<select id="autoplay-site-rule"><option value="default">Use global setting</option><option value="allow">Allow</option><option value="block">Wait for interaction</option></select>
+</div>
+<label for="autoplay-allowed">Always allow, one exact host name per line</label><textarea id="autoplay-allowed" spellcheck="false" placeholder="music.example.com"></textarea>
+<label for="autoplay-blocked">Wait for interaction, one exact host name per line</label><textarea id="autoplay-blocked" spellcheck="false" placeholder="news.example.com"></textarea>
+<p>Host rules apply across ports and protocols; subdomains need their own entries. Reload existing tabs after saving.</p>
 </section>
 <button class="btn" type="submit">Save privacy settings</button>
 </fieldset>
@@ -22,21 +33,48 @@
 const el = id => document.getElementById(id);
 const lines = id => el(id).value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 const count = data => { el('blocked').textContent = data.blockedTrackers + ' tracking requests blocked since Dexerion started.'; };
+const currentHost = (new URLSearchParams(location.search).get('autoplayHost') || '').toLowerCase().replace(/\.$/, '').slice(0, 253);
+if (currentHost) {
+  el('autoplay-current').hidden = false;
+  el('autoplay-site-host').textContent = currentHost;
+  const refreshSiteRule = () => {
+    const contains = id => lines(id).some(line => line.toLowerCase().replace(/\.$/, '') === currentHost);
+    el('autoplay-site-rule').value = contains('autoplay-blocked') ? 'block' : contains('autoplay-allowed') ? 'allow' : 'default';
+  };
+  for (const id of ['autoplay-allowed', 'autoplay-blocked']) el(id).oninput = refreshSiteRule;
+  el('autoplay-site-rule').onchange = () => {
+    for (const [rule, id] of [['allow', 'autoplay-allowed'], ['block', 'autoplay-blocked']]) {
+      const hosts = lines(id).filter(line => line.toLowerCase().replace(/\.$/, '') !== currentHost);
+      if (el('autoplay-site-rule').value === rule) hosts.push(currentHost);
+      el(id).value = hosts.join('\n');
+    }
+  };
+}
 async function update(patch) {
+  if (patch) el('status').textContent = 'Saving privacy settings…';
   try {
     const data = await window.dexerion.invoke('dex:privacy-settings', patch);
     el('tracking').value = data.trackingMode;
     el('https').checked = data.httpsOnly;
     el('tracking-exceptions').value = data.trackingExceptions.join('\n');
     el('https-exceptions').value = data.httpsExceptions.join('\n');
+    el('autoplay-default').value = data.autoplayDefault || 'allow';
+    el('autoplay-allowed').value = (data.autoplayAllowedHosts || []).join('\n');
+    el('autoplay-blocked').value = (data.autoplayBlockedHosts || []).join('\n');
+    if (currentHost) el('autoplay-allowed').dispatchEvent(new Event('input'));
     count(data);
     el('controls').disabled = false;
-    el('status').textContent = patch ? 'Privacy settings saved. Reload open pages to apply tracking changes.' : '';
+    el('status').textContent = patch ? 'Privacy settings saved. Reload open pages to apply changes.' : '';
   } catch (err) { el('status').textContent = err.message; }
 }
 el('privacy').onsubmit = e => {
   e.preventDefault();
-  update({ trackingMode: el('tracking').value, httpsOnly: el('https').checked, trackingExceptions: lines('tracking-exceptions'), httpsExceptions: lines('https-exceptions') });
+  update({
+    trackingMode: el('tracking').value, httpsOnly: el('https').checked,
+    trackingExceptions: lines('tracking-exceptions'), httpsExceptions: lines('https-exceptions'),
+    autoplayDefault: el('autoplay-default').value, autoplayAllowedHosts: lines('autoplay-allowed'),
+    autoplayBlockedHosts: lines('autoplay-blocked'),
+  });
 };
 el('refresh').onclick = async () => {
   try { count(await window.dexerion.invoke('dex:privacy-settings')); }
