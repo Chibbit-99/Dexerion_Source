@@ -94,6 +94,19 @@ test('site pop-up settings only block separate windows from one origin and profi
     return found;
   }
 
+  async function shellForAccount(accountId) {
+    let found;
+    await expect.poll(async () => {
+      for (const candidate of run.app.windows()) {
+        if (candidate.isClosed() || !candidate.url().endsWith('/shell.html')) continue;
+        const id = await state(candidate).then(value => value?.account?.id).catch(() => null);
+        if (id === accountId) { found = candidate; return true; }
+      }
+      return false;
+    }).toBe(true);
+    return found;
+  }
+
   try {
     run = await launchDexerion({ attempts: 1 });
     profile = run.profile;
@@ -144,10 +157,10 @@ test('site pop-up settings only block separate windows from one origin and profi
 
     const account = await invoke(win, 'dex:account-create', { name: 'Separate popup fixture' });
     await invoke(win, 'dex:account-switch', account.id);
-    const separate = await newestShell('/shell.html', win);
-    await expect.poll(async () => (await state(separate)).account?.id).toBe(account.id);
-    await navigate(separate, 'dexerion://privacy');
-    await expect.poll(() => page('dexerion://privacy', 'document.querySelector("#popup-empty").hidden')).toBe(false);
+    const separate = await shellForAccount(account.id);
+    const separatePrivacy = 'dexerion://privacy?fixture=separate';
+    await navigate(separate, separatePrivacy);
+    await expect.poll(() => page(separatePrivacy, 'document.querySelector("#popup-empty").hidden')).toBe(false);
     await navigate(separate, otherAccount);
     await click(otherAccount, '#popup');
     await expect.poll(popupCount).toBe(1);
@@ -173,10 +186,12 @@ test('site pop-up settings only block separate windows from one origin and profi
     // Reuse the same profile even if a hosted Windows runner loses the
     // Playwright/CDP handshake during one relaunch.
     run = await launchDexerion({ profile, attempts: 2 });
-    win = run.win;
-    await navigate(win, 'dexerion://privacy');
-    const directPrivacy = 'dexerion://privacy';
-    await expect.poll(() => page(directPrivacy, 'document.querySelector("#popup-rules li span")?.textContent')).toBe(one.origin);
+    // The session-restore grace may also restore the just-closed second
+    // account. Do not assume Playwright's first shell is the default account.
+    win = await shellForAccount('default');
+    const restartPrivacy = 'dexerion://privacy?fixture=restart';
+    await navigate(win, restartPrivacy);
+    await expect.poll(() => page(restartPrivacy, 'document.querySelector("#popup-rules li span")?.textContent')).toBe(one.origin);
     const afterRestart = await navigate(win, opener(one.origin, target, 'after-restart'));
     const restartUrl = opener(one.origin, target, 'after-restart');
     await click(restartUrl, '#blank');
