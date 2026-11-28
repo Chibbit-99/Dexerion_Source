@@ -329,6 +329,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   transition:filter var(--dur) var(--ease);
 }
 #membar-close:hover { filter:brightness(1.08); }
+#tab-failure {
+  margin:6px 12px; padding:7px 10px; min-height:40px;
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  background:var(--bg2); color:var(--fg); border:1px solid var(--hair);
+  border-inline-start:3px solid var(--err); border-radius:var(--r-sm);
+  font-size:12px;
+}
+#tab-failure[hidden], #tab-retry[hidden] { display:none; }
+#tab-retry { flex:none; }
+
 
 #bookmark-btn.disabled { opacity:.4; cursor:default; }
 

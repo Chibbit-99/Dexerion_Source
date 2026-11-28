@@ -1452,7 +1452,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       delete cur.pendingUrl;
       cur.loading = true;
       try { cur.view.webContents.loadURL(u).catch(() => {}); } catch {}
-    } else if (cur && needLoad && cur.view) {
+    } else if (cur && needLoad && cur.view && !cur.failure) {
       cur.loading = true;
       try { cur.view.webContents.loadURL(cur.url).catch(() => {}); } catch {}
     }
@@ -2661,6 +2661,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     }
   }
 
+  function retryTarget(raw, allowInternal = false) {
+    const web = parity.webUrl(raw);
+    if (web) return web.href;
+    if (!allowInternal || typeof raw !== 'string' || raw.length > 8192) return null;
+    if (raw === 'about:blank' || /^dexerion:\/\//i.test(raw)) return raw;
+    return null;
+  }
+
   function wireTabEvents(winId, tabId, wc) {
     // The suggestion sheet is a separate always-on-top window, and pressing an
     // item no longer steals focus from the search box (see ctxmenu.html) — so
@@ -2727,35 +2735,81 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       clearTimeout(loadTimer);
       loadTimer = setTimeout(() => tabPatch(winId, tabId, { loading: false }), 30000);
     };
+    let navigation = 0, requestedUrl;
+    const currentTab = () => {
+      const st = windows.get(winId);
+      const tab = st?.tabs.get(tabId);
+      return tab?.view?.webContents === wc ? tab : null;
+    };
+    function markFailure(kind, target) {
+      const tab = currentTab();
+      if (!tab) return;
+      clearTimeout(loadTimer);
+      tabPatch(winId, tabId, { failure: { kind, target }, loading: false });
+    }
+    wc.on('did-start-navigation', (event, oldUrl, oldInPlace, oldMainFrame) => {
+      const url = event.url ?? oldUrl;
+      if (!(event.isMainFrame ?? oldMainFrame) || (event.isSameDocument ?? oldInPlace)) return;
+      if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
+      navigation += 1;
+      requestedUrl = url;
+      if (currentTab()?.failure) tabPatch(winId, tabId, { failure: null });
+    });
+    wc.on('did-redirect-navigation', (event, url, _inPlace, mainFrame) => {
+      if (event.isMainFrame ?? mainFrame) requestedUrl = event.url ?? url;
+    });
     wc.on('did-start-loading', () => { tabPatch(winId, tabId, { loading: true }); armWatchdog(); });
-    wc.on('did-stop-loading', () => { clearTimeout(loadTimer); tabPatch(winId, tabId, { loading: false, url: wc.getURL() }); });
+    wc.on('did-stop-loading', () => {
+      clearTimeout(loadTimer);
+      const hasFailure = Boolean(currentTab()?.failure);
+      tabPatch(winId, tabId, hasFailure ? { loading: false } : { loading: false, url: wc.getURL() });
+    });
     wc.on('page-title-updated', (e, title) => { tabPatch(winId, tabId, { title }); });
     wc.on('page-favicon-updated', (e, favs) => {
       tabPatch(winId, tabId, { favicon: favs && favs.length ? favs[0] : undefined });
     });
-    wc.on('did-fail-load', (e, code, desc, failedUrl, isMainFrame) => {
+    wc.on('render-process-gone', (_event, details) => {
+      const tab = currentTab();
+      if (!tab || wc.isDestroyed() || details.reason === 'clean-exit') return;
+      // Do not infer that this was a network failure (or auto-reload a tab).
+      // Capture a safe retry address without surfacing process details.
+      const target = retryTarget(tabNet(tab)?.target || wc.getURL() || tab.url, true);
+      clearNet(tab);
+      navigation += 1;
+      const st = windows.get(winId);
+      if (st?.htmlFullscreenTab === tabId) exitHtmlFullscreen(winId);
+      markFailure('renderer', target);
+    });
+    wc.on('did-fail-load', (_event, code, _description, failedUrl, isMainFrame) => {
+      // Ignore subframe failures, displaced navigations and downloads
+      // (ERR_ABORTED). None is a failed tab navigation.
+      if (!isMainFrame || code === -3 || !currentTab()) return;
+      const target = failedUrl || wc.getURL();
+      const safeTarget = retryTarget(target);
+      const requested = retryTarget(requestedUrl);
+      if (safeTarget && requested && safeTarget.split('#')[0] !== requested.split('#')[0]) return;
       clearTimeout(loadTimer);
       tabPatch(winId, tabId, { loading: false });
-      // Safety net for the block guard: if a main-frame navigation was blocked
-      // (ERR_BLOCKED_BY_CLIENT) rather than redirected, still show the block page.
-      try {
-        if (isMainFrame && pomoBlocked(failedUrl || wc.getURL())) {
-          const target = failedUrl || wc.getURL();
-          wc.loadURL(blockedUrl(target, pomodoro.blockInfo(target))).catch(() => {});
-          return;   // the block guard owns this failure, not the network
-        }
-      } catch {}
-      // Offline handling: only when the failure really is the connection. The
-      // verdict is pure; the ambiguous cases additionally need a second signal.
-      try {
-        const target = failedUrl || wc.getURL();
-        const verdict = offlineVerdict(code, { isMainFrame, url: target, online: net.isOnline() });
-        if (verdict === 'offline') startWaiting(winId, tabId, target);
-        else if (verdict === 'maybe') {
-          connectivityOk().then((ok) => { if (!ok) startWaiting(winId, tabId, target); }).catch(() => {});
-        }
-      } catch {}
-      void code; void desc;
+      // Pomodoro restriction and existing connecting/offline UX take priority.
+      if (pomoBlocked(target)) {
+        wc.loadURL(blockedUrl(target, pomodoro.blockInfo(target))).catch(() => {});
+        return;
+      }
+      if (code === -20) return; // an extension deliberately blocked the page
+      const seen = navigation;
+      const fail = () => {
+        if (!safeTarget || navigation !== seen || !currentTab()) return;
+        markFailure(code <= -200 && code > -300 ? 'certificate' : 'navigation', safeTarget);
+      };
+      const verdict = offlineVerdict(code, { isMainFrame, url: target, online: net.isOnline() });
+      if (verdict === 'offline') startWaiting(winId, tabId, target);
+      else if (verdict === 'maybe') {
+        connectivityOk().then((ok) => {
+          if (navigation !== seen || !currentTab()) return;
+          if (ok) fail();
+          else startWaiting(winId, tabId, target);
+        }).catch(fail);
+      } else fail();
     });
     wc.on('did-navigate', (e, url) => {
       // The user went somewhere themselves: stop waiting on the old target.
@@ -2763,12 +2817,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const navTab = navSt && navSt.tabs.get(tabId);
       const net = tabNet(navTab);
       if (net && net.state === 'waiting' && !/^dexerion:\/\/(connecting|offline)/i.test(url)) clearNet(navTab);
+      if (currentTab()?.failure) return; // Chromium may commit its fallback frame
       // Drop the previous page's favicon immediately so it never lingers.
       tabPatch(winId, tabId, { url, favicon: undefined });
       if (shouldRecord(url)) addHistory(winId, { url, title: wc.getTitle() });
       trackTopSite(winId, url);
     });
     wc.on('did-finish-load', () => {
+      if (currentTab()?.failure) return;
       const url = wc.getURL();
       tabPatch(winId, tabId, { url, title: wc.getTitle(), loading: false });
       // A real page loaded, so the connection works: the next failure gets a
@@ -3330,6 +3386,12 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return {
       winId, active,
       memNotice: st.memNotice ? { ...st.memNotice } : null,
+      tabFailure: (() => {
+        const failure = st.tabs.get(active)?.failure;
+        // Never expose the failed URL, request body, or Chromium's detail to
+        // the chrome panel. The retry address stays with the tab in main.
+        return failure ? { kind: failure.kind, canRetry: Boolean(failure.target) } : null;
+      })(),
       account: accountPublic(st.accountId),
       accounts: listAccounts().map(a => accountPublic(a.id)),
       defaultAccountId: S.defaultAccountId || 'default',
@@ -4139,6 +4201,13 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (wasSleeping) wakeTab(st.id, t.id);
     if (!t.view) return;
     const wc = t.view.webContents;
+    if ((action === 'reload' || action === 'hard-reload') && t.failure) {
+      // Only an explicit click/shortcut retries, using a new GET request.
+      // Reloading the failed history entry could replay a form submission.
+      if (t.id !== st.active || !t.failure.target) return false;
+      wc.loadURL(t.failure.target).catch(() => {});
+      return true;
+    }
     if (action === 'back' && !wasSleeping && wc.navigationHistory.canGoBack()) wc.goBack();
     if (action === 'forward' && !wasSleeping && wc.navigationHistory.canGoForward()) wc.goForward();
     if (action === 'reload') (wasSleeping ? wc.loadURL(t.url).catch(() => {}) : wc.reload());
