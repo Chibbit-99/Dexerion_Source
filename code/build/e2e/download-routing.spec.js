@@ -21,23 +21,31 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
   }));
   fs.writeFileSync(path.join(routed, 'submitted.PDF'), 'already present');
   const held = new Set();
+  const requested = new Set();
+  const heldStart = 'fixture data\n'.repeat(2048);
+  const heldEnd = 'file complete';
   const server = http.createServer((req, res) => {
+    requested.add(req.url);
     if (req.url === '/page') {
       res.setHeader('Content-Type', 'text/html');
       res.end('<!doctype html><title>Downloads fixture</title>');
       return;
     }
     const filename = req.url === '/notes' ? 'notes.txt' : 'submitted.PDF';
+    const streaming = req.url.startsWith('/held');
+    const body = streaming ? heldStart+heldEnd : 'file ' + req.url;
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Disposition': 'attachment; filename="'+filename+'"',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Length': Buffer.byteLength(body),
     });
-    if (req.url.startsWith('/held')) {
+    if (streaming) {
       held.add(res);
       res.on('close', () => held.delete(res));
-      res.write('file ');
-    } else res.end('file ' + req.url);
+      res.write(heldStart);
+    } else res.end(body);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -76,8 +84,8 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
     await expect.poll(async () => {
       const all = await invoke(win, 'dex:downloads');
       rows = relatives.map(relative => all.find(d => d.url === base + relative));
-      return rows.every(row => row && row.state === state);
-    }).toBe(true);
+      return rows.map((row, index) => row?.state || (requested.has(relatives[index]) ? 'request received, no item' : 'no request'));
+    }).toEqual(relatives.map(() => state));
     return rows;
   }
   try {
@@ -123,10 +131,10 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
     await download(win, '/held-2');
     const pending = await records(win, ['/held-1', '/held-2'], 'progressing');
     expect(pending.map(rec => rec.path)).toEqual([path.join(approved, 'submitted (1).PDF'), path.join(approved, 'submitted (2).PDF')]);
-    for (const res of held) res.end('fixture');
+    for (const res of held) res.end(heldEnd);
     await records(win, ['/held-1', '/held-2'], 'completed');
     expect(fs.readFileSync(path.join(routed, 'submitted.PDF'), 'utf8')).toBe('already present');
-    expect(fs.readFileSync(pending[1].path, 'utf8')).toBe('file fixture');
+    expect(fs.readFileSync(pending[1].path, 'utf8')).toBe(heldStart+heldEnd);
     await download(win, '/notes');
     const [notes] = await records(win, ['/notes'], 'completed');
     expect(notes.path).toBe(path.join(fs.realpathSync.native(normal), 'notes.txt'));
