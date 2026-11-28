@@ -29,6 +29,14 @@ it. Removing a workspace moves all its tabs and groups to **Main** without
 closing anything. Workspaces follow each normal window when restoring your
 session; they do not share data with private windows.
 
+## Select several tabs
+
+Ctrl-click to select or deselect tabs, or Shift-click to select a range.
+On the keyboard, focus a tab and use Ctrl+Space to toggle it or Shift+Space to
+select a range. Use the sidebar's selection actions to bookmark those pages or
+choose and confirm a destination workspace. Escape or a normal tab click
+clears the selection. Pins and tabs in collapsed groups are not included.
+
 ## Split view
 
 Open both tabs once, then right-click the other tab in your current workspace

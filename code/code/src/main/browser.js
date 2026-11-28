@@ -15,6 +15,7 @@ const autoplay = require('./autoplay');
 const pinnedTabs = require('./pinned-tabs');
 const workspaceTabs = require('./workspaces');
 const splitView = require('./split-view');
+const tabSelection = require('./tab-selection');
 const { appearancePatch } = require('./appearance');
 const { TOUR_URL, needsOnboarding, isOnboardingUrl, tourToolPatch, onboardingPatch } = require('./onboarding');
 // ---------- B3: lazy main-process AI/module stack ----------
@@ -4336,6 +4337,44 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return true;
   }
 
+  function liveSelectionFallback(st, excluded) {
+    const ids = workspaceTabs.visibleIds(st).filter(id => !st.tabs.get(id)?.pinned);
+    const ready = id => {
+      const tab = st.tabs.get(id), wc = tab?.view?.webContents;
+      return !excluded.has(id) && !tab?.lazy && !tab?.sleeping && wc && !wc.isDestroyed();
+    };
+    return tabSelection.nearestLive(ids, ids.indexOf(st.active), ready) ||
+      workspaceTabs.visibleIds(st).find(id => st.tabs.get(id)?.pinned && ready(id));
+  }
+
+  ipcMain.handle('dex:tabs-bulk', (e, action, workspace, input, destination) => {
+    const st = parityShell(e);
+    const ids = tabSelection.selectedIds(st, workspace, input);
+    if (!ids || st.preview) return { ok: false, error: 'The selection changed. Select the tabs again.' };
+    if (action === 'bookmark') return bookmarkTabs(st, ids, true);
+    if (action !== 'move' || destination === workspace || !st.workspaces.has(destination)) {
+      return { ok: false, error: 'Choose another workspace.' };
+    }
+    const selected = new Set(ids);
+    const activeMoved = selected.has(st.active);
+    const fallback = activeMoved ? liveSelectionFallback(st, selected) : null;
+    const endedSplit = st.split?.some(id => selected.has(id)) && clearSplit(st);
+    if (st.inspector?.open && selected.has(st.inspector.tabId)) closeInspector(st.id);
+    tabSelection.moveSelection(st, ids, destination);
+    sweepGroups(st);
+    if (activeMoved) {
+      // Moving the current tab stays in this workspace. Choose a live local
+      // pane or a fresh visible new-tab page, never revive a dormant tab.
+      if (fallback) activateTab(st.id, fallback);
+      else newTab(st.id, 'dexerion://newtab', false);
+    } else {
+      if (endedSplit) layout(st.id);
+      pushState(st.id);
+    }
+    persistSoon();
+    return { ok: true, message: `Moved ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'} to “${st.workspaces.get(destination).name}”.` };
+  });
+
   ipcMain.handle('dex:workspace-create', (e, rawName) => {
     const st = parityShell(e);
     const result = workspaceTabs.workspaceName(st.workspaces, rawName);
@@ -5924,14 +5963,17 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     publishBookmarks(st.accountId);
   }
 
-  function bookmarkAllTabs(st) {
+  function bookmarkAllTabs(st) { return bookmarkTabs(st, st.order, false); }
+
+  function bookmarkTabs(st, ids, selectedOnly) {
     if (st.preview) return { ok: false, error: 'Preview tabs cannot be bookmarked.' };
     const data = accData(st.accountId);
-    const tabs = st.order.map(id => st.tabs.get(id)).filter(Boolean)
+    const tabs = ids.map(id => st.tabs.get(id)).filter(Boolean)
       .map(tab => ({ url: restorableTabUrl(tab.url), title: tab.title }));
     const result = parity.bookmarkWindowTabs(data.bookmarks, tabs);
-    if (!result.added) return { ok: true, message: result.already
-      ? 'All open web pages in this window are already bookmarked.' : 'No web pages in this window to bookmark.' };
+    if (!result.added) return { ok: true, message: selectedOnly
+      ? (result.already ? 'Selected web pages are already bookmarked.' : 'No selected web pages to bookmark.')
+      : (result.already ? 'All open web pages in this window are already bookmarked.' : 'No web pages in this window to bookmark.') };
     try { saveBookmarkChanges(st, data, result.bookmarks); }
     catch { return { ok: false, error: 'Could not save the tabs to bookmarks.' }; }
     const skipped = result.already ? ` · ${result.already} already saved` : '';
