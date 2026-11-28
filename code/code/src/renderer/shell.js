@@ -2,6 +2,49 @@
 let S = null; // latest dex:state
 let pendingStoreUrl = null;
 const $ = (s) => document.querySelector(s);
+const omni = $('#omnibox');
+
+// Focus isn't the same as editing: a native tab view can take focus while the
+// shell still reports the input as its active element. Only an unsubmitted
+// draft for the current tab should take precedence over the committed URL.
+let editedOmniboxTab = null;
+function renderOmnibox(tab) {
+  if (editedOmniboxTab !== null && editedOmniboxTab === tab?.id) return;
+  if (editedOmniboxTab !== null) {
+    // Discard the old tab's draft (and its suggestions) on a keyboard switch.
+    editedOmniboxTab = null;
+    omni.blur();
+  }
+  const value = displayUrl(tab?.url);
+  // Assigning even the same value risks disturbing a selection or caret.
+  if (omni.value !== value) omni.value = value;
+}
+function restoreOmnibox() {
+  editedOmniboxTab = null;
+  renderOmnibox(S?.tabs?.find(tab => tab.id === S.active));
+}
+function releaseOmnibox() {
+  omni.blur();
+  restoreOmnibox();
+}
+function navigateOmnibox(item, value = omni.value, tabId = S?.active) {
+  if (tabId === S?.active) releaseOmnibox();
+  const input = item ? (item.kind === 'goto' && item.url ? item.url : item.phrase || item.label) : value;
+  return window.dexerion.invoke('dex:navigate', tabId, input);
+}
+omni.addEventListener('input', () => { editedOmniboxTab = S?.active ?? null; });
+omni.addEventListener('blur', restoreOmnibox);
+omni.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0 || document.activeElement === omni) return;
+  // On first entry, prevent Chromium's pointer gesture from dropping the
+  // selection at the clicked character. Later clicks use normal text editing.
+  e.preventDefault();
+  omni.focus();
+  omni.select();
+});
+window.dexerion.on('dex:omnibox-release', tabId => {
+  if (tabId === S?.active) releaseOmnibox();
+});
 
 // ---------- chrome themes ----------
 // The chosen theme (Settings > Theme) arrives with the shell state and swaps
@@ -412,9 +455,7 @@ function updateChromeRest(s) {
   document.title = SKIN
     ? 'Dexerion — ' + (SKIN_LABELS[SKIN] || SKIN) + (act ? ' · ' + act.title : '')
     : (act ? act.title + ' — ' : '') + 'Dexerion';
-  // omnibox
-  const omni = $('#omnibox');
-  if (document.activeElement !== omni) omni.value = displayUrl(act ? act.url : '');
+  renderOmnibox(act);
   // nav buttons
   document.querySelector('[data-nav=back]').disabled = !(act && act.canBack);
   document.querySelector('[data-nav=forward]').disabled = !(act && act.canForward);
@@ -760,28 +801,26 @@ function updateBookmarkStar(act) {
 }
 
 // omnibox
-const omni = $('#omnibox');
 // omnibox + Edge-style suggest sheet (arrow keys + Enter)
 let sugItems = [], sugIdx = 0;
-function sugNavigate(item) {
-  if (!item) return window.dexerion.invoke('dex:navigate', S && S.active, omni.value);
-  if (item.kind === 'goto' && item.url) return window.dexerion.invoke('dex:navigate', S && S.active, item.url);
-  return window.dexerion.invoke('dex:navigate', S && S.active, item.phrase || item.label);
-}
 omni.addEventListener('keydown', async (e) => {
+  if (e.isComposing) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if (!sugItems.length) return;
     e.preventDefault();
     sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + sugItems.length) % sugItems.length;
     window.dexerion.invoke('dex:suggest-select', sugIdx).catch(() => {});
   } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const value = omni.value;
+    const tabId = S?.active;
     // Kill the debounce first: without this the sheet can pop open AFTER
     // navigation from a stale keystroke and sit there forever.
     clearTimeout(suggestT);
     const item = sugItems.length ? await window.dexerion.invoke('dex:suggest-pick', sugIdx).catch(() => null) : null;
     sugItems = []; sugIdx = 0;
     window.dexerion.invoke('dex:ctx-dismiss').catch(() => {});
-    await sugNavigate(item);
+    await navigateOmnibox(item, value, tabId);
   } else if (e.key === 'Escape') { sugItems = []; omni.blur(); window.dexerion.invoke('dex:ctx-dismiss').catch(() => {}); }
 });
 let suggestT = null;
@@ -802,6 +841,7 @@ const SUGGEST_DISMISS_MS = 200;
 let suggestDismissT = null;
 omni.addEventListener('blur', () => {
   sugItems = [];
+  clearTimeout(suggestT);
   clearTimeout(suggestDismissT);
   suggestDismissT = setTimeout(() => {
     window.dexerion.invoke('dex:ctx-dismiss').catch(() => {});

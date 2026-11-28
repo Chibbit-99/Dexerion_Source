@@ -4,7 +4,13 @@ const { launchDexerion } = require('./app');
 const fs = require('node:fs');
 
 async function withArticle(check) {
-  const fixture = http.createServer((_req, res) => {
+  const fixture = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/redirect-search') {
+      res.writeHead(302, { Location: '/results' + url.search });
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><title>Mountain field notes</title><main><article><h1>Mountain field notes</h1>' +
       '<p>Snowgum trees are a familiar sight on the alpine ridges. At the lake we watched the changing light and noted the tracks left in the snow.</p>' +
@@ -39,6 +45,52 @@ async function withArticle(check) {
     await new Promise(resolve => fixture.close(resolve));
   }
 }
+
+test('the address bar selects on first entry and tracks resolved navigation', () =>
+  withArticle(async ({ app, win, url, pageEval, invoke, activeUrl }) => {
+    const origin = new URL(url).origin;
+    const omni = win.getByRole('textbox', { name: 'Search Dexerion or type a URL' });
+    const selection = () => omni.evaluate(input => [input.selectionStart, input.selectionEnd]);
+    await expect(omni).toHaveValue(url);
+
+    await omni.click();
+    expect(await selection()).toEqual([0, url.length]);
+    await omni.click({ position: { x: 31, y: 13 } });
+    const [start, end] = await selection();
+    expect(start).toBe(end); // subsequent click sets a caret instead
+    await omni.press('Control+l');
+    expect(await selection()).toEqual([0, url.length]);
+
+    // Page focus lives in a separate native view, not another shell element.
+    await app.evaluate(({ webContents }, page) => {
+      webContents.getAllWebContents().find(w => w.getURL() === page).focus();
+    }, url);
+    await expect(omni).not.toBeFocused();
+    await omni.click();
+    expect(await selection()).toEqual([0, url.length]);
+
+    // Main-frame same-document navigation counts even while merely focused.
+    const article = origin + '/article#section';
+    await pageEval(url, 'history.replaceState(null, "", "#section")');
+    await expect(omni).toHaveValue(article);
+    await omni.fill('unfinished draft');
+    const notes = origin + '/article#notes';
+    await pageEval(article, 'history.replaceState(null, "", "#notes")');
+    await expect.poll(activeUrl).toBe(notes);
+    await expect(omni).toHaveValue('unfinished draft');
+    await omni.press('Escape');
+    await expect(omni).toHaveValue(notes);
+
+    await invoke('dex:settings-save', { searchEngine: 'custom', customSearchUrl: origin + '/redirect-search?q=%s' });
+    await omni.fill('mountain field');
+    await omni.press('Enter');
+    const results = origin + '/results?q=mountain%20field';
+    await expect.poll(activeUrl).toBe(results);
+    await expect(omni).toHaveValue(results);
+    await expect(omni).not.toBeFocused();
+    await omni.click();
+    expect(await selection()).toEqual([0, results.length]);
+  }));
 
 test('Find in Page from the native tab', () =>
   withArticle(async ({ app, win, url, activeUrl }) => {

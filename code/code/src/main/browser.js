@@ -2793,7 +2793,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
       installCredentialHelper(winId, tabId, wc, url);
     });
-    wc.on('did-navigate-in-page', (e, url) => {
+    wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      // A fragment or SPA route changes the current address without loading
+      // a new document. An iframe's own route must never become the tab URL.
+      if (isMainFrame) tabPatch(winId, tabId, { url });
       installCredentialHelper(winId, tabId, wc, url || wc.getURL());
     });
     // Accent selection: re-apply per document (the sheet lives with the loaded
@@ -2802,6 +2805,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     wc.on('did-frame-finish-load', (e, isMainFrame, pid, rid) => {
       if (isMainFrame) { applySelectionAccent(wc); return; }
       try { applySelectionAccentToFrame(webFrameMain.fromId(pid, rid)); } catch {}
+    });
+    wc.on('focus', () => {
+      const st = windows.get(winId);
+      if (st && st.active === tabId) st.win.webContents.send('dex:omnibox-release', tabId);
     });
     wc.on('context-menu', (e, params) => showContextMenu(winId, tabId, wc, params));
   }
@@ -4287,6 +4294,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const t = st.tabs.get(st.active);
     if (!t || !item) return;
     const url = item.kind === 'goto' ? item.url : resolveInput(item.phrase || item.label);
+    st.win.webContents.send('dex:omnibox-release', t.id);
     t.view.webContents.loadURL(url).catch(() => {});
   }
   function openSuggestWin(st, id, items, anchor) {
