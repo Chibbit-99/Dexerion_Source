@@ -62,6 +62,15 @@ function setIcon(el, name) {
   el.innerHTML = ICONS[name] || '';
 }
 
+// Geometry is read-only and comes from Chromium, not from page IPC. It
+// disappears in OS fullscreen and in windows using system decorations.
+const windowOverlay = navigator.windowControlsOverlay;
+function updateWindowOverlay() {
+  const visible = Boolean(windowOverlay?.visible && windowOverlay.getTitlebarAreaRect().height > 0);
+  document.documentElement.toggleAttribute('data-window-overlay', visible);
+  reportChrome();
+}
+
 async function refresh() {
   S = await window.dexerion.invoke('dex:get-state');
   if (S) render(S);
@@ -683,7 +692,8 @@ function reportChrome() {
   const ts = document.getElementById('tabstrip');
   const extra = (!sb.hidden ? sb.offsetHeight + 12 : 0) + (!lb.hidden ? lb.offsetHeight + 12 : 0)
     + (!mbar || mbar.hidden ? 0 : mbar.offsetHeight + 12);
-  const h = tb.offsetHeight + (bb.style.display === 'none' ? 0 : bb.offsetHeight) + extra;
+  const h = $('#window-titlebar').offsetHeight + tb.offsetHeight
+    + (bb.style.display === 'none' ? 0 : bb.offsetHeight) + extra;
   if (h >= 40 && h <= 600 && h !== lastChromeH) {
     lastChromeH = h;
     document.documentElement.style.setProperty('--chrome-h', h + 'px');
@@ -1541,3 +1551,6 @@ async function initializeSidebar() {
   });
 }
 initializeSidebar().catch(error => console.warn('[dexerion]', error.message));
+
+windowOverlay?.addEventListener('geometrychange', updateWindowOverlay);
+updateWindowOverlay();

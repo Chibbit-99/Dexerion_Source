@@ -120,6 +120,35 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   }
 }
 
+/* Electron reserves the caption controls on whichever side is native to
+   this desktop. Only its control-free rectangle becomes a drag target. */
+:root {
+  --window-titlebar-height:0px;
+  --window-titlebar-bg:#171717;
+  --window-titlebar-fg:#f2f2f2;
+}
+:root[data-theme="light"] { --window-titlebar-bg:#f9f9f9; --window-titlebar-fg:#111111; }
+:root[data-window-overlay] { --window-titlebar-height:env(titlebar-area-height, 32px); }
+body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
+#window-titlebar { display:none; }
+:root[data-window-overlay] body:not(.html-fs) #window-titlebar {
+  display:block; position:fixed; inset:0 0 auto;
+  height:var(--window-titlebar-height); z-index:300;
+  background:var(--window-titlebar-bg); color:var(--window-titlebar-fg);
+  box-shadow:inset 0 -1px var(--hair); pointer-events:none;
+}
+#window-title-drag {
+  margin-left:env(titlebar-area-x, 0px); width:env(titlebar-area-width, 100%);
+  height:100%; display:flex; align-items:center; gap:7px; padding:0 12px;
+  overflow:hidden; user-select:none; -webkit-app-region:drag; pointer-events:auto;
+  font-size:11px; font-weight:600; letter-spacing:.045em;
+}
+#window-title-drag svg { color:var(--accent); flex:none; }
+:root[data-window-overlay] body.vertical #tabstrip { height:100%; }
+/* Keep positioned shell controls clear of the native caption's hit targets. */
+#ais { margin-top:var(--window-titlebar-height); }
+#page-find, #browser-command-status { margin-top:var(--window-titlebar-height); }
+
 /* ---------- tab strip ---------- */
 #tabstrip {
   display:flex; align-items:flex-end; gap:6px;

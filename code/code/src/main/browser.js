@@ -573,9 +573,25 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
   function sessKey(st) { return (st && st.accountId) || 'default'; }
 
+  // Keep caption buttons in Electron's native Window Controls Overlay rather
+  // than reimplementing window state, dragging, accessibility or Windows Snap
+  // in the renderer. Opt out for desktops that need their own decorations.
+  const CAPTION_HEIGHT = 32;
+  const customWindowFrame = ['win32', 'linux'].includes(process.platform)
+    && !process.argv.includes('--native-titlebar') && !nativeTheme.shouldUseHighContrastColors;
+  function captionStyle(mode) {
+    // The native sector and shell title strip both use the default paper
+    // palette, including in skin previews. Text remains high contrast.
+    return mode === 'light'
+      ? { height: CAPTION_HEIGHT, color: '#f9f9f9', symbolColor: '#111111' }
+      : { height: CAPTION_HEIGHT, color: '#171717', symbolColor: '#f2f2f2' };
+  }
+
   function defaultChromeH() {
-    // Vertical-tabs only: toolbar + bookmark bar, no horizontal strip.
-    return TOOLBAR_H + (S.settings.showBookmarksBar ? BOOKMARKBAR_H : 0);
+    // Vertical tabs have no horizontal strip. Include the titlebar until
+    // the shell reports its measured geometry, which changes in fullscreen.
+    return (customWindowFrame ? CAPTION_HEIGHT : 0) + TOOLBAR_H
+      + (S.settings.showBookmarksBar ? BOOKMARKBAR_H : 0);
   }
   function chromeH(st) {
     // Shell reports its real measured chrome height (tabstrip + toolbar +
@@ -593,6 +609,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // prefers-color-scheme render in the matching mode too.
   function syncTheme() {
     try { nativeTheme.themeSource = S.settings.theme === 'light' ? 'light' : 'dark'; } catch {}
+    if (customWindowFrame) {
+      for (const st of windows.values()) {
+        if (!st.preview && !st.win.isDestroyed()) st.win.setTitleBarOverlay(captionStyle(S.settings.theme));
+      }
+    }
   }
   // `protocol.handle` is per-session, and every non-default account gets its
   // own partition. Registering only on the default session left dexerion://
@@ -860,6 +881,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       ...(Number.isFinite(opts.x) ? { x: Math.round(opts.x) } : {}),
       ...(Number.isFinite(opts.y) ? { y: Math.round(opts.y) } : {}),
       title: BRAND.name,
+      ...(customWindowFrame ? { titleBarStyle: 'hidden', titleBarOverlay: captionStyle(mode) } : {}),
       autoHideMenuBar: true,
       icon: APP_ICON,
       backgroundColor: mode === 'light' ? '#f6f6f4' : '#0a0a0c',
