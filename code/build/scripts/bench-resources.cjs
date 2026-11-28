@@ -110,11 +110,26 @@ async function run(executable, server, trial, requests) {
     await waitLoaded(urls[0]);
     assert.ok(requests.has('/' + trial + '/0'), 'initial URL should load on launch');
     const startupMs = requests.get('/' + trial + '/0') - launchStarted;
-    let state = await invoke('dex:get-state');
-    for (const tab of state.tabs) if (tab.url !== urls[0]) await invoke('dex:close-tab', tab.id);
-    state = await invoke('dex:get-state');
-    assert.equal(state.tabs.length, 1, 'normalize the one-tab workload');
-    await delay(SETTLE_MS);
+    // Startup hooks in older/newer builds can add a startup tab after the
+    // requested URL commits, or route the same URL into two tab IDs. Wait
+    // for a one-tab state and recheck after settling based on stable IDs.
+    let ready = false;
+    let state = null;
+    for (let tries = 0; tries < 20; tries++) {
+      state = await invoke('dex:get-state');
+      const keeping = state.tabs.find(tab => tab.url === urls[0] && tab.id === state.active) ||
+        state.tabs.find(tab => tab.url === urls[0]);
+      if (!keeping) { await delay(150); continue; }
+      for (const tab of state.tabs) if (tab.id !== keeping.id) await invoke('dex:close-tab', tab.id);
+      if ((await invoke('dex:get-state')).active !== keeping.id) await invoke('dex:activate-tab', keeping.id);
+      await delay(tries === 0 ? SETTLE_MS : 300);
+      state = await invoke('dex:get-state');
+      if (state.tabs.length === 1 && state.tabs[0].id === keeping.id && state.active === keeping.id) {
+        ready = true;
+        break;
+      }
+    }
+    assert.ok(ready, 'normalize the one-tab workload: ' + JSON.stringify(state?.tabs.map(t => t.url)));
     const oneTab = await sample(app);
     for (const url of urls.slice(1)) {
       await invoke('dex:new-tab', url, false);
