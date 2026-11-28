@@ -119,9 +119,10 @@ test('Tab search switches to the matching tab', () =>
     await invoke('dex:new-tab', 'about:blank', false);
     await expect.poll(activeUrl).not.toBe(url);
     await sendMenu('tab-search');
-    await expect(win.getByRole('dialog', { name: 'Search open tabs' })).toBeVisible();
+    const dialog = win.getByRole('dialog', { name: 'Search open tabs' });
+    await expect(dialog).toBeVisible();
     await win.locator('#command-query').fill('Mountain field');
-    await expect(win.getByRole('button', { name: /Mountain field/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Mountain field/ })).toBeVisible();
     await win.locator('#command-query').press('Enter');
     await expect.poll(activeUrl).toBe(url);
   }));

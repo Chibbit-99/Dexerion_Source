@@ -27,3 +27,24 @@ body.vertical #tabstrip #rail-timer, body.vertical #tabstrip #rail-tasks {
 }
 body.vertical #tabstrip #rail-timer[hidden], body.vertical #tabstrip #rail-tasks[hidden] { display:none !important; }
 body.vertical #tabstrip.rail-collapsed #rail-timer, body.vertical #tabstrip.rail-collapsed #rail-tasks { max-height:28vh; padding-block:5px; }
+
+.tab .tab-select {
+  display:flex; align-items:center; gap:8px; flex:1 1 auto; min-width:0;
+  border:0; background:none; color:inherit; text-align:start; font:inherit;
+  padding:2px 0; cursor:pointer; border-radius:var(--r-xs);
+}
+.tab .tab-pin-btn {
+  display:grid; place-items:center; flex:none; padding:2px; border:0;
+  border-radius:var(--r-xs); background:none; color:var(--fg2);
+  opacity:0; cursor:pointer;
+}
+.tab:is(:hover,:focus-within) :is(.tab-pin-btn,.x), .tab.pinned .tab-pin-btn { opacity:1; }
+.tab.pinned .tab-pin-btn { color:var(--accent); }
+.tab :is(.tab-pin-btn,.tab-select,.x):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.tab .tab-pin-btn:hover { background:var(--active); color:var(--fg); }
+body.vertical #tabstrip.rail-collapsed .tab .tab-select { justify-content:center; align-self:stretch; }
+body.vertical #tabstrip.rail-collapsed .tab .tab-pin-btn { display:none; }
+body.vertical #tabstrip.rail-collapsed .tab.pinned::before {
+  content:""; position:absolute; right:3px; top:3px; width:4px; height:4px;
+  border-radius:50%; background:var(--accent); pointer-events:none;
+}

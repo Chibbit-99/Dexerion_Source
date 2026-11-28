@@ -35,7 +35,10 @@ test('tab sidebar pins, saves settings, and cancels hover and collapse reliably'
     await win.getByLabel('Close delay (ms)').fill('100');
     await win.getByLabel('Close delay (ms)').press('Tab');
     await settings.click();
-    await win.locator('#omnibox').focus();
+    const omnibox = win.locator('#omnibox');
+    await omnibox.hover();
+    await omnibox.focus();
+    await expect(omnibox).toBeFocused();
     await leave();
     await expect(rail).toHaveClass(/rail-collapsed/);
     await enter();

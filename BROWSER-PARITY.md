@@ -6,6 +6,7 @@ Reference: [scTerra 1.0.1 source and acceptance tests](https://github.com/sc-sim
 
 | Tool | Where to find it |
 | --- | --- |
+| Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
 | Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source |
@@ -21,7 +22,7 @@ Lightweight design: no new packages, bundled data, background processes, persist
 
 This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
 
-- **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, persistent pins, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
+- **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
 - **Library and settings:** nested bookmark folders, bookmark-all and deduplication UI, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, autoplay, notifications and site-data controls, cookie-banner rejection, password vault and autofill parity, two-factor codes, update/rollback UX, release testing and macOS packaging.

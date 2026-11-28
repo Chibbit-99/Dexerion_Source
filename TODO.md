@@ -26,7 +26,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 ## Remaining non-AI, non-VPN scTerra parity
 
 - [ ] Private windows and isolated containers; verify profile isolation.
-- [ ] Workspaces, split view, pinned tabs, multi-select and better tab session/restore behavior.
+- [x] Pin individual tabs, save them across restarts, and preserve lazy background loading.
+- [ ] Workspaces, split view, multi-select and better tab session/restore behavior.
 - [ ] Nested bookmark folders, bookmark-all, duplicate cleanup and direct browser-profile import.
 - [ ] Site settings for popups, autoplay, notifications, storage and other permissions.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
