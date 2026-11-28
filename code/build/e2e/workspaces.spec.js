@@ -112,11 +112,15 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     run = await launchDexerion({ attempts: 1, profile });
     await expect.poll(active).toBe(base + '/main');
     await expect.poll(() => hits.slice()).toEqual(['/main']);
-    await expect.poll(() => run.app.evaluate(({ webContents }, url) => {
+    await expect.poll(() => run.app.evaluate(({ BrowserWindow, webContents }, url) => {
       const all = webContents.getAllWebContents();
       const active = all.find(wc => wc.getURL() === url);
-      return active && all.filter(wc => wc.getType() === active.getType()).length;
-    }, base + '/main')).toBe(1);
+      if (!active) return [];
+      // BrowserWindow and WebContentsView may report the same type. Exclude
+      // the shell by native ownership, not URL so a blank hidden tab counts.
+      const shellIds = new Set(BrowserWindow.getAllWindows().map(win => win.webContents.id));
+      return all.filter(wc => wc.getType() === active.getType() && !shellIds.has(wc.id)).map(wc => wc.getURL());
+    }, base + '/main')).toEqual([base + '/main']);
     await select('Projects');
     await expect.poll(active).toBe(base + '/work');
     await expect.poll(() => hits.slice()).toEqual(['/main', '/work']);
