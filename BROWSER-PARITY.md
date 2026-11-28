@@ -2,14 +2,18 @@
 
 Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/v1.0.2). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
 
-## This change
+## Implemented and verified slices
 
 | Tool | Where to find it |
 | --- | --- |
-| Sidebar tools | Settings → Sidebar, or the gear on the tab sidebar. Enable Focus timer, Tasks, Quick notes, Calculator, Unit converter, Stopwatch, World clock, Dice and coin, or Text tools. Pick Inline or Icon / popup. No tools are enabled by default. |
+| Sidebar tools | Settings → Sidebar, or the gear on the tab sidebar. Enable Focus timer, Tasks, Quick notes, Calculator, Unit converter, Stopwatch, World clock, Dice and coin, Text tools, or Now Playing. Pick Inline or Icon / popup. No tools are enabled by default. |
+| Now Playing | Enable in Sidebar settings. Switch to or mute/unmute audible tabs in the current normal window without monitoring audio when the tool is hidden. No play/pause control yet. |
+| Saved passwords | Dexerion asks before saving protected credentials in the current profile. On an eligible sign-in page it fills an exact-origin match or lets you choose among several. Private windows do not use or save profile credentials. |
 | Two-step saved logins | Click a clearly marked sign-in field to choose **Fill username**, submit the site form yourself, then choose **Fill password** on the verified same-tab and same-origin second page. No automatic submit or standalone password-only autofill. |
 | Private windows | Browser menu or Ctrl+Shift+P. In-memory tabs, cookies and site storage stay separate from normal browsing. No saved passwords, other profile tools, downloads, or anonymity promise. |
 | Quick setup tour | Opens once for unseen profiles; replay from Settings. Preview appearance and choose optional sidebar tools. |
+| Workspaces | Sidebar → Workspaces. Name, switch, rename, or remove a workspace. Ordinary tabs can move by right-click, while pinned tabs stay visible throughout the window. Restoring a session does not start hidden tabs. |
+| Split view | Right-click an already-loaded tab in the current workspace and choose **Split with current tab**. Click either pane to focus it. The toolbar pane indicator exits to one view without closing tabs. Split does not persist across restart. |
 | Persistent tab pins | Expand the tab sidebar and use the pin beside a tab, or right-click the tab. |
 | Find in page with match counts and previous/next | Ctrl+F; Enter / Shift+Enter navigate matches |
 | Command palette and tab search by title or address, including other windows in the same account | Ctrl+K and Ctrl+Shift+E |
@@ -22,7 +26,7 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Page zoom, print, fullscreen, and HTML or MHTML save | Browser menu and standard shortcuts |
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
-Lightweight design: no new packages, bundled data, background processes, persistent services, or additional browser views. The palette searches tab metadata only, so it does not wake sleeping tabs. Reader extracts a bounded text snapshot on request and uses Dexerion's existing vendored Readability. Snapshots are kept only in memory (up to 25), and restore uses the original URL when it is still available. Tracking uses a small built-in list, not a comprehensive ad-blocking engine. No RAM, startup, or installer-size improvement is claimed without measurement.
+These changes avoid new runtime dependencies or persistent background services. Features like split view reuse existing tab renderers rather than creating another duplicate view. The palette searches tab metadata only, so it does not wake sleeping tabs. Reader extracts a bounded text snapshot on request and uses Dexerion's existing vendored Readability. Snapshots are kept only in memory (up to 25), and restore uses the original URL when it is still available. Tracking uses a small built-in list, not a comprehensive ad-blocking engine. No RAM, startup, or installer-size improvement is claimed without measurement.
 
 scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it to the available layout. Dexerion independently extends that idea to multiple tools and defaults the tool dock to empty.
 
@@ -30,10 +34,12 @@ scTerra offers an opt-in focus timer in its tabs/toolbar settings and adapts it 
 
 This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
 
-- **Windows and tabs:** private windows, independent containers, workspaces and scheduling, split view, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
+- **Windows and tabs:** reusable isolated containers, scheduling, adjustable or persistent split pairs, a horizontal tab strip, tab multiselect and recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, keyword search, link hints, link previews, installed web apps, JSON tree rendering, reader styling and reading position, native PDF reader parity, highlights, and page monitoring.
 - **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), download routing rules, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
-- **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, password vault and autofill parity, two-factor codes, update/rollback UX, release testing and macOS packaging.
+- **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, granular popup, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, same-document sign-in saving, native playback controls, two-factor codes, update/rollback UX, release testing and macOS packaging.
+
+The known intermittent black screen that can occur without opening a menu remains tracked in [TODO.md](TODO.md). A passing synthetic test does not identify that cause.
 
 Dexerion already has multiple browsing windows and accounts, vertical tabs, grouped tabs, session restore, bookmarks and history, download management, extension handling, memory saver, screenshots, and focus timers. These are not assumed equivalent in every detail.
 

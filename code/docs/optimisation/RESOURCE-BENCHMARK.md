@@ -208,5 +208,24 @@ HTML file to their existing window in separate Windows launches. The
 also passed on Windows, Ubuntu, and Debian 12. Earlier multi-target attempts
 were invalid on Windows and were rejected equally before either app ran;
 the verified checks use the existing one-target Windows association command.
-These are prior valid pairs on the runtime before split view and two-step
-credentials. Current combined builds still need their own matching checks.
+These first valid pairs predate split view and two-step credentials.
+
+The [current-runtime recheck](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138925158)
+compared PR #61 at `0e28d4523670ee08022f62ac40dbe6282c8f18f2` with its base
+`1fc0dc1906d93bde398106cb073517a02d99c5ae`, on one Windows runner:
+
+| Median of three paired observations | Sequential writes | Batched import |
+| --- | ---: | ---: |
+| Warmed restart → first loopback request (ms) | 1,151 | 862 |
+| Warmed Electron ready → profile read (ms) | 337.0 | 57.0 |
+| Warmed launch → CLI URL dispatch (ms) | 810.8 | 525.5 |
+| Warmed CLI URL dispatch → loopback request (ms) | 337.9 | 337.7 |
+| Recent tab activation (ms) | 31 | 32 |
+| Fresh profile → first loopback request (ms) | 1,493 | 1,226 |
+
+The warmed first request was 289 ms (about 25%) faster on this runner.
+Both packages again retained the registry values and user default, and
+correctly handled opening links on initial and subsequent launches.
+[Current installers](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138925152)
+passed on Windows, Ubuntu and Debian 12. This does not speed up network
+requests or address the later cross-platform external-link dispatch.
