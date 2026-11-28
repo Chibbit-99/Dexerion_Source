@@ -47,7 +47,7 @@ async function withArticle(check) {
 }
 
 test('the address bar selects on first entry and tracks resolved navigation', () =>
-  withArticle(async ({ app, win, url, pageEval, invoke, activeUrl }) => {
+  withArticle(async ({ app, win, url, pageEval, activeUrl }) => {
     const origin = new URL(url).origin;
     const omni = win.getByRole('textbox', { name: 'Search Dexerion or type a URL' });
     const selection = () => omni.evaluate(input => [input.selectionStart, input.selectionEnd]);
@@ -85,7 +85,14 @@ test('the address bar selects on first entry and tracks resolved navigation', ()
     await omni.press('Escape');
     await expect(omni).toHaveValue(notes);
 
-    await invoke('dex:settings-save', { searchEngine: 'custom', customSearchUrl: origin + '/redirect-search?q=%s' });
+    // Keep the actual search input path under test without contacting Google.
+    // This handler only replaces the listener in this throwaway app session.
+    await app.evaluate(({ webContents }, [page, fixture]) => {
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === page);
+      wc.session.webRequest.onBeforeRequest({ urls: ['https://www.google.com/search*'] }, (request, next) => {
+        next({ redirectURL: fixture + '/redirect-search' + new URL(request.url).search });
+      });
+    }, [notes, origin]);
     await omni.fill('mountain field');
     await omni.press('Enter');
     const results = origin + '/results?q=mountain%20field';
