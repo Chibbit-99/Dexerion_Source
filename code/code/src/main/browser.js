@@ -2662,6 +2662,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
 
   function wireTabEvents(winId, tabId, wc) {
+    const leaveOmnibox = () => {
+      const st = windows.get(winId);
+      if (st && st.active === tabId) st.win.webContents.send('dex:omnibox-release', tabId);
+    };
+    // A click in the native tab can leave the shell input as the active DOM
+    // element and Electron does not always emit virtual-view focus events.
+    wc.on('before-mouse-event', (_ev, input) => {
+      if (input?.type === 'mouseDown') leaveOmnibox();
+    });
     // The suggestion sheet is a separate always-on-top window, and pressing an
     // item no longer steals focus from the search box (see ctxmenu.html) — so
     // the box never blurs when the user clicks a suggestion. Conversely a
@@ -2806,10 +2815,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       if (isMainFrame) { applySelectionAccent(wc); return; }
       try { applySelectionAccentToFrame(webFrameMain.fromId(pid, rid)); } catch {}
     });
-    wc.on('focus', () => {
-      const st = windows.get(winId);
-      if (st && st.active === tabId) st.win.webContents.send('dex:omnibox-release', tabId);
-    });
+    wc.on('focus', leaveOmnibox);
     wc.on('context-menu', (e, params) => showContextMenu(winId, tabId, wc, params));
   }
 

@@ -61,9 +61,13 @@ test('the address bar selects on first entry and tracks resolved navigation', ()
     await omni.press('Control+l');
     expect(await selection()).toEqual([0, url.length]);
 
-    // Page focus lives in a separate native view, not another shell element.
+    // Click in the separate native page view, not another shell element.
     await app.evaluate(({ webContents }, page) => {
-      webContents.getAllWebContents().find(w => w.getURL() === page).focus();
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === page);
+      wc.focus();
+      const at = { x: 50, y: 35, button: 'left', clickCount: 1 };
+      wc.sendInputEvent({ type: 'mouseDown', ...at });
+      wc.sendInputEvent({ type: 'mouseUp', ...at });
     }, url);
     await expect(omni).not.toBeFocused();
     await omni.click();
