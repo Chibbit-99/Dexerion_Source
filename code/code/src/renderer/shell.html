@@ -102,6 +102,12 @@
   <button id="menu-btn" title="Menu" aria-label="Open menu" aria-haspopup="menu" aria-expanded="false" class="dx-focus-ring"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>
 </div>
 <div id="loginbar" hidden><span id="loginbar-tx"></span><button id="loginbar-save">Save password</button><button id="loginbar-x" title="Dismiss"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<form id="loginchoice" aria-labelledby="loginchoice-label" hidden>
+  <label id="loginchoice-label" for="loginchoice-user"></label>
+  <select id="loginchoice-user" required><option value="">Choose a username</option></select>
+  <button id="loginchoice-fill" type="submit" disabled>Fill login</button>
+  <button id="loginchoice-x" type="button" aria-label="Dismiss saved logins" title="Dismiss saved logins">✕</button>
+</form>
 <div id="membar" hidden><span id="membar-tx"></span><button id="membar-allow">Allow</button><button id="membar-close">Close tab</button></div>
 <div id="bookmarkbar"></div>
 <section id="tab-failure" hidden aria-label="Page problem">

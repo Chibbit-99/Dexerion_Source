@@ -63,7 +63,33 @@ function hasSameOriginAction(fields, url, submitter = null) {
   } catch { return false; }
 }
 
-function fillEmpty(fields, record) {
+// Ambiguous credentials require a clearly identified sign-in form with two
+// visible fields and a same-origin submission in this frame. Do not extend
+// this path to standalone username or generic password inputs.
+function canChooseLogin(fields, url) {
+  const { form, username, password } = fields || {};
+  const rendered = el => {
+    if (!visibleInput(el)) return false;
+    const { width, height } = el.getBoundingClientRect();
+    if (width < 4 || height < 4) return false;
+    for (let parent = el; parent; parent = parent.parentElement) {
+      if (parent.ownerDocument.defaultView.getComputedStyle(parent).opacity === '0') return false;
+    }
+    return true;
+  };
+  if (!form || !username || !password || !rendered(username) || !rendered(password) ||
+      !hasSameOriginAction(fields, url)) return false;
+  const basicMethod = form.getAttribute('method');
+  const basicTarget = form.getAttribute('target') ?? form.ownerDocument.querySelector('base[target]')?.getAttribute('target');
+  const safe = (method, target) => method?.toLowerCase() === 'post' && (!target || target.toLowerCase() === '_self');
+  if (!safe(basicMethod, basicTarget)) return false;
+  const alternatives = form.ownerDocument.querySelectorAll('[formmethod], [formtarget]');
+  return alternatives.length <= 40 && [...alternatives].every(el => el.disabled || el.form !== form ||
+    !(['BUTTON', 'INPUT'].includes(el.tagName) && ['submit', 'image'].includes(el.type)) ||
+    safe(el.getAttribute('formmethod') ?? basicMethod, el.getAttribute('formtarget') ?? basicTarget));
+}
+
+function fillEmpty(fields, record, recheck = null) {
   if (!fields || !record || typeof record.password !== 'string' ||
       typeof record.username !== 'string' || !record.password || fields.password.value) return false;
   if (fields.username && fields.username.value && fields.username.value !== record.username) return false;
@@ -79,11 +105,11 @@ function fillEmpty(fields, record) {
   // The first event may have replaced/changed the form. Re-check origin
   // and active inputs before inserting a secret, rather than forcing focus.
   if (!visibleInput(fields.password) ||
-      !hasSameOriginAction(fields, fields.password.ownerDocument.location.href)) return false;
+      !hasSameOriginAction(fields, fields.password.ownerDocument.location.href) || (recheck && !recheck())) return false;
   if (fields.username && (!fields.username.isConnected ||
       (fields.username.value && fields.username.value !== record.username))) return false;
   change(fields.password, record.password);
   return fields.password.value === record.password;
 }
 
-module.exports = { loginFields, hasSameOriginAction, fillEmpty };
+module.exports = { loginFields, hasSameOriginAction, canChooseLogin, fillEmpty };

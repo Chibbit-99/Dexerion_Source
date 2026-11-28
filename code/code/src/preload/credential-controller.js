@@ -1,6 +1,6 @@
 'use strict';
 
-const { loginFields, hasSameOriginAction, fillEmpty } = require('./credential-fields');
+const { loginFields, hasSameOriginAction, canChooseLogin, fillEmpty } = require('./credential-fields');
 
 const ACTIVATION_TTL_MS = 2000;
 const OBSERVE_MS = 8000;
@@ -22,6 +22,7 @@ function installCredentialController(win, ipc) {
   let observer;
   let requesting = false;
   let navEpoch = 0;
+  let choice = null;
 
   function oncePageReady() {
     // A successful normal navigation is only a candidate. The main process
@@ -36,6 +37,45 @@ function installCredentialController(win, ipc) {
       !filled.has(fields.password) && (!target || target === fields.username || target === fields.password) &&
       hasSameOriginAction(fields, win.location.href);
   }
+  function checkChoice(draft) {
+    if (!draft || doc.hidden || draft.href !== win.location.href) return null;
+    const current = loginFields(doc, draft.form);
+    return current?.form === draft.form && current.username === draft.username && current.password === draft.password &&
+      eligible(current) && canChooseLogin(current, draft.href) ? current : null;
+  }
+  function cancelChoice() {
+    if (!choice) return;
+    const { intent } = choice;
+    choice = null;
+    ipc.send('dex:credential-choice-cancel', intent);
+  }
+  function offerChoices(target, keyboard) {
+    cancelChoice();
+    const fields = loginFields(doc, target);
+    if (doc.hidden || !eligible(fields, target) || !canChooseLogin(fields, win.location.href) || fields.username.value) return;
+    const intent = win.crypto.randomUUID();
+    choice = { ...fields, intent, href: win.location.href };
+    ipc.send('dex:credential-choices', { intent, keyboard });
+  }
+  ipc.on('dex:credential-choice-check', (_event, intent) => {
+    if (intent !== choice?.intent) return;
+    const current = checkChoice(choice);
+    // A website script can mutate the form after the bar opens. Wait for a
+    // fresh isolated confirmation, so stale choices do not unlock a record.
+    if (!current || current.username.value) { cancelChoice(); return; }
+    ipc.send('dex:credential-choice-ready', intent);
+  });
+  ipc.on('dex:credential-choice-fill', (_event, intent, record) => {
+    if (intent !== choice?.intent) return;
+    const draft = choice;
+    choice = null;
+    const current = checkChoice(draft);
+    if (!current || current.username.value) return;
+    if (fillEmpty(current, record, () => Boolean(checkChoice(draft)))) filled.add(current.password);
+  });
+  ipc.on('dex:credential-choice-close', (_event, intent) => {
+    if (choice?.intent === intent) choice = null;
+  });
   async function autofill(preferred, target) {
     if (requesting || doc.hidden) return;
     const fields = loginFields(doc, preferred);
@@ -78,6 +118,7 @@ function installCredentialController(win, ipc) {
 
   doc.addEventListener('input', event => {
     if (!event.isTrusted || event.target?.tagName !== 'INPUT') return;
+    cancelChoice();
     if (event.target.type === 'password') edited.add(event.target);
     else if (event.target.value) void autofill(event.target, event.target);
   }, true);
@@ -85,6 +126,10 @@ function installCredentialController(win, ipc) {
     if (event.isTrusted && event.target?.tagName === 'INPUT') void autofill(event.target, event.target);
   }, true);
   doc.addEventListener('click', event => {
+    if (event.isTrusted) {
+      if (event.target?.tagName === 'INPUT') offerChoices(event.target, false);
+      else cancelChoice();
+    }
     const button = event.target?.closest?.('button,input[type="submit"],input[type="image"]');
     if (event.isTrusted && button?.form && ['submit', 'image'].includes(button.type)) {
       activeForm = button.form;
@@ -92,6 +137,9 @@ function installCredentialController(win, ipc) {
     }
   }, true);
   doc.addEventListener('keydown', event => {
+    if (event.isTrusted && !event.isComposing && event.key === 'Escape') cancelChoice();
+    if (event.isTrusted && !event.isComposing && event.key === 'ArrowDown' && event.altKey &&
+        event.target?.tagName === 'INPUT') offerChoices(event.target, true);
     if (event.isTrusted && !event.isComposing && event.key === 'Enter' && event.target?.form) {
       activeForm = event.target.form;
       activeAt = Date.now();
@@ -122,8 +170,10 @@ function installCredentialController(win, ipc) {
 
   doc.addEventListener('visibilitychange', () => {
     if (!doc.hidden) observeWhileMounting();
+    else cancelChoice();
   });
   win.addEventListener('pagehide', () => {
+    cancelChoice();
     navEpoch++;
     activeForm = null;
     activeAt = 0;

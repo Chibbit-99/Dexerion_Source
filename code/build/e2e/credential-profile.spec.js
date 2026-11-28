@@ -8,6 +8,8 @@ const { launchDexerion } = require('./app');
 
 const USER = 'fixture@example.test';
 const SECRET = 'dexerion-fixture-N0t-A-Real-Password';
+const ALTERNATE_USER = 'second-fixture@example.test';
+const ALTERNATE_SECRET = 'different-fabricated-password';
 const login = action => '<title>Fixture sign-in</title><form method="post" action="' + action + '">' +
   '<label>Email <input id="user" type="email" name="email" autocomplete="username" required></label>' +
   '<label>Password <input id="pass" type="password" name="password" autocomplete="current-password" required></label>' +
@@ -60,10 +62,20 @@ test('explicit permission protects saved passwords, with origin and profile isol
       // Dispatch trusted Chromium input on the real WebContentsView, not
       // JavaScript-mutated fields or a forged IPC message.
       wc.focus();
+      if (op === 'click') {
+        const [x, y] = await wc.executeJavaScript(`(() => {
+          const r = document.querySelector(${JSON.stringify(args)}).getBoundingClientRect();
+          return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+        })()`);
+        const at = { x, y, button: 'left', clickCount: 1 };
+        wc.sendInputEvent({ type: 'mouseDown', ...at });
+        wc.sendInputEvent({ type: 'mouseUp', ...at });
+        return true;
+      }
       if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
       try {
         for (const [selector, value] of args.fields) {
-          await wc.executeJavaScript('document.querySelector(' + JSON.stringify(selector) + ').focus()');
+          await wc.executeJavaScript(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.focus(); input.select(); })()`);
           await wc.debugger.sendCommand('Input.insertText', { text: value });
         }
         await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
@@ -118,16 +130,83 @@ test('explicit permission protects saved passwords, with origin and profile isol
     expect(JSON.stringify(saved())).not.toContain(Buffer.from(SECRET).toString('base64'));
     await navigate(win, loginUrl);
     await expect.poll(() => fields(loginUrl)).toEqual([USER, SECRET]);
+    // Save a second fabricated login through the same trusted capture path.
+    expect(await active(loginUrl, 'submit', { fields: [['#user', ALTERNATE_USER], ['#pass', ALTERNATE_SECRET]] })).toBe(true);
+    await expect(bar).toContainText('Save password for ' + ALTERNATE_USER);
+    await bar.getByRole('button', { name: 'Save password' }).click();
+    await expect.poll(() => saved().length).toBe(2);
+    expect(JSON.stringify(saved())).not.toContain(ALTERNATE_SECRET);
+
+    const choice = win.locator('#loginchoice');
+    const users = choice.getByRole('combobox');
+    const fill = choice.getByRole('button', { name: 'Fill login' });
+    const offer = async url => {
+      expect(await active(url, 'click', '#pass')).toBe(true);
+      await expect(choice).toBeVisible();
+      await expect(choice).toContainText(new URL(url).host);
+      await expect(users.locator('option')).toHaveText(['Choose a username', USER, ALTERNATE_USER]);
+      await expect(fill).toBeDisabled();
+    };
+    const chooseAlternate = async () => {
+      await users.selectOption({ label: ALTERNATE_USER });
+      await fill.click();
+      await expect(choice).toBeHidden();
+    };
+    await navigate(win, loginUrl);
+    await expect.poll(() => fields(loginUrl)).toEqual(['', '']);
+    expect(await active(loginUrl, 'eval', `(async () => {
+      const denied = await window.dexerion.invoke('dex:login-choice-pick', {index: 1}).then(() => false, () => true);
+      window.leakedChoice = false;
+      window.dexerion.on('dex:credential-choice-fill', () => { window.leakedChoice = true; });
+      document.querySelector('#pass').click();
+      return denied;
+    })()`)).toBe(true);
+    await expect(choice).toBeHidden();
+    await offer(loginUrl);
+    await expect.poll(() => fields(loginUrl)).toEqual(['', '']);
+    await win.keyboard.press('Escape');
+    await expect(choice).toBeHidden();
+
+    await offer(loginUrl);
+    await active(loginUrl, 'eval', 'document.querySelector("form").action = "https://other.test/sign-in"');
+    await chooseAlternate();
+    await expect.poll(() => fields(loginUrl)).toEqual(['', '']);
+    await active(loginUrl, 'eval', 'document.querySelector("form").action = "/accept"');
+    const tabId = (await invoke(win, 'dex:get-state')).active;
+    await offer(loginUrl);
+    const background = await invoke(win, 'dex:new-tab', 'about:blank', false);
+    await expect(choice).toBeHidden();
+    await invoke(win, 'dex:activate-tab', tabId);
+    await expect.poll(() => fields(loginUrl)).toEqual(['', '']);
+    await invoke(win, 'dex:close-tab', background);
+
+    await offer(loginUrl);
+    await active(loginUrl, 'eval', 'history.replaceState(null, "", "#next")');
+    await expect(choice).toBeHidden();
+    const moved = loginUrl + '#next';
+    await offer(moved);
+    await chooseAlternate();
+    await expect.poll(() => fields(moved)).toEqual([ALTERNATE_USER, ALTERNATE_SECRET]);
+    expect(await active(moved, 'eval', 'window.leakedChoice')).toBe(false);
+    expect((await invoke(win, 'dex:get-state')).tabs.find(t => t.id === tabId).url).toBe(moved); // never auto-submit
+
     await navigate(win, other.origin + '/login');
     await expect.poll(() => fields(other.origin + '/login')).toEqual(['', '']);
-    await navigate(win, origin + '/signed-in');
+    await active(other.origin + '/login', 'click', '#pass');
+    await expect(choice).toBeHidden();
+    await navigate(win, loginUrl);
+    await offer(loginUrl);
     const account = await invoke(win, 'dex:account-create', { name: 'Isolated test profile' });
     const anotherWindow = app.waitForEvent('window');
     await invoke(win, 'dex:account-switch', account.id);
+    await expect(choice).toBeHidden();
     const second = await anotherWindow;
     await second.waitForLoadState('domcontentloaded');
     await navigate(second, loginUrl);
     await expect.poll(() => fields(loginUrl)).toEqual(['', '']);
+    // The new account is the foreground window; the old tab with the same URL
+    // must not be mistaken for its own view when observing or clicking a form.
+    await expect(second.locator('#loginchoice')).toBeHidden();
     expect(await invoke(second, 'dex:logins')).toEqual([]);
   } finally {
     if (run) { await run.app.close(); fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }

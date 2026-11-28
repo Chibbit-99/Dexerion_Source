@@ -317,8 +317,8 @@ body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
   animation:sniprec 1.2s ease-in-out infinite; }
 @keyframes sniprec { 0%,100% { background:transparent; } 50% { background:color-mix(in srgb,var(--err) 16%,transparent); } }
 
-/* ---------- transient bars (password prompt, store offer, memory notice) ---------- */
-#loginbar, #store-banner, #membar {
+/* ---------- transient bars (passwords, store offer, memory notice) ---------- */
+#loginbar, #loginchoice, #store-banner, #membar {
   display:flex; align-items:center; gap:12px;
   margin:0; padding:10px 16px; font-size:12.5px;
   background:var(--surface); border-bottom:1px solid var(--hair);
@@ -327,21 +327,28 @@ body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
 /* Opacity only, no fill mode: a throttled renderer pins an animation's first
    frame, and `both` made that frame invisible. */
 @keyframes barslide { from { opacity:0; } to { opacity:1; } }
-#loginbar[hidden], #store-banner[hidden], #membar[hidden] { display:none; }
+#loginbar[hidden], #loginchoice[hidden], #store-banner[hidden], #membar[hidden] { display:none; }
 #loginbar #loginbar-tx { flex:1; color:var(--fg2); }
-#loginbar-save, #store-install {
+#loginchoice label { min-width:0; overflow-wrap:anywhere; color:var(--fg2); }
+#loginchoice select {
+  background:var(--field); color:var(--fg); border:1px solid var(--hair2); border-radius:var(--r);
+  padding:4px 6px; min-width:70px; max-width:min(42vw, 330px);
+}
+#loginchoice button { white-space:nowrap; }
+#loginchoice-fill:disabled { opacity:.45; cursor:default; }
+#loginbar-save, #loginchoice-fill, #store-install {
   background:var(--accent); color:var(--accent-ink);
   border:none; font-weight:600; font-size:12px;
   border-radius:var(--r); padding:6px 13px; cursor:pointer;
   transition:filter var(--dur) var(--ease);
 }
-#loginbar-save:hover, #store-install:hover { filter:brightness(1.08); }
-#loginbar-x, #store-dismiss {
+#loginbar-save:hover, #loginchoice-fill:not(:disabled):hover, #store-install:hover { filter:brightness(1.08); }
+#loginbar-x, #loginchoice-x, #store-dismiss {
   background:none; border:none; color:var(--muted); cursor:pointer;
   border-radius:var(--r); padding:5px; display:grid; place-items:center;
   transition:background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
-#loginbar-x:hover, #store-dismiss:hover { background:var(--hover); color:var(--fg); }
+#loginbar-x:hover, #loginchoice-x:hover, #store-dismiss:hover { background:var(--hover); color:var(--fg); }
 #store-banner { color:var(--fg2); }
 #store-banner span { flex:1; }
 

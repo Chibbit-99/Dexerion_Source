@@ -758,10 +758,12 @@ function reportChrome() {
   const bb = document.getElementById('bookmarkbar');
   const sb = document.getElementById('store-banner');
   const lb = document.getElementById('loginbar');
+  const lc = document.getElementById('loginchoice');
   const mbar = document.getElementById('membar');
   const failure = document.getElementById('tab-failure');
   const ts = document.getElementById('tabstrip');
   const extra = (!sb.hidden ? sb.offsetHeight + 12 : 0) + (!lb.hidden ? lb.offsetHeight + 12 : 0)
+    + (lc && !lc.hidden ? lc.offsetHeight : 0)
     + (!mbar || mbar.hidden ? 0 : mbar.offsetHeight + 12)
     + (!failure || failure.hidden ? 0 : failure.offsetHeight + 12);
   const h = $('#window-titlebar').offsetHeight + tb.offsetHeight
@@ -1053,6 +1055,56 @@ $('#loginbar-x').onclick = () => {
   hideLoginBar();
   if (token) window.dexerion.invoke('dex:login-save', { token, save: false }).catch(() => {});
 };
+
+const loginChoice = $('#loginchoice');
+const loginChoiceUser = $('#loginchoice-user');
+const loginChoiceFill = $('#loginchoice-fill');
+let loginChoiceToken = null;
+function hideLoginChoice() {
+  loginChoiceToken = null;
+  loginChoice.hidden = true;
+  loginChoiceUser.length = 1;
+  loginChoiceUser.value = '';
+  loginChoiceFill.disabled = true;
+  reportChrome();
+}
+function closeLoginChoice(index) {
+  const token = loginChoiceToken;
+  hideLoginChoice();
+  if (token) window.dexerion.invoke('dex:login-choice-pick', { token, index }).catch(() => {});
+}
+window.dexerion.on('dex:login-choice', ({ token, host, usernames, keyboard }) => {
+  loginChoiceToken = token;
+  $('#loginchoice-label').textContent = 'Saved logins for ' + host;
+  loginChoiceUser.length = 1;
+  usernames.forEach((name, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = name.replace(/[\p{Bidi_Control}\p{Cc}]/gu, '�') || 'Saved login without a username';
+    loginChoiceUser.appendChild(option);
+  });
+  loginChoiceUser.value = '';
+  loginChoiceFill.disabled = true;
+  loginChoice.hidden = false;
+  reportChrome();
+  if (keyboard) loginChoiceUser.focus();
+});
+window.dexerion.on('dex:login-choice-dismiss', token => {
+  if (token === loginChoiceToken) hideLoginChoice();
+});
+loginChoiceUser.addEventListener('change', () => { loginChoiceFill.disabled = !loginChoiceUser.value; });
+loginChoice.addEventListener('submit', event => {
+  event.preventDefault();
+  // Programmatic requestSubmit may produce a trusted submit event. Requiring
+  // a trusted button click (including keyboard activation) avoids that.
+});
+loginChoiceFill.addEventListener('click', event => {
+  if (event.isTrusted && loginChoiceUser.value) closeLoginChoice(Number(loginChoiceUser.value));
+});
+$('#loginchoice-x').addEventListener('click', () => closeLoginChoice(null));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && loginChoiceToken) closeLoginChoice(null);
+});
 
 const findBox = $('#page-find'), findQuery = $('#page-find-query'), findCount = $('#page-find-count');
 let findRequest = null, findTimer, findSeq = 0, findTab, lastFindQuery = '';

@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
-const { credentialOrigin, createCredentialVault } = require('../../code/src/main/credential-vault');
+const { credentialOrigin, createCredentialVault, matchingLoginChoices } = require('../../code/src/main/credential-vault');
 
 function backend(name = 'gnome_libsecret') {
   const key = randomBytes(32);
@@ -25,6 +25,17 @@ function backend(name = 'gnome_libsecret') {
 }
 const scope = { profileId: 'profile-A', origin: 'https://example.test:8443', username: 'person' };
 const password = ' Secret with spaces 🐇 ';
+
+test('credential choice listing uses only exact-origin eligible metadata and excludes duplicates', () => {
+  const protectedRecord = (username, origin = scope.origin) => ({ username, origin, secret: { format: 'dex-os-credential-v1' } });
+  const alice = protectedRecord('alice');
+  const bob = protectedRecord('bob');
+  assert.deepEqual(matchingLoginChoices([alice], scope.origin), []);
+  assert.deepEqual(matchingLoginChoices([alice, bob, protectedRecord('other', 'https://example.test')], scope.origin), [alice, bob]);
+  assert.deepEqual(matchingLoginChoices([alice, bob, { ...alice }], scope.origin), []);
+  assert.deepEqual(matchingLoginChoices([alice, { ...bob, secret: { format: 'legacy' } }], scope.origin), []);
+  assert.deepEqual(matchingLoginChoices(Array.from({ length: 51 }, (_, i) => protectedRecord(String(i))), scope.origin), []);
+});
 
 test('credential origins match the scheme, host and port, except for standard URL normalization', () => {
   assert.equal(credentialOrigin('https://EXAMPLE.test:443/sign-in?x=1'), 'https://example.test');
