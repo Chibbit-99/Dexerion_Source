@@ -22,7 +22,7 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 ## Next after the bug fixes
 
 - [x] Offer to save or update after a qualifying one-page sign-in, require consent, and use OS-protected storage within the active profile. Autofill only a single exact-origin match; do not autofill old entries using the legacy format. Verified in [desktop tests](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765333) and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765319) on Windows, Ubuntu and Debian, including refusal without a protected Linux keyring.
-- [ ] Verify the chrome-only chooser for multiple protected, exact-origin saved logins on Windows, Ubuntu, and Debian, including installed packages and private profile isolation. The selection fills but never submits or overwrites fields.
+- [x] Offer a browser-chrome chooser for multiple protected, exact-origin saved logins. The choice fills but never submits or overwrites fields, and private windows cannot use it. [PR #42](https://github.com/Chibbit-99/Dexerion_Source/pull/42), verified on Windows, Ubuntu and Debian in [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999698) and [installed package](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999708) tests.
 - [ ] Extend scTerra password parity to identifier-first sign-ins and sites that sign in without a new document. Do not infer success from a submit event.
 
 ## UI and platform compatibility
@@ -65,7 +65,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] General-purpose nested bookmark folders, cleanup of existing duplicates and direct browser-profile import.
 - [x] Top-level web page autoplay preferences with global defaults and exact-host exceptions. [PR #39](https://github.com/Chibbit-99/Dexerion_Source/pull/39), verified in the desktop and installed package tests above.
 - [ ] Autoplay coverage beyond ordinary top-level HTML media (including cross-origin embeds and Web Audio); site settings for popups, notifications and storage.
-- [ ] Evaluate scTerra’s Now Playing controls as an optional sidebar tool; keep the dock empty by default.
+- [x] Add an opt-in Now Playing sidebar tool, inline or via an icon. It switches to or mutes/unmutes audible tabs in the current normal window and does not monitor audio when hidden. Verified in [sidebar desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46130999794) and installed tests on Windows, Ubuntu and Debian.
+- [ ] Evaluate native play/pause and richer media controls if they can be added without polling hidden tabs or injecting player scripts.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
 
 
