@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { startAiMock } = require('../e2e/ai-mock');
 const { launchDexerion } = require('../e2e/app');
+const { optionsEval } = require('../e2e/options-menu-fixture');
 
 const OUT = process.env.DESIGN_JUDGE_OUT
   || 'C:\\Users\\Darre\\AppData\\Local\\Temp\\opencode\\design-judge.json';
@@ -43,7 +44,7 @@ function contrast(a, b) {
   const mock = await startAiMock({ reply: 'Design judge reply.' });
   try {
     launched = await launchDexerion({ aiBase: mock.url, attempts: 2 });
-    const { win } = launched;
+    const { app, win } = launched;
     await win.waitForTimeout(900);
     await win.evaluate(async () => {
       await window.dexerion.invoke('dex:ai-key-set', 'nvapi-design-judge');
@@ -123,15 +124,25 @@ function contrast(a, b) {
 
     // Menu regression: every item must be painted, not merely attached.
     await win.click('#menu-btn');
-    await win.waitForSelector('#dmenu:not([hidden])', { timeout: 10000 });
-    const menu = await win.$$eval('#dmenu .mitem', (els) => els.map((el) => ({
-      text: (el.innerText || '').trim().split('\n')[0],
-      opacity: Number(getComputedStyle(el).opacity),
-      visible: el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0,
-    })));
+    let menu;
+    for (let i = 0; i < 50 && !menu; i++) {
+      menu = await optionsEval(app, `[...document.querySelectorAll('#dmenu .mitem')].map(el => ({
+        text: el.innerText.trim().split('\\n')[0], opacity: Number(getComputedStyle(el).opacity),
+        visible: el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
+      }))`);
+      if (!menu) await sleep(200);
+    }
+    if (!menu) throw new Error('Options menu did not attach');
     const menuShot = path.join(SHOT_DIR, 'shell-menu.png');
-    await win.screenshot({ path: menuShot });
-    await win.click('#scrim', { position: { x: 4, y: 4 } });
+    const menuPng = await app.evaluate(async ({ webContents }) => {
+      const wc = webContents.getAllWebContents().find(wc => wc.getURL().includes('/options-menu.html'));
+      const debug = wc.debugger;
+      debug.attach('1.3');
+      try { return (await debug.sendCommand('Page.captureScreenshot', { format: 'png' })).data; }
+      finally { if (debug.isAttached()) debug.detach(); }
+    });
+    fs.writeFileSync(menuShot, Buffer.from(menuPng, 'base64'));
+    await win.click('#menu-btn');
     await sleep(250);
     const shellShot = path.join(SHOT_DIR, 'shell-sidebar.png');
     await win.screenshot({ path: shellShot });

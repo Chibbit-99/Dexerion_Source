@@ -78,6 +78,10 @@
 .dx-note code{font-family:var(--font-mono);font-size:11.5px;background:var(--pfield);
   border:1px solid var(--pborder);border-radius:var(--r-xs);padding:1px 5px}
 
+#sidebar { scroll-margin-block-start: 14px; }
+#sidebar input[type=number] { width:90px; }
+#sidebar-save-status { min-height:1em; color:var(--pmuted); font-size:12px; }
+#sidebar-save-status[data-error] { color:var(--dx-danger); }
 @media (max-width:520px){.themes{grid-template-columns:1fr}}
 </style>
 </head><body><div class="dx-page">
@@ -110,13 +114,36 @@
 </div>
 
 <div class="dx-card">
-  <div class="dx-card-head"><h3>Quick setup</h3><p>Revisit the one-minute tour and choose how your sidebar works.</p></div>
+  <div class="dx-card-head"><h3>Startup and setup</h3><p>Choose what opens on startup or replay the one-minute tour.</p></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Setup tour</b><small>Appearance, sidebar tools, and useful shortcuts</small></div>
       <div class="ctl"><button id="setup-tour-open" type="button" class="btn">Replay setup tour</button></div>
     </div>
+    <div class="dx-row"><div class="tx"><b>Show welcome page on startup</b><small>Turn off the recurring greeting. This does not change the one-time tour.</small></div>
+      <div class="ctl"><label class="dx-sw"><input type="checkbox" id="welcome" aria-label="Show welcome page on startup"><i></i></label></div></div>
+    <div class="dx-row"><div class="tx"><b>Sidebar and tools</b><small>Configure expansion and choose your mini apps</small></div><div class="ctl"><a href="#sidebar">Go to Sidebar</a></div>
+    </div>
   </div>
 </div>
+
+<section class="dx-card" id="sidebar" aria-labelledby="sidebar-title">
+  <div class="dx-card-head"><h3 id="sidebar-title" tabindex="-1">Sidebar</h3><p>Set how the tab sidebar opens and choose the tools you want. No tools are enabled by default.</p></div>
+  <div class="dx-card-body">
+    <div class="dx-row"><div class="tx"><b>Sidebar mode</b><small>Auto-expand on hover, keep it expanded, or use the compact rail.</small></div>
+      <div class="ctl"><select id="sidebar-mode" data-sidebar="railMode" aria-label="Sidebar mode" disabled><option value="auto">Auto-expand</option><option value="expanded">Always expanded</option><option value="compact">Compact</option></select></div></div>
+    <div class="dx-row"><div class="tx"><b>Expanded width</b><small>The width of the open rail, between 176 and 300 px.</small></div>
+      <div class="ctl"><input type="number" id="sidebar-width" data-sidebar="railWidth" min="176" max="300" aria-label="Expanded width (px)" disabled></div></div>
+    <div class="dx-row"><div class="tx"><b>Open delay</b><small>How long to hover before the rail opens.</small></div>
+      <div class="ctl"><input type="number" id="sidebar-open-delay" data-sidebar="railHoverDelay" min="0" max="900" aria-label="Open delay (ms)" disabled></div></div>
+    <div class="dx-row"><div class="tx"><b>Close delay</b><small>How long the rail stays open after the pointer leaves.</small></div>
+      <div class="ctl"><input type="number" id="sidebar-close-delay" data-sidebar="railCloseDelay" min="0" max="1500" aria-label="Close delay (ms)" disabled></div></div>
+    <div class="dx-row"><div class="tx"><b>Animate auto-expand</b><small>Use a short reveal when the sidebar opens or closes. Respects your reduced-motion setting.</small></div>
+      <div class="ctl"><label class="dx-sw"><input type="checkbox" id="sidebar-animate" data-sidebar="railAnimate" aria-label="Animate auto-expand" disabled><i></i></label></div></div>
+    <div class="dx-row"><div class="tx"><b>Sidebar tools</b><small>Inline tools fill a panel in the open rail. Icon / popup tools open only when selected.</small></div></div>
+    <div id="sidebar-tool-rows" aria-label="Sidebar tools"></div>
+    <p id="sidebar-save-status" role="status"></p>
+  </div>
+</section>
 
 <div class="dx-card appearance-card">
   <div class="dx-card-head"><h3>Appearance</h3><p>Choose Light or Dark mode and a highlight colour for the browser.</p></div>
@@ -135,10 +162,8 @@
         </div>
       </div>
     </div>
-    <div class="dx-row"><div class="tx"><b>Bookmarks bar</b><small>Show pinned bookmarks under the toolbar</small></div>
+    <div class="dx-row"><div class="tx"><b>Bookmarks bar</b><small>Show pinned bookmarks under the toolbar. New starred pages go here while enabled.</small></div>
       <div class="ctl"><label class="dx-sw"><input type="checkbox" id="bar"><i></i></label></div></div>
-    <div class="dx-row"><div class="tx"><b>Welcome page</b><small>Show a welcome page each time Dexerion opens</small></div>
-      <div class="ctl"><label class="dx-sw"><input type="checkbox" id="welcome"><i></i></label></div></div>
   </div>
 </div>
 
@@ -214,6 +239,7 @@
 </div>
 <div id="saved" class="dx-toast" role="status" aria-live="polite"></div>
 <script src="dexerion://assets/page-theme.js"></script>
+<script src="dexerion://assets/sidebar-settings-page.js"></script>
 <script>
 const DEFAULT_ACCENT='#35c4ff';
 const PRESETS=[['Dexerion blue',DEFAULT_ACCENT],['Violet','#8b7bff'],['Mint','#3ddc84'],['Amber','#ffb020'],['Rose','#ff6b9d']];

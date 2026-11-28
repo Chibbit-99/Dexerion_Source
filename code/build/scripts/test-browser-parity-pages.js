@@ -127,3 +127,74 @@ it('Bookmarks displays saved-tab folders and refreshes without mixing ordinary b
     assert.match($('bar').textContent, /From a tab/);
   } finally { dom.window.close(); }
 });
+
+it('omnibox protects a draft only while editing the active tab', async () => {
+  const renderer = path.join(source, 'src/renderer');
+  const dom = new JSDOM(fs.readFileSync(path.join(renderer, 'shell.html'), 'utf8'), {
+    url: 'file:///dexerion/renderer/shell.html', runScripts: 'outside-only',
+  });
+  const { window } = dom;
+  const { document } = window;
+  const address = document.getElementById('omnibox');
+  const first = { id: 'first', url: 'https://example.test/initial' };
+  const second = { id: 'second', url: 'dexerion://newtab' };
+  const subscriptions = new Map();
+  const submissions = [];
+  const state = active => ({ active, tabs: [{ ...first }, second], extensions: [] });
+  const emit = (channel, arg) => {
+    for (const handler of subscriptions.get(channel) || []) handler(arg);
+  };
+  window.dexerion = {
+    on(channel, handler) {
+      if (!subscriptions.has(channel)) subscriptions.set(channel, []);
+      subscriptions.get(channel).push(handler);
+    },
+    onRendererEvent(channel, handler) { this.on(channel, handler); },
+    async invoke(channel, ...args) {
+      if (channel === 'dex:get-state') return state('first');
+      if (channel === 'dex:navigate') submissions.push(args);
+    },
+  };
+
+  try {
+    window.eval(fs.readFileSync(path.join(renderer, 'shell.js'), 'utf8'));
+    await flush();
+    assert.equal(address.value, first.url);
+    const pointer = () => new window.PointerEvent('pointerdown', { button: 0, isPrimary: true, bubbles: true, cancelable: true });
+    assert.equal(address.dispatchEvent(pointer()), false, 'first press should prevent the default caret placement');
+    assert.equal(document.activeElement, address);
+    assert.deepEqual([address.selectionStart, address.selectionEnd], [0, first.url.length]);
+    assert.equal(address.dispatchEvent(pointer()), true, 'later presses should leave caret behavior to Chromium');
+
+    address.value = 'unsubmitted draft';
+    address.dispatchEvent(new window.Event('input', { bubbles: true }));
+    first.url = 'https://example.test/after-redirect';
+    emit('dex:state', state('first'));
+    assert.equal(address.value, 'unsubmitted draft');
+    emit('dex:omnibox-release', 'second');
+    assert.equal(document.activeElement, address, 'a different tab gaining focus must not affect this draft');
+    emit('dex:omnibox-release', 'first');
+    assert.notEqual(document.activeElement, address);
+    assert.equal(address.value, first.url);
+
+    address.focus();
+    address.value = 'fresh query';
+    address.dispatchEvent(new window.Event('input', { bubbles: true }));
+    address.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
+    await flush();
+    assert.deepEqual(submissions, []);
+    address.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await flush();
+    assert.deepEqual(submissions, [['first', 'fresh query']]);
+    first.url = 'https://example.test/results?q=fresh%20query';
+    emit('dex:state', state('first'));
+    assert.equal(address.value, first.url);
+
+    address.focus();
+    address.value = 'another draft';
+    address.dispatchEvent(new window.Event('input', { bubbles: true }));
+    emit('dex:state', state('second'));
+    assert.equal(address.value, '', 'switching tabs must not leak a draft or show the new-tab special URL');
+    assert.notEqual(document.activeElement, address);
+  } finally { window.close(); }
+});

@@ -1,9 +1,8 @@
 // Application menu with Chrome-familiar accelerators.
-const { Menu } = require('electron');
+const { BrowserWindow, Menu } = require('electron');
 
 function buildAppMenu({ browser }) {
   const activeTab = (fn) => {
-    const { BrowserWindow } = require('electron');
     const w = BrowserWindow.getFocusedWindow();
     if (!w) return;
     w.webContents.send('dex:menu', fn);
@@ -21,7 +20,7 @@ function buildAppMenu({ browser }) {
         { type: 'separator' },
         { label: 'Save page as HTML or MHTML', accelerator: 'CmdOrCtrl+S', click: () => activeTab('save-page') },
         { label: 'Print page', accelerator: 'CmdOrCtrl+P', click: () => activeTab('print') },
-        { label: 'Quit Dexerion', accelerator: 'Alt+F4', role: 'quit' },
+        { label: 'Quit Dexerion', accelerator: 'CmdOrCtrl+Shift+Q', role: 'quit' },
       ],
     },
     {
@@ -55,6 +54,23 @@ function buildAppMenu({ browser }) {
       ],
     },
   ];
+  if (process.platform === 'win32' || process.platform === 'linux') {
+    // Some Linux desktops hide Minimize and Maximize in their caption layout.
+    // Keep all three actions available through the keyboard-accessible menu.
+    tpl.push({
+      label: '&Window',
+      submenu: [
+        { label: 'Minimize Window', role: 'minimize' },
+        { label: 'Maximize or Restore Window', click: (_item, win) => {
+          if (!win || !win.isMaximizable() || win.isFullScreen()) return;
+          if (win.isMaximized()) win.unmaximize();
+          else win.maximize();
+        } },
+        // The close role binds Ctrl+W, which belongs to Close Tab here.
+        { label: 'Close Window', click: (_item, win) => win?.close() },
+      ],
+    });
+  }
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
 

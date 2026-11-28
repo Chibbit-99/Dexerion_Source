@@ -9,29 +9,22 @@
 <link rel="stylesheet" href="../../assets/ai-artifacts.css">
 </head>
 <body>
+<div id="window-titlebar" aria-hidden="true">
+  <div id="window-title-drag">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6 21.4 12 12 21.4 2.6 12z"/></svg>
+    <span>Dexerion</span>
+  </div>
+</div>
 <div id="tabstrip" class="rail-collapsed" aria-label="Tab sidebar">
   <div id="rail-head">
     <span id="rail-label">Tabs</span>
-    <button type="button" id="rail-settings-btn" aria-label="Tab sidebar settings" aria-expanded="false" aria-controls="rail-settings" title="Tab sidebar settings">
+    <button type="button" id="rail-settings-btn" aria-label="Tab sidebar settings" title="Open Sidebar in Settings">
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/></svg>
     </button>
     <button type="button" id="rail-pin" aria-label="Keep tab sidebar expanded" aria-pressed="false" title="Keep tab sidebar expanded">
       <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 5v14m4-9 2 2-2 2"/></svg>
     </button>
   </div>
-  <section id="rail-settings" aria-label="Tab sidebar settings" hidden>
-    <label>Sidebar mode <select data-rail-pref="railMode"><option value="auto">Auto-expand</option><option value="expanded">Always expanded</option><option value="compact">Compact</option></select></label>
-    <label>Expanded width (px) <input type="number" min="176" max="300" data-rail-pref="railWidth"></label>
-    <label>Open delay (ms) <input type="number" min="0" max="900" data-rail-pref="railHoverDelay"></label>
-    <label>Close delay (ms) <input type="number" min="0" max="1500" data-rail-pref="railCloseDelay"></label>
-    <details id="sidebar-tool-settings">
-      <summary>Sidebar tools</summary>
-      <p>Choose Inline or Popup for each tool. New sidebars start empty.</p>
-      <div id="sidebar-tool-options"></div>
-      <p id="sidebar-tool-status" role="status" hidden></p>
-    </details>
-    <p id="rail-settings-status" role="status" hidden></p>
-  </section>
   <div id="tabs"><button id="newtab-btn" title="New tab (Ctrl+T)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
   <div id="sidebar-tool-inline" hidden></div>
   <div id="sidebar-tool-dock" hidden>
@@ -99,6 +92,7 @@
   <div id="lock" aria-label="Connection status" role="status" aria-live="polite"></div>
   <div id="omni-wrap">
     <input id="omnibox" spellcheck="false" autocomplete="off" placeholder="Search Dexerion or type a URL" aria-label="Search Dexerion or type a URL" class="dx-focus-ring">
+    <div id="address-suggestions" class="suggestions-a11y" hidden></div>
   </div>
   <button id="bookmark-btn" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false" class="dx-focus-ring"></button>
   <div id="extbar"></div>
@@ -466,7 +460,6 @@
   </div>
 </div>
 <div id="store-banner" hidden><span>Chrome Web Store extension detected.</span><button id="store-install">Install in Dexerion</button><button id="store-dismiss" title="Dismiss"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-<div id="scrim" hidden></div>
 <div id="inspector" hidden>
   <span class="ins-mark"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h3M20 7V4h-3M4 17v3h3M20 17v3h-3"/><path d="m9.5 14.5 5-5M14 9.5h-3.2M14 9.5v3.2"/></svg></span>
   <span class="ins-title">Inspector</span>
@@ -488,49 +481,14 @@
   <small>↑ ↓ Select · Enter Open · Esc Close</small>
 </dialog>
 <div id="browser-command-status" role="status" hidden></div>
-<div id="dmenu" hidden>
-  <div class="mgroup">
-    <div class="mlabel">Account</div>
-    <button class="mitem" data-m="accounts"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span class="tx" id="dmenu-acc">Account</span><kbd>switch</kbd></button>
-  </div>
-  <div class="mgroup">
-    <div class="mlabel">Tabs &amp; windows</div>
-    <button class="mitem" data-m="new-tab"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="tx">New tab</span><kbd>Ctrl T</kbd></button>
-    <button class="mitem" data-m="new-window"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="M9 3h10a2 2 0 0 1 2 2v10"/></svg></span><span class="tx">New window</span><kbd>Ctrl N</kbd></button>
-    <button class="mitem" data-m="reopen-tab"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 1.6 6"/><path d="M4 4v6h6"/></svg></span><span class="tx">Reopen closed tab</span><kbd>Ctrl ⇧ T</kbd></button>
-  </div>
-  <div class="mgroup">
-    <div class="mlabel">Library</div>
-    <button class="mitem" data-m="bookmarks"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.7l5.4-.8z"/></svg></span><span class="tx">Bookmarks</span></button>
-    <button class="mitem" data-m="bookmark-all-tabs"><span class="ic" aria-hidden="true">☆</span><span class="tx">Bookmark all tabs</span><kbd>Ctrl Shift D</kbd></button>
-    <button class="mitem" data-m="history"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.4l3 1.8"/></svg></span><span class="tx">History</span></button>
-    <button class="mitem" data-m="downloads"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10M8 10.5l4 4 4-4"/><path d="M5 19h14"/></svg></span><span class="tx">Downloads</span></button>
-    <button class="mitem" data-m="extensions"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M10 4.5a2 2 0 1 1 4 0V6h2.5a2 2 0 1 1 0 4H16v3.5a2 2 0 1 1-4 0V13H9.5a2 2 0 1 1 0-4H10z"/></svg></span><span class="tx">Extensions</span></button>
-    <button class="mitem" data-m="settings"><span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M21 12h-2.2M5.2 12H3M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6M18.4 18.4l-1.6-1.6M7.2 7.2 5.6 5.6"/></svg></span><span class="tx">Settings</span></button>
-  </div>
-  <div class="mgroup"><div class="mlabel">Browser tools</div>
-    <button class="mitem" data-m="find-page"><span class="ic" aria-hidden="true">⌕</span><span class="tx">Find in page</span><kbd>Ctrl F</kbd></button>
-    <button class="mitem" data-m="tab-search"><span class="ic" aria-hidden="true">⌕</span><span class="tx">Tab search</span><kbd>Ctrl ⇧ E</kbd></button>
-    <button class="mitem" data-m="command-palette"><span class="ic" aria-hidden="true">⌘</span><span class="tx">Command palette</span><kbd>Ctrl K</kbd></button>
-    <button class="mitem" data-m="reader"><span class="ic" aria-hidden="true">¶</span><span class="tx">Reader view</span><kbd>F9</kbd></button>
-    <button class="mitem" data-m="save-reading"><span class="ic" aria-hidden="true">＋</span><span class="tx">Save to reading list</span></button>
-    <button class="mitem" data-m="reading"><span class="ic" aria-hidden="true">▤</span><span class="tx">Reading list</span></button>
-    <button class="mitem" data-m="privacy"><span class="ic" aria-hidden="true">◈</span><span class="tx">Privacy controls</span></button>
-    <button class="mitem" data-m="print"><span class="ic" aria-hidden="true">▧</span><span class="tx">Print page</span><kbd>Ctrl P</kbd></button>
-    <button class="mitem" data-m="save-page"><span class="ic" aria-hidden="true">↓</span><span class="tx">Save page as HTML or MHTML</span><kbd>Ctrl S</kbd></button>
-    <button class="mitem" data-m="picture-in-picture"><span class="ic" aria-hidden="true">▣</span><span class="tx">Picture-in-picture</span></button>
-    <button class="mitem" data-m="zoom-in"><span class="ic" aria-hidden="true">＋</span><span class="tx">Zoom in</span><kbd>Ctrl +</kbd></button>
-    <button class="mitem" data-m="zoom-out"><span class="ic" aria-hidden="true">−</span><span class="tx">Zoom out</span><kbd>Ctrl −</kbd></button>
-    <button class="mitem" data-m="zoom-reset"><span class="ic" aria-hidden="true">◎</span><span class="tx">Reset zoom</span><kbd>Ctrl 0</kbd></button>
-    <button class="mitem" data-m="fullscreen"><span class="ic" aria-hidden="true">⛶</span><span class="tx">Toggle full screen</span><kbd>F11</kbd></button>
-  </div>
-  <div class="mfoot"><span class="mdot"></span><span>Dexerion V1</span><span data-m="about" class="about-link">About</span></div>
-</div>
+
 </div>
 <script src="lofi-player.js"></script>
 <script src="lofi-songs.js"></script>
 <script src="tab-rail.js"></script>
 <script src="sidebar-tools.js"></script>
+<script src="../../assets/search-suggestions.js"></script>
+<script src="options-menu-content.js"></script>
 <script src="shell.js"></script>
 <script src="../../assets/ai-markdown.js"></script>
 <script src="../../assets/ai-artifacts.js"></script>

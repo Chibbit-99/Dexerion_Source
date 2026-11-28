@@ -9,6 +9,7 @@
 const { test, expect } = require('@playwright/test');
 const { startAiMock } = require('./ai-mock');
 const { launchDexerion } = require('./app');
+const { optionsEval } = require('./options-menu-fixture');
 
 const REPLY = 'Smoke reply from the local mock.';
 
@@ -65,26 +66,15 @@ test('polish smoke: overlay menu opens with visible, clickable items', async () 
   const mock = await startAiMock({ reply: REPLY });
   const { app, win } = await launchDexerion({ aiBase: mock.url });
   try {
-    await win.evaluate(() => {
-      const m = document.querySelector('#dmenu');
-      if (m) m.hidden = true;
-      const s = document.querySelector('#scrim');
-      if (s) s.hidden = true;
-    });
-    await win.click('#menu-btn');
-    await expect(win.locator('#dmenu')).toBeVisible({ timeout: 10000 });
-    await expect(win.locator('#scrim')).toBeVisible({ timeout: 10000 });
-
-    // Regression: the container was unhidden but items stayed at opacity:0
-    // because their entrance animation never attached inside display:none.
-    const opacities = await win.$$eval('#dmenu .mitem', (els) =>
-      els.map((el) => Number(getComputedStyle(el).opacity)));
-    expect(opacities.length).toBeGreaterThanOrEqual(5);
-    expect(opacities.every((o) => o > 0.5)).toBe(true);
-    await expect(win.locator('#dmenu .mitem[data-m="new-tab"]')).toBeVisible();
-
-    await win.click('#scrim', { position: { x: 4, y: 4 } });
-    await expect(win.locator('#dmenu')).toBeHidden({ timeout: 10000 });
+    const menu = win.locator('#menu-btn');
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => optionsEval(app, `[...document.querySelectorAll('#dmenu .mitem')]
+      .every(el => Number(getComputedStyle(el).opacity) > .5 && el.getBoundingClientRect().height > 0)
+      && document.querySelectorAll('#dmenu .mitem').length >= 5`)).toBe(true);
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => optionsEval(app, 'true')).toBeNull();
   } finally {
     await app.close().catch(() => {});
     await mock.close();

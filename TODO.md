@@ -9,8 +9,10 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 - [ ] Replace the default system title bar with Dexerion-themed minimize, maximize/restore, and close controls on Linux and Windows. Keep dragging, keyboard window actions, and fullscreen working.
 - [ ] Move address-bar search suggestions into the same window instead of a separate native popup window.
 - [ ] Show the destination URL in the address bar after a search or navigation. Select the entire value on the first click into the field; allow normal caret placement and editing on subsequent clicks.
-- [ ] Fix loaded pages turning black or blank when switching tabs, opening or closing the three-dot menu, or refreshing. In particular, opening the menu must not blank the current page. Reproduce and verify with native page views on Windows and Linux.
-
+- [ ] Keep loaded pages visible when opening or closing the three-dot menu. Verify real page pixels, page clicks and tab switching on Windows and Linux.
+- [ ] Give top-level network/certificate failures and stopped tab renderers an actionable recovery message without automatically replaying submissions. Verify explicit Retry/reload on Windows, Ubuntu, and Debian.
+- [ ] Investigate and fix black or failed loads **without opening any menu**. Check fresh navigation, tab switching, refresh and waking sleeping tabs. Distinguish a network or renderer failure from a loaded page whose view is hidden; keep this open until the reported symptom is reproduced and verified.
+- [ ] Add a clearly labeled Startup setting to disable the recurring Welcome page without disabling the first-run tour. Verify the preference after restarting on Windows, Ubuntu, and Debian.
 - [ ] Make the enabled bookmarks bar discoverable even when empty, and put newly starred web pages on it while enabled without moving existing bookmarks.
 
 ## Next after the bug fixes

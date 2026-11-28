@@ -42,7 +42,7 @@ async function launchOnce(options) {
       // software compositing. Power benchmarks pass gpu:'adaptive' to launch
       // the shipped Adaptive GPU policy instead; it is not a user setting.
       args: [...(packaged ? [] : ['.']), '--user-data-dir=' + profile,
-        ...(options.gpu === 'adaptive' ? [] : ['--gpu=off'])],
+        ...(options.gpu === 'adaptive' ? [] : ['--gpu=off']), ...(options.args || [])],
       env,
       timeout: Number(process.env.E2E_LAUNCH_TIMEOUT_MS) || 120000,
     });
