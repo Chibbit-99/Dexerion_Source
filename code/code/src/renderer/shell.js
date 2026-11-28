@@ -149,6 +149,9 @@ function render(s) {
   const tokenAccent = getComputedStyle(document.documentElement).getPropertyValue('--dx-accent').trim();
   document.documentElement.style.setProperty('--accent', savedAccent || tokenAccent || '#35c4ff');
   document.body.classList.add('vertical');
+  const activeWorkspace = s.workspaces?.find(w => w.id === s.activeWorkspace);
+  $('#workspace-name').textContent = activeWorkspace?.name || 'Main';
+  $('#workspace-btn').title = 'Workspaces: ' + (activeWorkspace?.name || 'Main');
   // The design-preview query wins; otherwise follow the saved Theme setting.
   applySkin(SKIN || (s.ui && s.ui.skin) || '');
   // tabs — diffed: rebuilding mid-drag or mid-click eats the gesture, so
@@ -1171,6 +1174,57 @@ window.dexerion.on('dex:state', state => {
   if (state?.active !== findTab) hidePageFind(false);
 });
 
+const workspaceDialog = $('#workspace-dialog');
+const workspaceInput = $('#workspace-input');
+const workspaceError = $('#workspace-error');
+const workspaceForm = $('#workspace-create');
+let workspaceBusy = false;
+
+function workspaceErrorText(message) {
+  workspaceError.textContent = message;
+  workspaceError.hidden = !message;
+}
+async function changeWorkspace(action, value) {
+  if (workspaceBusy) return;
+  workspaceBusy = true;
+  workspaceErrorText('');
+  try {
+    const result = await window.dexerion.invoke(action, value);
+    if (!result || result.error) return workspaceErrorText(result?.error || 'Workspace is no longer available.');
+    workspaceDialog.close();
+  } catch {
+    workspaceErrorText('Could not update the workspace.');
+  } finally { workspaceBusy = false; }
+}
+$('#workspace-btn').onclick = () => {
+  if (!S || commandDialog.open || workspaceDialog.open) return;
+  const list = $('#workspace-list');
+  list.replaceChildren(...(S.workspaces || []).map(w => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = w.name;
+    if (w.id === S.activeWorkspace) button.setAttribute('aria-current', 'true');
+    button.onclick = () => changeWorkspace('dex:workspace-switch', w.id);
+    return button;
+  }));
+  workspaceInput.value = '';
+  workspaceErrorText('');
+  workspaceDialog.showModal();
+  window.dexerion.invoke('dex:command-palette-visible', true).catch(() => {});
+  list.querySelector('[aria-current]')?.focus();
+};
+$('#workspace-close').onclick = () => workspaceDialog.close();
+workspaceDialog.addEventListener('close', () => {
+  if (!workspaceDialog.open && !commandDialog.open) {
+    window.dexerion.invoke('dex:command-palette-visible', false).catch(() => {});
+    $('#workspace-btn').focus();
+  }
+});
+workspaceForm.addEventListener('submit', e => {
+  e.preventDefault();
+  changeWorkspace('dex:workspace-create', workspaceInput.value);
+});
+
 const commandDialog = $('#command-dialog');
 const commandQuery = $('#command-query');
 const commandResults = $('#command-results');
@@ -1196,7 +1250,7 @@ function drawCommandItems() {
       .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
   }
   const actions = commandTabsOnly ? [] : commandActions;
-  const tabs = commandTabs.map(t => ({ title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
+  const tabs = commandTabs.map(t => ({ title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.workspaceName ? t.workspaceName + ' · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
   commandItems = [...actions, ...tabs].filter(item => query.every(word => (item.title + ' ' + item.meta).toLowerCase().includes(word))).slice(0, 80);
   commandIndex = 0;
   commandResults.replaceChildren();
@@ -1224,7 +1278,7 @@ async function runCommand(index) {
   try { await item.action(); } catch (err) { commandStatus(err.message); }
 }
 function openCommands(tabsOnly) {
-  if (commandDialog.open || document.body.classList.contains('html-fs')) return;
+  if (commandDialog.open || workspaceDialog.open || document.body.classList.contains('html-fs')) return;
   commandReturnFocus = document.activeElement;
   commandTabsOnly = tabsOnly;
   $('#command-label').textContent = tabsOnly ? 'Search open tabs' : 'Command palette';
