@@ -81,7 +81,21 @@
 #sidebar { scroll-margin-block-start: 14px; }
 #sidebar input[type=number] { width:90px; }
 #sidebar-save-status { min-height:1em; color:var(--pmuted); font-size:12px; }
-#sidebar-save-status[data-error] { color:var(--dx-danger); }
+#sidebar-save-status[data-error], #download-rule-status[data-error] { color:var(--dx-danger); }
+#download-rule .ctl { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+#download-rule-ext { width:104px; }
+#download-rule-current { overflow-wrap:anywhere; }
+#search-shortcuts h4 {margin:1.2rem 0 .4rem}
+#keyword-fields {display:grid; grid-template-columns:minmax(95px, 1fr) minmax(110px, 1fr) minmax(200px, 3fr); gap:8px 12px; padding:0; margin:0; border:0}
+#keyword-fields label {display:grid; gap:4px; min-width:0}
+#keyword-fields input,#keyword-fields select {width:100%; min-width:0}
+#keyword-actions {grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px; margin-top:4px}
+#keyword-list {list-style:none; padding:0; margin:8px 0}
+#keyword-list li {display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:7px 0; border-top:1px solid var(--pborder)}
+#keyword-list li > span {flex:1; min-width:130px; overflow-wrap:anywhere}
+#keyword-list code {margin-inline-end:8px}
+#keyword-status {min-height:1em}
+@media(max-width:660px){#keyword-fields{grid-template-columns:1fr}}
 @media (max-width:520px){.themes{grid-template-columns:1fr}}
 </style>
 </head><body><div class="dx-page">
@@ -98,6 +112,22 @@
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Default search engine</b><small>Used by the address bar and the new-tab search field</small></div>
       <div class="ctl"><select id="se" aria-label="Default search engine"><option value="google">Google</option><option value="bing">Bing</option><option value="duckduckgo">DuckDuckGo</option></select></div></div>
+    <section id="search-shortcuts" aria-labelledby="keyword-title">
+      <h4 id="keyword-title">Address shortcuts</h4>
+      <p class="dx-note">Only for this profile. In the address bar, type <code>!docs</code> to open a saved page, or <code>!find your search</code> to search a site. Ordinary searches are unchanged.</p>
+      <form id="keyword-form">
+        <fieldset id="keyword-fields" disabled>
+          <label>Keyword <input id="keyword-word" type="text" required maxlength="24" placeholder="docs" spellcheck="false"></label>
+          <label>Shortcut type <select id="keyword-kind"><option value="open">Open a page</option><option value="search">Search a site</option></select></label>
+          <label>Destination or search template <input id="keyword-target" type="text" inputmode="url" required maxlength="2048" aria-describedby="keyword-help" spellcheck="false"></label>
+          <div id="keyword-actions"><button class="btn" type="submit" id="keyword-save">Add shortcut</button><button class="btn ghost" type="button" id="keyword-cancel" hidden>Cancel edit</button></div>
+        </fieldset>
+      </form>
+      <p class="dx-note" id="keyword-help"></p>
+      <p class="dx-note" id="keyword-empty" hidden>No address shortcuts yet.</p>
+      <ul id="keyword-list" aria-label="Saved address shortcuts"></ul>
+      <p class="dx-note" id="keyword-status" role="status"></p>
+    </section>
   </div>
 </div>
 
@@ -185,6 +215,16 @@
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Download location</b><small>Where files are saved on this device</small></div>
       <div class="ctl"><input type="text" id="dl" aria-label="Download location" style="width:290px"></div></div>
+    <div class="dx-row" id="download-rule"><div class="tx">
+      <b>Route a file type to another folder</b>
+      <small>Optional. Applies only to this browser account. Other files, or files whose rule folder is unavailable, use the regular download location.</small>
+      <small id="download-rule-current"></small>
+      <small id="download-rule-status" role="status"></small>
+    </div><form class="ctl" id="download-rule-form">
+      <input type="text" id="download-rule-ext" placeholder="e.g. pdf" aria-label="File extension" spellcheck="false" maxlength="13" required disabled>
+      <button type="submit" class="btn" id="download-rule-choose" disabled>Choose folder</button>
+      <button type="button" class="btn" id="download-rule-remove" hidden>Remove rule</button>
+    </form></div>
   </div>
 </div>
 
@@ -240,6 +280,7 @@
 <div id="saved" class="dx-toast" role="status" aria-live="polite"></div>
 <script src="dexerion://assets/page-theme.js"></script>
 <script src="dexerion://assets/sidebar-settings-page.js"></script>
+<script src="dexerion://assets/search-keywords-page.js"></script>
 <script>
 const DEFAULT_ACCENT='#35c4ff';
 const PRESETS=[['Dexerion blue',DEFAULT_ACCENT],['Violet','#8b7bff'],['Mint','#3ddc84'],['Amber','#ffb020'],['Rose','#ff6b9d']];
@@ -335,6 +376,53 @@ function buildSkins(){
     box.appendChild(b);
   });
 }
+async function initDownloadRule() {
+  const form=document.getElementById('download-rule-form');
+  const ext=document.getElementById('download-rule-ext');
+  const choose=document.getElementById('download-rule-choose');
+  const remove=document.getElementById('download-rule-remove');
+  const current=document.getElementById('download-rule-current');
+  const status=document.getElementById('download-rule-status');
+  let rule;
+  function render(next, populate=true) {
+    rule=next;
+    if(populate) ext.value=rule?.extension||'';
+    current.textContent=rule ? '.'+rule.extension+' → '+rule.folder : 'No file type rule set.';
+    choose.textContent=rule ? 'Change rule' : 'Choose folder';
+    remove.hidden=!rule;
+  }
+  function busy(active) { ext.disabled=choose.disabled=remove.disabled=active; }
+  function say(text, error=false) {
+    status.textContent=text;
+    status.toggleAttribute('data-error',error);
+  }
+  try {
+    render(await window.dexerion.invoke('dex:download-rule'));
+    busy(false);
+  } catch { say('Could not load the download rule.',true); return; }
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const input=ext.value.trim();
+    if(!/^\.?[a-z0-9]{1,12}$/i.test(input)){say('Enter one file extension, such as pdf.',true);ext.focus();return;}
+    busy(true);
+    say('');
+    try{
+      const next=await window.dexerion.invoke('dex:download-rule-choose',input);
+      if(next){render(next);say('Download rule saved.');}
+      else {say('No change.');}
+    }catch(err){say(String(err.message||err).replace(/^.*Error: /,''),true);}
+    finally{busy(false);choose.focus();}
+  };
+  remove.onclick=async()=>{
+    busy(true);
+    say('');
+    try{await window.dexerion.invoke('dex:download-rule-remove');render(null);say('Download rule removed.');}
+    catch{say('Could not remove the download rule.',true);}
+    finally{busy(false);(rule?remove:ext).focus();}
+  };
+}
+initDownloadRule();
+
 (async()=>{
   const s=await window.dexerion.invoke('dex:settings');
   document.getElementById('se').value=s.searchEngine;

@@ -21,6 +21,10 @@ on:
       - 'code/build/e2e/private-window.spec.js'
       - 'code/build/e2e/site-privacy.spec.js'
       - 'code/build/e2e/json-view.spec.js'
+      - 'code/build/e2e/download-routing.spec.js'
+      - 'code/build/e2e/search-keywords.spec.js'
+      - 'code/code/src/main/search-keywords.js'
+      - 'code/code/src/main/download-routing.js'
       - 'code/code/src/main/json-view.js'
       - 'code/code/src/main/site-popups.js'
       - 'code/build/e2e/autoplay.spec.js'
@@ -196,7 +200,7 @@ jobs:
           desktop=/usr/share/applications/dexerion.desktop
           desktop-file-validate "$desktop"
           xvfb-run -a node ../../.github/packaging/test-desktop-links.cjs "$desktop"
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/download-routing.spec.js e2e/search-keywords.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" DEX_E2E_DESKTOP_PIXELS=1 xvfb-run -a sh -c 'openbox & npx --no-install playwright test e2e/split-view.spec.js'
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
       - name: Smoke-test the actual Ubuntu AppImage launcher without FUSE
@@ -217,7 +221,7 @@ jobs:
           npx --no-install playwright test e2e/windows-registration.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DEX_E2E_DESKTOP_PIXELS = '1'
-          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js e2e/split-view.spec.js
+          npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/download-routing.spec.js e2e/search-keywords.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js e2e/split-view.spec.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   debian:
@@ -243,7 +247,7 @@ jobs:
         working-directory: code/build
         run: |
           npm ci --no-audit --no-fund
-          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
+          DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" xvfb-run -a npx --no-install playwright test e2e/tab-sidebar.spec.js e2e/sidebar-tools.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/bookmark-bar.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/download-routing.spec.js e2e/search-keywords.spec.js e2e/autoplay.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" DEX_E2E_DESKTOP_PIXELS=1 xvfb-run -a sh -c 'openbox & npx --no-install playwright test e2e/split-view.spec.js'
           DEX_E2E_PACKAGED_EXECUTABLE="$(command -v dexerion)" bash scripts/test-credential-keyring.sh
       - name: Smoke-test the actual Debian AppImage launcher without FUSE
