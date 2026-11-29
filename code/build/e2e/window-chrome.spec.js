@@ -2,7 +2,11 @@
 const { test, expect } = require('@playwright/test');
 const { launchDexerion } = require('./app');
 const { checkBackgroundPaint } = require('./background-paint-fixture');
+const { compareSyntheticDesktopColor } = require('./desktop-pixel-fixture');
 const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
 
 async function withWindow(fn, args = []) {
   const run = await launchDexerion({ attempts: 1, args });
@@ -135,4 +139,114 @@ test('system titlebar can be restored at launch', async () => {
 test('Adaptive GPU paints a background document after minimizing and restoring its window', async () => {
   test.skip(!['win32', 'linux'].includes(process.platform), 'Native minimize and Desktop test matrix cover Windows and Linux.');
   await checkBackgroundPaint({ minimize: true });
+});
+
+test('discarded tab paints on the final desktop after wake, reload and restore', async () => {
+  test.skip(!['win32', 'linux'].includes(process.platform) || process.env.GITHUB_ACTIONS !== 'true' ||
+    process.env.DEX_E2E_DESKTOP_PIXELS !== '1' || process.env.DEX_E2E_SLEEP_DESKTOP_PIXELS !== '1',
+  'opt-in Windows or X11 workflow with an isolated desktop');
+  if (process.platform === 'linux') expect(process.env.DISPLAY, 'the enabled Linux test has an X11 display').toBeTruthy();
+  const colors = ['#c34b42', '#36b254', '#e6b731'];
+  const calls = [];
+  const fixture = http.createServer((req, res) => {
+    if (!['/target', '/control'].includes(req.url)) { res.writeHead(404); return res.end(); }
+    const count = req.url === '/target' ? calls.push(req.url) : 0;
+    const color = count > 0 ? colors[Math.min(2, count - 1)] : '#3a69cf';
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+    res.end(`<title>Controlled draw ${count}</title><style>html{background:${color}}</style><main>Loopback paint fixture</main>`);
+  });
+  await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + fixture.address().port;
+  const source = origin + '/target', controlUrl = origin + '/control';
+  let run, profile;
+  try {
+    profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-discard-paint-'));
+    fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+      onboardingDecision: 'finished', welcomeDaily: false, restoreSession: false,
+      // Isolate idle discard from machine-dependent memory pressure.
+      memorySaver: false,
+    }));
+    run = await launchDexerion({ attempts: 2, gpu: 'adaptive', profile });
+    const { app, win } = run;
+    const runtime = await app.evaluate(() => process.versions.electron);
+    console.log(`[discard-paint] electron=${runtime}`);
+    await expect(win.locator('#window-drag-handle')).toBeVisible();
+    const invoke = (name, ...args) => win.evaluate(([n, a]) => window.dexerion.invoke(n, ...a), [name, args]);
+    const tabState = () => invoke('dex:get-state');
+    const select = async id => {
+      await win.locator(`[data-tab-id="${id}"] .tab-select`).click();
+      await expect.poll(async () => (await tabState()).active).toBe(id);
+    };
+    const native = url => app.evaluate(({ BrowserWindow, webContents }, address) => {
+      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+      const wc = webContents.getAllWebContents().find(w => w.getURL() === address);
+      const view = wc && owner?.contentView.children.find(v => v.webContents === wc);
+      return wc ? { id: wc.id, title: wc.getTitle(), attached: Boolean(view), visible: Boolean(view?.getVisible()),
+        minimized: Boolean(owner?.isMinimized()), loading: wc.isLoadingMainFrame() || wc.isLoading() } : null;
+    }, url);
+    const painted = async (phase, rgb, url = source) => {
+      let sample;
+      await expect.poll(async () => (sample = await compareSyntheticDesktopColor(app, url, rgb))?.status, {
+        message: `expected a compositor pixel match for ${phase} without any Chromium frame capture for this fixture`,
+      }).toBe('matched').catch(error => {
+        console.log(`[discard-paint] phase=${phase} ${JSON.stringify(sample)}`);
+        throw error;
+      });
+      console.log(`[discard-paint] phase=${phase} ${JSON.stringify(sample)}`);
+    };
+
+    await expect.poll(async () => Boolean((await tabState()).active)).toBe(true);
+    const target = await invoke('dex:new-tab', source, false);
+    const control = await invoke('dex:new-tab', controlUrl, true);
+    await expect.poll(() => native(source)).toMatchObject({ title: 'Controlled draw 1', visible: true, loading: false });
+    const priorId = (await native(source)).id;
+    await expect.poll(() => native(controlUrl)).toMatchObject({ title: 'Controlled draw 0', loading: false });
+    const controlId = (await native(controlUrl)).id;
+    await select(control);
+    await expect.poll(() => native(controlUrl)).toMatchObject({ id: controlId, attached: true, visible: true, loading: false });
+    await painted('other-tab-before-hot-switch', [58, 105, 207], controlUrl);
+    await select(target);
+    await expect.poll(() => native(source)).toMatchObject({ id: priorId, attached: true, visible: true });
+    await painted('hot-switch', [195, 75, 66]);
+    expect(calls).toHaveLength(1);
+
+    await select(control);
+    expect((await invoke('dex:debloat-set-idle', { ageMs: 60 * 60 * 1000 }))?.ok).toBe(true);
+    expect((await invoke('dex:debloat-sweep'))?.ok).toBe(true);
+    await expect.poll(async () => (await tabState()).tabs.find(t => t.id === target)?.sleeping).toBe(true);
+    await expect.poll(() => app.evaluate(({ webContents }, old) => !webContents.fromId(old), priorId)).toBe(true);
+    await expect.poll(() => native(controlUrl)).toMatchObject({ id: controlId, attached: true, visible: true });
+    expect(calls).toHaveLength(1);
+    await select(target);
+    await expect.poll(() => native(source)).toMatchObject({ title: 'Controlled draw 2', attached: true, visible: true, loading: false });
+    const replacement = (await native(source)).id;
+    expect(replacement).not.toBe(priorId);
+    await painted('discarded-wake', [54, 178, 84]);
+    expect(calls).toHaveLength(2);
+
+    await win.getByRole('button', { name: 'Reload page' }).click();
+    await expect.poll(() => native(source)).toMatchObject({ id: replacement, title: 'Controlled draw 3', loading: false });
+    await painted('reload-after-wake', [230, 183, 49]);
+    expect(calls).toHaveLength(3);
+
+    const minimize = flag => app.evaluate(({ BrowserWindow }, value) => {
+      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+      if (value) owner.minimize(); else { owner.restore(); owner.focus(); }
+    }, flag);
+    await minimize(true);
+    await expect.poll(() => native(source)).toMatchObject({ id: replacement, attached: false, minimized: true });
+    await minimize(false);
+    await expect.poll(() => native(source)).toMatchObject({ id: replacement, attached: true, visible: true, minimized: false });
+    await painted('restored-after-wake', [230, 183, 49]);
+    expect(calls).toHaveLength(3);
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      try { if (profile) fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+      finally {
+        fixture.closeAllConnections();
+        await new Promise(resolve => fixture.close(resolve));
+      }
+    }
+  }
 });
