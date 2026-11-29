@@ -4,6 +4,7 @@ const { expect } = require('@playwright/test');
 const http = require('node:http');
 const fs = require('node:fs');
 const { launchDexerion } = require('./app');
+const { compareDesktopPixel } = require('./desktop-pixel-fixture');
 
 // A synthetic first response waits for the browser to detach its view. A
 // distinct paint color and document title prevent a stale pre-navigation
@@ -36,6 +37,21 @@ async function checkBackgroundPaint({ minimize = false } = {}) {
     const { app, win } = run;
     const invoke = (channel, ...args) => win.evaluate(([name, data]) => window.dexerion.invoke(name, ...data), [channel, args]);
     const active = async () => (await invoke('dex:get-state')).active;
+    const expectedEngine = process.env.DEX_E2E_COMPARE_ENGINE;
+    if (expectedEngine) expect(await app.evaluate(() => process.versions.electron)).toBe(expectedEngine);
+    async function assertDesktopFirst(route, rgb) {
+      if (!expectedEngine) return;
+      const [r, g, b] = rgb;
+      const url = origin + route;
+      await expect.poll(() => compareDesktopPixel(app, url, [b, g, r, 255]),
+        { message: 'actual desktop color before CDP for engine ' + expectedEngine })
+        .toMatchObject({ status: 'matched' });
+      const visibility = () => app.evaluate(({ webContents }, url) =>
+        webContents.getAllWebContents().find(w => w.getURL() === url)
+          ?.executeJavaScript('document.visibilityState'), url);
+      await expect.poll(visibility).toBe('visible');
+    }
+
     const select = async id => {
       await win.locator(`[data-tab-id="${id}"] .tab-select`).click();
       await expect.poll(active).toBe(id);
@@ -93,6 +109,7 @@ async function checkBackgroundPaint({ minimize = false } = {}) {
     await expect.poll(async () => Boolean(await active())).toBe(true);
     const source = await invoke('dex:new-tab', origin + '/initial', false);
     const other = await invoke('dex:new-tab', origin + '/other', true);
+    await assertDesktopFirst('/initial', [195, 75, 66]);
     await expect.poll(() => snapshot('/initial', true), { message: 'first page attached and painted red' }).toMatchObject({
       title: 'Initially committed document', color: 'red', attached: true, visible: true, loading: false,
     });
@@ -130,6 +147,7 @@ async function checkBackgroundPaint({ minimize = false } = {}) {
       expect(await snapshot('/pending')).toMatchObject({ attached: false, visible: false });
     }
     await select(source);
+    await assertDesktopFirst('/pending', [54, 178, 84]);
     await expect.poll(() => snapshot('/pending', true), { message: 'switching back paints the new green tab surface' }).toMatchObject({
       id: original.id, title: 'Committed in the background', attached: true, visible: true, color: 'green',
     });
@@ -137,6 +155,8 @@ async function checkBackgroundPaint({ minimize = false } = {}) {
     expect(await snapshot('/other')).toMatchObject({ attached: false, visible: false });
 
     await win.getByRole('button', { name: 'Reload page' }).click();
+    if (expectedEngine) await expect.poll(() => snapshot('/pending')).toMatchObject({ title: 'Fresh response after reload' });
+    await assertDesktopFirst('/pending', [230, 183, 49]);
     await expect.poll(() => snapshot('/pending', true), { message: 'reload commits and paints an independent amber response' }).toMatchObject({
       id: original.id, title: 'Fresh response after reload', attached: true, visible: true, loading: false, color: 'amber',
     });
