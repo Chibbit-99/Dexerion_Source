@@ -8,16 +8,25 @@ const fs = require('node:fs');
 
 test('capture the live browser chrome and its native page view', async () => {
   test.skip(process.env.DEX_CAPTURE_UI !== '1' || process.platform !== 'linux', 'Opt-in Linux desktop capture');
-  const names = { '/field-notes': 'Alpine Field Notes', '/trail-map': 'Trail Map', '/reading': 'Weekend Reading' };
+  const names = {
+    '/field-notes': 'Alpine Field Notes', '/trail-map': 'Trail Map', '/reading': 'Weekend Reading',
+    '/journal': 'Travel Journal', '/weather': 'Weather Desk', '/library': 'Reading Library',
+  };
+  const palette = ['#33665f', '#85485a', '#545a89', '#826135', '#34617e', '#7c5375'];
   const fixture = http.createServer((req, res) => {
     const title = names[req.url] || names['/field-notes'];
+    const index = Math.max(0, Object.keys(names).indexOf(req.url));
+    const icon = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" rx="6" fill="' +
+      palette[index] + '"/><text x="12" y="16.5" fill="white" text-anchor="middle" font-size="13" font-family="sans-serif">' +
+      title[0] + '</text></svg>';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title>
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(icon)}">
 <style>
 body{margin:0;background:#f4f3eb;color:#192921;font:16px system-ui,sans-serif}
 main{max-width:840px;margin:60px auto;padding:0 40px}
 small{color:#496652;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
-h1{font:600 56px Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h1{font:600 clamp(33px,5vw,56px) Georgia,serif;letter-spacing:-.035em;margin:12px 0}
 .lede{font-size:19px;line-height:1.6;max-width:550px;color:#365147}
 svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
 .bottom{display:flex;gap:30px;color:#496652;font-size:14px}
@@ -41,8 +50,12 @@ svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
     const base = 'http://127.0.0.1:' + fixture.address().port;
     const field = await invoke('dex:new-tab', base + '/field-notes', false);
     await invoke('dex:tab-pin', field, true);
-    await invoke('dex:new-tab', base + '/trail-map', true);
+    const trail = await invoke('dex:new-tab', base + '/trail-map', true);
     await invoke('dex:new-tab', base + '/reading', true);
+    for (const route of ['/journal', '/weather', '/library']) {
+      const pin = await invoke('dex:new-tab', base + route, true);
+      await invoke('dex:tab-pin', pin, true);
+    }
     await expect(win.getByRole('button', { name: 'Alpine Field Notes (pinned)' })).toBeVisible();
     await expect.poll(() => app.evaluate(async ({ webContents }, url) => {
       const page = webContents.getAllWebContents().find(contents => contents.getURL() === url);
@@ -55,6 +68,28 @@ svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
     fs.mkdirSync('test-results', { recursive: true });
     const capture = name => execFileSync('import', ['-window', 'root', 'test-results/dexerion-' + name + '.png'], { timeout: 15000 });
     capture('sidebar');
+    await invoke('dex:settings-save', { theme: 'light', accent: '#28516a' });
+    await expect(win.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(win.locator('#toolbar')).toHaveCSS('background-color', 'rgb(251, 250, 248)');
+    const unfocused = win.locator('[data-tab-id="' + trail + '"] .tab-select');
+    await expect(unfocused).toBeVisible();
+    await expect.poll(async () => (await invoke('dex:get-state')).tabs.find(t => t.id === trail)?.loading).toBe(false);
+    // Use the existing split action. Intercept only the display of the tray's
+    // native menu in this isolated fixture, since Xvfb has no user to click it.
+    await app.evaluate(({ Menu }) => {
+      const popup = Menu.prototype.popup;
+      Menu.prototype.popup = function() {
+        Menu.prototype.popup = popup;
+        const item = this.items.find(value => value.label === 'Split with current tab');
+        if (item?.enabled) item.click();
+      };
+    });
+    await unfocused.click({ button: 'right' });
+    await expect.poll(async () => (await invoke('dex:get-state')).split).toEqual([field, trail]);
+    await win.locator('#omnibox').hover();
+    await win.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    capture('light-workspace-split');
+    await win.getByRole('button', { name: /Exit split view/ }).click();
     const settings = sidebarSettings(run);
     await settings.open();
     const sidebarMode = await settings.get('Sidebar mode');
@@ -77,7 +112,7 @@ svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
     await expect(calculator.getByLabel('Calculator result')).toHaveText('42');
     // Let the light-mode transitions and native compositor settle before
     // asking the X server for its desktop pixels.
-    await expect(win.locator('#omnibox')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(win.locator('#omnibox')).toHaveCSS('background-color', 'rgb(238, 236, 232)');
     await win.evaluate(async () => {
       await document.fonts.ready;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

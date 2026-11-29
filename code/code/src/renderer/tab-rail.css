@@ -104,3 +104,185 @@ body.vertical #tabstrip.rail-collapsed #tab-bulk-count > :last-child { display:n
 body.vertical .tab[data-multi-selected] {
   border-color:var(--accent); background:color-mix(in srgb,var(--accent) 17%,var(--bg2));
 }
+
+/* Default Dexerion rail: a light tint of the saved accent, not a new theme.
+   Keep native viewport geometry and hover/compact policy in tab-rail.js. */
+:root:not([data-skin]) body.vertical #tabstrip {
+  --dx-rail-surface:color-mix(in srgb,var(--bg2) 92%,var(--accent));
+  --dx-rail-hover:color-mix(in srgb,var(--fg) 7%,var(--dx-rail-surface));
+  --dx-rail-tile:color-mix(in srgb,var(--fg) 5%,var(--dx-rail-surface));
+  --dx-rail-selected:color-mix(in srgb,var(--fg) 12%,var(--dx-rail-surface));
+  --dx-rail-edge:color-mix(in srgb,var(--fg) 15%,transparent);
+  --dx-rail-focus:color-mix(in srgb,var(--fg) 76%,var(--accent));
+  background:var(--dx-rail-surface);
+  border-inline-end-color:var(--dx-rail-edge);
+}
+:root[data-theme="light"]:not([data-skin]) body.vertical #tabstrip {
+  --dx-rail-selected:var(--bg2);
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #rail-head {
+  min-height:31px;
+  padding:0 1px;
+}
+:root:not([data-skin]) #tabstrip #rail-label {
+  color:var(--fg2);
+  padding-inline-start:7px;
+}
+:root:not([data-skin]) #tabstrip #rail-head button {
+  border-radius:8px;
+}
+:root:not([data-skin]) #tabstrip #workspace-btn {
+  min-height:33px;
+  margin-block:2px 9px;
+  border-color:transparent;
+  border-radius:9px;
+  color:var(--fg);
+  background:transparent;
+  font-size:12px;
+}
+:root:not([data-skin]) #tabstrip :is(#workspace-btn,#rail-head button):hover {
+  border-color:transparent;
+  background:var(--dx-rail-hover);
+}
+:root:not([data-skin]) #tabstrip #workspace-btn svg { color:var(--fg2); }
+
+:root:not([data-skin]) body.vertical #tabstrip #tabs { gap:3px; }
+:root:not([data-skin]) body.vertical #tabstrip #tabs > :is(.tab,.gchip) {
+  min-width:0;
+  border-radius:9px;
+  color:var(--fg2);
+  animation:none;
+}
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab {
+  height:32px;
+  padding-inline:8px 5px;
+  gap:3px;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-collapsed #tabs > .tab { padding:0; }
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab:not(.active,.pinned,[data-multi-selected]),
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .gchip {
+  background:transparent;
+  border-color:transparent;
+}
+:root:not([data-skin]) body.vertical #tabstrip #tabs > :is(.tab,.gchip):not(.active,[data-multi-selected]):hover {
+  background:var(--dx-rail-hover);
+  color:var(--fg);
+}
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab.active {
+  border-color:var(--dx-rail-edge);
+  background:var(--dx-rail-selected);
+  color:var(--fg);
+  font-weight:650;
+}
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab.active::after {
+  inset-inline-start:-1px;
+  inset-block:8px;
+}
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab[data-multi-selected] {
+  border-color:var(--dx-rail-focus);
+  background:color-mix(in srgb,var(--accent) 18%,var(--dx-rail-selected));
+}
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab.sleeping:not(.dragging) { opacity:1; }
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .tab .zzz { color:var(--fg2); }
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .gchip {
+  height:28px;
+  margin:1px 0;
+  font-weight:650;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .gchip .gnm { flex:1; max-width:none; }
+:root:not([data-skin]) body.vertical #tabstrip #tabs > .gchip .gct { background:transparent; color:var(--fg2); }
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > #newtab-btn {
+  display:flex;
+  justify-content:flex-start;
+  padding-inline:8px;
+  color:var(--fg2);
+  background:var(--dx-rail-surface);
+  border-color:transparent;
+  border-radius:9px;
+  z-index:2;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-collapsed #tabs > #newtab-btn { background:var(--dx-rail-surface); }
+:root:not([data-skin]) body.vertical #tabstrip #tabs > #newtab-btn:hover {
+  background:var(--dx-rail-hover);
+  color:var(--fg);
+}
+
+/* Tab state puts pinned tabs first. Grid follows that same DOM order, so
+   selection, keyboard traversal and existing drag targets stay unchanged.
+   Full-width items start a new row, and the same scroll region owns every tab. */
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs:has(> .tab.pinned) {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  align-content:start;
+  gap:4px;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > :not(.tab.pinned) { grid-column:1 / -1; }
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned {
+  height:40px;
+  padding:0;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned:not(.active,:hover) {
+  background:var(--dx-rail-tile);
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned > .tab-select {
+  width:100%;
+  height:100%;
+  padding:0;
+  justify-content:center;
+  border-radius:8px;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned .t { display:none; }
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned .tab-pin-btn {
+  position:absolute;
+  inset-block-start:0;
+  inset-inline-end:0;
+  width:17px;
+  height:18px;
+  padding:0;
+  border-radius:5px;
+  color:var(--fg2);
+  background:var(--dx-rail-hover);
+  opacity:0;
+  pointer-events:none;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned:is(:hover,:focus-within) .tab-pin-btn {
+  opacity:1;
+  pointer-events:auto;
+}
+@media (hover:none) {
+  :root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned .tab-pin-btn {
+    opacity:1;
+    pointer-events:auto;
+  }
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned .zzz {
+  inset-block: auto 3px;
+  inset-inline: auto 3px;
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned + :not(.tab.pinned) { margin-block-start:5px; }
+
+:root:not([data-skin]) body.vertical #tabstrip :is(#rail-head button,#workspace-btn,#tabs :is(button,.gchip)):focus-visible {
+  outline:2px solid var(--dx-rail-focus);
+  outline-offset:-2px;
+}
+@media (forced-colors:active) {
+  :root:not([data-skin]) body.vertical #tabstrip #tabs > .tab.pinned { border-color:ButtonText; }
+  :root:not([data-skin]) body.vertical #tabstrip #tabs > .tab:is(.active,[data-multi-selected]) { border-color:Highlight; }
+  :root:not([data-skin]) body.vertical #tabstrip :is(#rail-head button,#workspace-btn,#tabs :is(button,.gchip)):focus-visible {
+    outline-color:Highlight;
+  }
+}
+
+/* The pinned grid's order runs inline; match its keyboard and DOM order. */
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned.drop-before {
+  box-shadow: inset 2px 0 var(--dx-rail-focus);
+}
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned.drop-after {
+  box-shadow: inset -2px 0 var(--dx-rail-focus);
+}
+:root[dir="rtl"]:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned.drop-before {
+  box-shadow: inset -2px 0 var(--dx-rail-focus);
+}
+:root[dir="rtl"]:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned.drop-after {
+  box-shadow: inset 2px 0 var(--dx-rail-focus);
+}

@@ -1967,6 +1967,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     else { layout(st.id); pushState(st.id); }
   }
 
+  // Use the existing native view surface. Never add a browser renderer or
+  // reparent a tab just to draw a corner.
+  const pageCornerRadii = new WeakMap();
+  function updatePageCornerRadius(view, radius) {
+    if ((pageCornerRadii.get(view) || 0) === radius || typeof view.setBorderRadius !== 'function') return;
+    view.setBorderRadius(radius);
+    pageCornerRadii.set(view, radius);
+  }
+
   function layout(winId) {
     const st = windows.get(winId); if (!st) return;
     try {
@@ -1990,15 +1999,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const pair = st.split;
       const panes = pair && splitSurfaceAvailable(st) ? splitView.splitRects(page) : null;
       const endedSplit = pair && !panes && clearSplit(st);
+      const radius = !fs && !ins && (st.skin || uiSkin()) === 'dexerion' ? 10 : 0;
       // A slept tab has no view (and a destroyed one throws): skip it per-tab so
       // one dead entry can never abort positioning for the tabs after it.
       for (const [id, t] of st.tabs) {
         if (!t || !t.view) continue;
         try {
           const pane = panes && panes[pair.indexOf(id)];
-          if (pane) t.view.setBounds(pane);
-          else if (id === st.active) t.view.setBounds(page);
-          else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
+          const bounds = pane || (id === st.active ? page : null);
+          if (bounds) {
+            t.view.setBounds(bounds);
+            updatePageCornerRadius(t.view, radius);
+          } else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
         } catch {}
       }
       const visible = st.win.isVisible() && !st.win.isMinimized();

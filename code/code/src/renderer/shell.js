@@ -567,9 +567,13 @@ function tabEl(t, i, s, g) {
       e.preventDefault();
       const r = d.getBoundingClientRect();
       const vertical = document.body.classList.contains('vertical');
-      const pos = vertical ? e.clientY - r.top : e.clientX - r.left;
-      const size = vertical ? r.height : r.width;
       const pinned = e.dataTransfer.types.includes('text/tab-pin');
+      const tileAxis = vertical && t.pinned && pinned && !SKIN &&
+        $('#tabstrip').classList.contains('rail-open');
+      const useBlockAxis = vertical && !tileAxis;
+      const pos = useBlockAxis ? e.clientY - r.top
+        : (tileAxis && document.dir === 'rtl' ? r.right - e.clientX : e.clientX - r.left);
+      const size = useBlockAxis ? r.height : r.width;
       const edge = t.pinned || pinned ? (pos < size / 2 ? -1 : 1)
         : (pos < size * 0.25 ? -1 : (size - pos < size * 0.25 ? 1 : 0));
       d.classList.toggle('drop-group', edge === 0);

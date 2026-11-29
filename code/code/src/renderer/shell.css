@@ -2569,3 +2569,91 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
     outline-offset: -1px;
   }
 }
+
+/* Soft workspace chrome. Use a quiet tint, not translucency or a second
+   compositor surface. Custom skins and fullscreen keep their own styling. */
+:root:not([data-skin]) {
+  --workspace-shell: #1d2025;
+  --workspace-bar: #21252a;
+  --workspace-field: #2a2f35;
+  --workspace-rule: color-mix(in srgb, var(--fg) 13%, transparent);
+  --workspace-tint: color-mix(in srgb, var(--accent) 9%, var(--workspace-shell));
+  --workspace-focus: color-mix(in srgb, var(--fg) 78%, var(--accent));
+}
+:root:not([data-skin])[data-theme="light"] {
+  --workspace-shell: #f2f0ed;
+  --workspace-bar: #fbfaf8;
+  --workspace-field: #eeece8;
+  --workspace-rule: color-mix(in srgb, var(--fg) 13%, transparent);
+  --workspace-tint: color-mix(in srgb, var(--accent) 8%, var(--workspace-shell));
+}
+:root:not([data-skin]) body.vertical:not(.html-fs) #mid {
+  background: var(--workspace-tint);
+}
+:root:not([data-skin]) body.vertical:not(.html-fs) #toolbar {
+  gap: 4px;
+  padding-inline: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--workspace-rule);
+  border-radius: 12px 12px 0 0;
+  background: var(--workspace-bar);
+  box-shadow: none;
+}
+:root:not([data-skin]) body.vertical #toolbar button {
+  border-radius: 8px;
+}
+:root:not([data-skin]) body.vertical #toolbar button:hover:not(:disabled) {
+  background: var(--workspace-field);
+  border-color: transparent;
+}
+:root:not([data-skin]) body.vertical #toolbar #lock {
+  width: 19px;
+}
+:root:not([data-skin]) body.vertical #omni-wrap {
+  margin-inline: 3px;
+}
+:root:not([data-skin]) body.vertical #omnibox {
+  height: 33px;
+  padding-inline: 12px;
+  color: var(--fg);
+  background: var(--workspace-field);
+  border: 1px solid transparent;
+  border-radius: 9px;
+  box-shadow: none;
+  font-family: var(--font);
+  font-size: 13px;
+}
+:root:not([data-skin]) body.vertical #omnibox::placeholder { color: var(--fg2); }
+:root:not([data-skin]) body.vertical #omnibox:hover { border-color: var(--workspace-rule); }
+:root:not([data-skin]) body.vertical #omnibox:focus {
+  background: var(--workspace-bar);
+  border-color: var(--workspace-focus);
+  outline: 1px solid var(--workspace-focus);
+  outline-offset: 0;
+}
+:root:not([data-skin]) body.vertical #bookmarkbar {
+  background: var(--workspace-bar);
+  border-bottom: 1px solid var(--workspace-rule);
+  box-shadow: none;
+}
+:root:not([data-skin]) body.vertical #bookmarkbar a { border-radius: 7px; }
+:root:not([data-skin]) #ai-sidebar {
+  background: var(--workspace-bar);
+  border-inline-start: 1px solid var(--workspace-rule);
+}
+:root:not([data-skin]) #ai-sidebar .ai-taskbar {
+  background: var(--workspace-bar);
+  border-bottom-color: var(--workspace-rule);
+}
+@media (max-width: 640px) {
+  :root:not([data-skin]) body.vertical #toolbar { gap: 1px; padding-inline: 4px; }
+  :root:not([data-skin]) body.vertical #toolbar button:not(#split-exit) { width: 28px; }
+  :root:not([data-skin]) body.vertical #toolbar #lock { width: 16px; }
+  :root:not([data-skin]) body.vertical #omnibox { padding-inline: 7px; font-size: 12px; }
+}
+@media (forced-colors: active) {
+  :root:not([data-skin]) body.vertical #toolbar,
+  :root:not([data-skin]) body.vertical #bookmarkbar { border-bottom: 1px solid CanvasText; }
+  :root:not([data-skin]) body.vertical #omnibox { border-color: CanvasText; }
+  :root:not([data-skin]) body.vertical #omnibox:focus { outline-color: Highlight; }
+}
