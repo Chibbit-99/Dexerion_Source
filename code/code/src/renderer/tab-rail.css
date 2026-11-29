@@ -242,12 +242,14 @@ body.vertical .tab[data-multi-selected] {
   border-radius:5px;
   color:var(--fg2);
   background:var(--dx-rail-hover);
-  opacity:0;
-  pointer-events:none;
+  /* The favicon target must never intercept the dedicated unpin button,
+     even before the pointer enters a newly restored tile. */
+  opacity:.66;
+  pointer-events:auto;
+  z-index:2;
 }
 :root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned:is(:hover,:focus-within) .tab-pin-btn {
   opacity:1;
-  pointer-events:auto;
 }
 @media (hover:none) {
   :root:not([data-skin]) body.vertical #tabstrip.rail-open #tabs > .tab.pinned .tab-pin-btn {
