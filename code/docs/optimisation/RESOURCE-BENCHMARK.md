@@ -323,3 +323,35 @@ the shell was ready, while pre-parity could dispatch it earlier. Compare
 earlier historical revisions before assigning the delay to a specific
 change. These are synthetic loopback measurements, not proof of a fix
 for any native painting issue.
+
+## Historical desktop-link handoff
+
+[Paired CI run 46314225724](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46314225724)
+compared the exact revisions before and after [PR #8](https://github.com/Chibbit-99/Dexerion_Source/pull/8):
+`c93a7904d10f7c3d3cc03e24341b62cdbe416ac0` and
+`36ad8b5b41efbf0b31ed6b6bda9b611a99a4655a`. Both used Electron
+44.4.5 and the same separately checked-out benchmark harness. Both
+artifact ZIP digests were verified and each contains three alternating
+pairs. The test-only [draft #97](https://github.com/Chibbit-99/Dexerion_Source/pull/97)
+was closed without merging.
+
+| Median (ms) | Windows before → after | Ubuntu 24.04 before → after |
+| --- | ---: | ---: |
+| Fresh profile to first HTTP request | 1,280 → 1,266 | 237 → 373 |
+| Warm profile restart to first HTTP request | 782 → 927 | 240 → 354 |
+| Fresh launch to URL dispatch | 543.4 → 728.2 | 181.3 → 324.7 |
+| Warm restart to URL dispatch | 451.1 → 603.9 | 185.6 → 331.1 |
+| Fresh tab-restore-ready marker to URL dispatch | −222.5 → 1.7 | −194.1 → 1.4 |
+| Warm tab-restore-ready marker to URL dispatch | −211.9 → 1.8 | −199.3 → 1.2 |
+
+Negative intervals mean dispatch preceded the tab-restore-ready marker.
+After #8 it followed the marker in every sample. Ubuntu fresh
+dispatch-to-request did not get slower (56.1 → 45.1 ms); the shift is
+before dispatch. One Ubuntu baseline fresh sample spent about 2.16 s
+waiting for Electron readiness, well before dispatch; the other two
+reached the first request in 236 and 237 ms. Windows fresh results
+overlap; all three warm runs took longer after the change. These are
+packaged CLI loopback timings, not native GIO delivery, desktop paint,
+or an explanation for intermittent black tabs. Keep the queue that
+protects early and multiple desktop links, and test any optimization
+separately on native paths and painted content.
