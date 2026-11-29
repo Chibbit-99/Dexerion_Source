@@ -66,8 +66,8 @@ test('native caption controls share the address row without overlapping browser 
     const drag = win.locator('#window-drag-handle');
     await expect(win.locator('#window-titlebar')).toHaveCount(0);
     await expect(drag).toBeVisible();
+    await expect(async () => expectInline(await inlineGeometry(win))).toPass({ timeout: 6000 });
     const geometry = await inlineGeometry(win);
-    expectInline(geometry);
     await expect.poll(() => app.evaluate(({ BrowserWindow }, chrome) =>
       BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'))
         ?.contentView.children.some(view => view.getBounds().y === chrome && view.getBounds().height > 0),
@@ -75,14 +75,16 @@ test('native caption controls share the address row without overlapping browser 
 
     await win.evaluate(() => window.dexerion.invoke('dex:settings-save', { theme: 'light', accent: '#28516a' }));
     await expect(root).toHaveAttribute('data-theme', 'light');
-    expectInline(await inlineGeometry(win));
+    await expect(async () => expectInline(await inlineGeometry(win))).toPass({ timeout: 6000 });
 
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html')).setContentSize(610, 450);
     });
     await expect.poll(() => win.evaluate(() => innerWidth)).toBe(610);
-    await expect.poll(() => inlineGeometry(win).then(g => g.safe.right - g.drag.right)).toBeGreaterThanOrEqual(-1);
-    expectInline(await inlineGeometry(win));
+    // A viewport resize is delivered before the native caption safe rect on
+    // some Linux window managers. Wait for the whole invariant, without
+    // accepting an unreserved overlay or changing the product behavior.
+    await expect(async () => expectInline(await inlineGeometry(win))).toPass({ timeout: 6000 });
     const menu = win.getByRole('button', { name: 'Open menu' });
     await menu.click();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
@@ -117,7 +119,7 @@ test('native caption controls share the address row without overlapping browser 
     await expect.poll(async () => (await win.locator('#toolbar').boundingBox()).y).toBe(0);
     await fullscreen();
     await expect(drag).toBeVisible();
-    expectInline(await inlineGeometry(win));
+    await expect(async () => expectInline(await inlineGeometry(win))).toPass({ timeout: 6000 });
   });
 });
 
