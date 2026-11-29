@@ -1,6 +1,6 @@
 # Dexerion TODO
 
-Goal: add useful scTerra features without increasing startup, memory or install costs unnecessarily. Keep AI and VPN feature work out of scope. Keep existing AI functionality and fix regressions when needed, but do not add new AI features. Work only in the Dexerion fork.
+Goal: add useful scTerra features without increasing startup, memory or install costs unnecessarily. Keep VPN out of scope. Preserve existing AI behavior; optional Dexi improvements must require a user action and must not send page data silently or add background processes. Work only in the Dexerion fork.
 
 ## Hands-on test feedback
 
@@ -87,7 +87,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [x] Bookmark all tabs in the current window into a dated folder, skipping duplicate and already-bookmarked URLs.
 - [x] Create, rename and move nested folders under Other bookmarks and organize links within them. Retain profile isolation and the existing bookmarks bar; HTML export preserves folder hierarchy. [PR #48](https://github.com/Chibbit-99/Dexerion_Source/pull/48) verified in the desktop and installed builds above.
 - [x] Preserve nested folders, empty folders and toolbar placement in a Netscape HTML export/import round-trip. Keep the location of existing duplicate bookmarks. Verified the actual transfer from synthetic Chrome/Firefox exports and into a fresh Dexerion profile on [installed Windows, Ubuntu, and Debian](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46136219180) in [PR #54](https://github.com/Chibbit-99/Dexerion_Source/pull/54).
-- [ ] Expand toolbar folder navigation beyond a shortcut to the Library, clean up existing duplicates, and support direct browser-profile import.
+- [x] Open nested bookmark folders directly from the bookmarks bar and import or export profile-specific Reader appearance through native dialogs. [PR #89](https://github.com/Chibbit-99/Dexerion_Source/pull/89) passed [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46234095161), [sidebar](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46234095122), and [installed](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46234095127) checks on Windows, Ubuntu and Debian.
+- [ ] Clean up existing bookmark duplicates and support direct browser-profile import.
 - [x] Top-level web page autoplay preferences with global defaults and exact-host exceptions. [PR #39](https://github.com/Chibbit-99/Dexerion_Source/pull/39), verified in the desktop and installed package tests above.
 - [x] Block separate pop-up windows per exact top-level opener origin and profile; default and ordinary tab links are unchanged. Manage rules under Privacy controls → Site pop-ups. Verified exact origin/profile isolation, ordinary links, restart, and unchanged private behavior in [PR #65](https://github.com/Chibbit-99/Dexerion_Source/pull/65) on Windows, Ubuntu and Debian.
 - [ ] Autoplay coverage beyond ordinary top-level HTML media (including cross-origin embeds and Web Audio); per-site storage controls.
@@ -99,6 +100,10 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Audit normal-account download history visibility separately: Downloads history is shared between normal accounts even when their file-type routing rules differ. Private windows still deny downloads.
 - [ ] Remaining navigation, PDF/reading, download, toolbar, library and settings features in the [parity notes](BROWSER-PARITY.md).
 
+
+## Optional Dexi improvements
+
+- [ ] Verify local Markdown export for a chat through the native save dialog. Export visible in-profile conversation text only, with no model request, private-window export, attachments, or hidden page context.
 
 ## Later release work
 
