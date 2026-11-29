@@ -58,11 +58,13 @@ jobs:
         if: runner.os == 'Linux'
         env:
           DEX_E2E_DESKTOP_PIXELS: '1'
+          DEX_E2E_SLEEP_DESKTOP_PIXELS: '1'
         run: xvfb-run -a sh -c 'openbox & npx playwright test e2e/window-chrome.spec.js e2e/split-view.spec.js'
       - name: Exercise the desktop browser on Windows
         if: runner.os == 'Windows'
         env:
           DEX_E2E_DESKTOP_PIXELS: '1'
+          DEX_E2E_SLEEP_DESKTOP_PIXELS: '1'
         run: npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/window-chrome.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/json-view.spec.js e2e/download-routing.spec.js e2e/search-keywords.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js e2e/split-view.spec.js
 
   debian:
@@ -93,4 +95,5 @@ jobs:
         if: success() || failure()
         env:
           DEX_E2E_DESKTOP_PIXELS: '1'
+          DEX_E2E_SLEEP_DESKTOP_PIXELS: '1'
         run: xvfb-run -a sh -c 'openbox & npx playwright test e2e/window-chrome.spec.js e2e/split-view.spec.js'
