@@ -87,7 +87,7 @@ if (SKIN) {
   const tag = document.createElement('span');
   tag.id = 'skin-tag';
   tag.textContent = (SKIN_LABELS[SKIN] || SKIN) + ' · skins/' + SKIN + '.css' + (SKIN_MODE ? ' · ' + SKIN_MODE : '');
-  $('#toolbar').appendChild(tag);
+  $('#toolbar-controls').appendChild(tag);
 }
 
 // Icon set. Real vector glyphs instead of unicode symbols — they stay crisp at
@@ -115,12 +115,17 @@ function setIcon(el, name) {
 // publish the fullscreen geometry change, so also follow the native state.
 const windowOverlay = navigator.windowControlsOverlay;
 let windowFullscreen = false;
-let windowOverlayHeight = -1;
+let lastWindowOverlay = '';
 function updateWindowOverlay() {
-  const height = !windowFullscreen && windowOverlay?.visible ? windowOverlay.getTitlebarAreaRect().height : 0;
-  if (height === windowOverlayHeight) return; // widths may change continuously while resizing
-  windowOverlayHeight = height;
-  document.documentElement.toggleAttribute('data-window-overlay', height > 0);
+  const rect = !windowFullscreen && windowOverlay?.visible ? windowOverlay.getTitlebarAreaRect() : null;
+  const visible = Boolean(rect?.height > 0);
+  // Some frames have a tiny resize border even with captions on the right.
+  const onLeft = visible && rect.x > 4;
+  const state = visible ? `${rect.height}:${onLeft}` : 'hidden';
+  if (state === lastWindowOverlay) return; // CSS handles changing safe widths.
+  lastWindowOverlay = state;
+  document.documentElement.toggleAttribute('data-window-overlay', visible);
+  document.documentElement.toggleAttribute('data-window-caption-left', onLeft);
   reportChrome();
 }
 
@@ -568,9 +573,13 @@ function tabEl(t, i, s, g) {
       e.preventDefault();
       const r = d.getBoundingClientRect();
       const vertical = document.body.classList.contains('vertical');
-      const pos = vertical ? e.clientY - r.top : e.clientX - r.left;
-      const size = vertical ? r.height : r.width;
       const pinned = e.dataTransfer.types.includes('text/tab-pin');
+      const tileAxis = vertical && t.pinned && pinned && !SKIN &&
+        $('#tabstrip').classList.contains('rail-open');
+      const useBlockAxis = vertical && !tileAxis;
+      const pos = useBlockAxis ? e.clientY - r.top
+        : (tileAxis && document.dir === 'rtl' ? r.right - e.clientX : e.clientX - r.left);
+      const size = useBlockAxis ? r.height : r.width;
       const edge = t.pinned || pinned ? (pos < size / 2 ? -1 : 1)
         : (pos < size * 0.25 ? -1 : (size - pos < size * 0.25 ? 1 : 0));
       d.classList.toggle('drop-group', edge === 0);
@@ -1012,7 +1021,7 @@ function reportChrome() {
     + (lc && !lc.hidden ? lc.offsetHeight : 0)
     + (!mbar || mbar.hidden ? 0 : mbar.offsetHeight + 12)
     + (!failure || failure.hidden ? 0 : failure.offsetHeight + 12);
-  const h = $('#window-titlebar').offsetHeight + tb.offsetHeight
+  const h = tb.offsetHeight
     + (bb.style.display === 'none' ? 0 : bb.offsetHeight) + extra;
   if (h >= 40 && h <= 600 && h !== lastChromeH) {
     lastChromeH = h;
@@ -2052,6 +2061,7 @@ async function initializeSidebar() {
 }
 initializeSidebar().catch(error => console.warn('[dexerion]', error.message));
 
+$('#toolbar-controls').addEventListener('scroll', () => addressSuggestions?.updateAnchor(), { passive: true });
 windowOverlay?.addEventListener('geometrychange', updateWindowOverlay);
 window.dexerion.onRendererEvent('dex:window-fullscreen', on => {
   windowFullscreen = Boolean(on);

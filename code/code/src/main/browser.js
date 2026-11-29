@@ -98,7 +98,7 @@ const VERTICAL_RAIL = 204;
 const AI_SIDEBAR_W = 480;      // default open width
 const AI_SIDEBAR_MIN_W = 320;  // resize floor
 const AI_SIDEBAR_MAX_W = 720;  // resize ceiling
-const TOOLBAR_H = 46, BOOKMARKBAR_H = 20;
+const TOOLBAR_H = 52, BOOKMARKBAR_H = 30;
 const APP_ICON = path.join(__dirname, '../../assets/icon.ico');
 
 const GOOGLE_SERVICES = {
@@ -643,22 +643,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // Keep caption buttons in Electron's native Window Controls Overlay rather
   // than reimplementing window state, dragging, accessibility or Windows Snap
   // in the renderer. Opt out for desktops that need their own decorations.
-  const CAPTION_HEIGHT = 32;
   const customWindowFrame = ['win32', 'linux'].includes(process.platform)
     && !process.argv.includes('--native-titlebar') && !nativeTheme.shouldUseHighContrastColors;
   function captionStyle(mode) {
-    // The native sector and shell title strip both use the default paper
-    // palette, including in skin previews. Text remains high contrast.
-    return mode === 'light'
-      ? { height: CAPTION_HEIGHT, color: '#f9f9f9', symbolColor: '#111111' }
-      : { height: CAPTION_HEIGHT, color: '#171717', symbolColor: '#f2f2f2' };
+    // The bar and native buttons share the same row. An alpha-zero overlay
+    // lets Windows/Linux draw their own controls over the current skin.
+    return { height: TOOLBAR_H, color: 'rgba(0, 0, 0, 0)',
+      symbolColor: mode === 'light' ? '#111111' : '#f2f2f2' };
   }
 
   function defaultChromeH() {
-    // Vertical tabs have no horizontal strip. Include the titlebar until
-    // the shell reports its measured geometry, which changes in fullscreen.
-    return (customWindowFrame ? CAPTION_HEIGHT : 0) + TOOLBAR_H
-      + (S.settings.showBookmarksBar ? BOOKMARKBAR_H : 0);
+    // No extra caption strip: this is the same 52 px before shell measurement.
+    return TOOLBAR_H + (S.settings.showBookmarksBar ? BOOKMARKBAR_H : 0);
   }
   function chromeH(st) {
     // Shell reports its real measured chrome height (tabstrip + toolbar +
@@ -1991,6 +1987,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     else { layout(st.id); pushState(st.id); }
   }
 
+  // Use the existing native view surface. Never add a browser renderer or
+  // reparent a tab just to draw a corner.
+  const pageCornerRadii = new WeakMap();
+  function updatePageCornerRadius(view, radius) {
+    if ((pageCornerRadii.get(view) || 0) === radius || typeof view.setBorderRadius !== 'function') return;
+    view.setBorderRadius(radius);
+    pageCornerRadii.set(view, radius);
+  }
+
   function layout(winId) {
     const st = windows.get(winId); if (!st) return;
     try {
@@ -2014,15 +2019,18 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       const pair = st.split;
       const panes = pair && splitSurfaceAvailable(st) ? splitView.splitRects(page) : null;
       const endedSplit = pair && !panes && clearSplit(st);
+      const radius = !fs && !ins && (st.skin || uiSkin()) === 'dexerion' ? 10 : 0;
       // A slept tab has no view (and a destroyed one throws): skip it per-tab so
       // one dead entry can never abort positioning for the tabs after it.
       for (const [id, t] of st.tabs) {
         if (!t || !t.view) continue;
         try {
           const pane = panes && panes[pair.indexOf(id)];
-          if (pane) t.view.setBounds(pane);
-          else if (id === st.active) t.view.setBounds(page);
-          else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
+          const bounds = pane || (id === st.active ? page : null);
+          if (bounds) {
+            t.view.setBounds(bounds);
+            updatePageCornerRadius(t.view, radius);
+          } else t.view.setBounds({ x: 0, y: top, width: 0, height: 0 });
         } catch {}
       }
       const visible = st.win.isVisible() && !st.win.isMinimized();

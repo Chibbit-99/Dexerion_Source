@@ -8,6 +8,30 @@ const path = require('node:path');
 const { launchDexerion } = require('./app');
 const { compareDesktopPixel } = require('./desktop-pixel-fixture');
 
+function exposedSample(pane, menu, fraction) {
+  // Same geometry as compareDesktopPixel: a 6×6 crop at 60% of pane height.
+  // Use a small guard for the display-to-physical-pixel conversion.
+  const edge = 6, guard = 2, inset = 10;
+  const x = pane.x + Math.floor(pane.width * fraction);
+  const y = pane.y + Math.floor(pane.height * 0.6);
+  const overlaps = (x) => x < menu.x + menu.width + guard && x + edge + guard > menu.x &&
+    y < menu.y + menu.height + guard && y + edge + guard > menu.y;
+  if (!overlaps(x)) return { fraction, original: { x, y }, crop: { x, y }, overlaps: false };
+  // Prefer an exposed strip beside the divider. If the menu intrudes past
+  // that edge, try the far edge of the *same* pane. Never sample the menu,
+  // the other pane, a rounded corner or an out-of-window pixel.
+  const first = pane.x + inset;
+  const last = pane.x + pane.width - edge - inset;
+  const before = Math.min(last, menu.x - edge - guard);
+  const after = Math.max(first, menu.x + menu.width + guard);
+  const next = before >= first ? Math.floor((first + before) / 2)
+    : after <= last ? Math.floor((after + last) / 2) : null;
+  if (next === null || overlaps(next)) return { fraction: null, original: { x, y }, overlaps: true };
+  // Offset inside the intended pixel so a fractional multiplication cannot
+  // round below it before compareDesktopPixel floors the result.
+  return { fraction: (next - pane.x + 0.25) / pane.width, original: { x, y }, crop: { x: next, y }, overlaps: true };
+}
+
 test('native split reuses two page views and keeps both painted underneath the browser menu', async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-split-'));
   const hits = [];
@@ -67,6 +91,8 @@ test('native split reuses two page views and keeps both painted underneath the b
     const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
     const children = owner.contentView.children;
     const shellIds = new Set(BrowserWindow.getAllWindows().map(win => win.webContents.id));
+    const top = children.at(-1);
+    const menu = top?.getVisible() && top.webContents?.getURL()?.includes('/options-menu.html') ? top : null;
     return {
       content: owner.getContentBounds(),
       nativePageIds: webContents.getAllWebContents().filter(wc => !shellIds.has(wc.id)).map(wc => wc.id).sort((a, b) => a - b),
@@ -75,7 +101,7 @@ test('native split reuses two page views and keeps both painted underneath the b
         return [new URL(wc.getURL()).pathname, { id: wc.id, attached: Boolean(view),
           focused: wc.isFocused(), visible: Boolean(view?.getVisible()), bounds: view?.getBounds(), loading: wc.isLoading() }];
       })),
-      menuOnTop: Boolean(children.at(-1)?.webContents?.getURL()?.includes('/options-menu.html')),
+      menuOnTop: Boolean(menu), menuBounds: menu?.getBounds(),
     };
   }, base);
   const capture = route => run.app.evaluate(async ({ webContents, nativeImage }, url) => {
@@ -93,12 +119,21 @@ test('native split reuses two page views and keeps both painted underneath the b
     finally { if (detach && debug.isAttached()) debug.detach(); }
   }, base + route);
   const actualColor = pixel => pixel ? [pixel[2], pixel[1], pixel[0]] : undefined;
-  async function expectPaint(route, rgb) {
+  async function expectPaint(route, rgb, underMenu = false) {
     await expect.poll(async () => actualColor(await capture(route))).toEqual(rgb);
     if (process.env.DEX_E2E_DESKTOP_PIXELS === '1' && process.env.GITHUB_ACTIONS === 'true') {
       const pixel = await capture(route);
-      // Right pane sampling hugs the divider, clear of the top-right menu.
-      await expect.poll(() => compareDesktopPixel(run.app, base + route, pixel, route === '/right' ? 0.08 : 0.65),
+      let fraction = route === '/right' ? 0.08 : 0.65;
+      if (underMenu) {
+        const { pages, menuBounds } = await panels();
+        expect(menuBounds, 'measure the actual attached and visible menu surface').toBeDefined();
+        const pane = pages[route].bounds;
+        const sample = exposedSample(pane, menuBounds, fraction);
+        expect(sample.fraction, 'an exposed desktop crop must remain inside the pane').not.toBeNull();
+        if (sample.overlaps) console.log('Split desktop crop avoided the menu:', { pane, menu: menuBounds, ...sample });
+        fraction = sample.fraction;
+      }
+      await expect.poll(() => compareDesktopPixel(run.app, base + route, pixel, fraction),
         { message: 'runner desktop should show ' + route + ' fixture color' })
         .toMatchObject({ status: 'matched' });
     }
@@ -153,8 +188,8 @@ test('native split reuses two page views and keeps both painted underneath the b
     await menu().click();
     await expect.poll(async () => (await panels()).menuOnTop).toBe(true);
     await expect(menu()).toHaveAttribute('aria-expanded', 'true');
-    await expectPaint('/left', [195, 75, 66]);
-    await expectPaint('/right', [54, 178, 84]);
+    await expectPaint('/left', [195, 75, 66], true);
+    await expectPaint('/right', [54, 178, 84], true);
     await expect.poll(() => clickPage('/right')).toBeGreaterThan(0);
     await expect(menu()).toHaveAttribute('aria-expanded', 'false');
     await expect(exit()).toHaveAccessibleName('Exit split view (right pane focused)');
