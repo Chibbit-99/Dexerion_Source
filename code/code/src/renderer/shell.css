@@ -441,7 +441,8 @@ body.vertical #tabs.drop-end { box-shadow:inset 0 -2px 0 var(--accent); }
 
 /* group editor popover */
 #gedit {
-  position:fixed; z-index:200; width:238px; padding:12px;
+  position:absolute; z-index:200; inset-inline:8px; max-height:calc(100% - 16px);
+  overflow-y:auto; padding:12px; -webkit-app-region:no-drag;
   border-radius:var(--r-lg);
   background:color-mix(in srgb,var(--bg2) 92%,transparent);
   backdrop-filter:blur(24px) saturate(1.25);
@@ -453,8 +454,9 @@ body.vertical #tabs.drop-end { box-shadow:inset 0 -2px 0 var(--accent); }
    fill:both/forwards that holds opacity:0 forever and hides the whole menu.
    Transform-only keyframes degrade to a harmless 6px offset if that happens. */
 @keyframes pop { from { transform:translateY(-6px) scale(.98); } to { transform:none; } }
+#tabstrip:not(.rail-open) #gedit { display:none; }
 #gedit input { width:100%; margin-bottom:10px; }
-.gsw { display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px; }
+.gsw { display:grid; grid-template-columns:repeat(5, auto); justify-content:space-between; gap:6px; margin-bottom:10px; }
 .gswb {
   width:20px; height:20px; border-radius:50%;
   border:2px solid transparent; cursor:pointer; padding:0;
@@ -475,6 +477,7 @@ body.vertical #tabs.drop-end { box-shadow:inset 0 -2px 0 var(--accent); }
 /* ---------- vertical tabs ---------- */
 body.vertical { display:flex; }
 body.vertical #tabstrip {
+  position:relative;
   flex-direction:column; align-items:stretch;
   width:204px; min-width:204px; height:100vh; padding:8px 7px;
   background:var(--bg2); border-right:1px solid var(--hair);
@@ -613,7 +616,129 @@ body.vertical .gchip { width:100%; margin:3px 0; }
 body.vertical #newtab-btn { width:100%; height:28px; margin:5px 0 0; flex:none; }
 body.vertical #mid { flex:1; display:flex; flex-direction:column; min-width:0; }
 
-#ai-btn:hover { color:var(--accent); background:var(--hover); border-color:var(--hair); }
+/* The address is the persistent field. Adjacent actions retain separate
+   32px hit targets and their native popup anchors. */
+:root:not([data-skin]) #toolbar button { border-radius: 4px; }
+:root:not([data-skin]) #omnibox {
+  height: 34px;
+  border-radius: 5px;
+  padding-inline: 12px;
+  font-family: var(--font);
+  font-size: 13px;
+  background: var(--bg);
+  box-shadow: none;
+}
+:root:not([data-skin])[data-theme="dark"] #omnibox { background: #0b0b0b; }
+:root:not([data-skin]) #omnibox:focus {
+  outline: 2px solid var(--index-focus);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+:root:not([data-skin]) #omnibox::placeholder,
+:root:not([data-skin]) #bookmarkbar a { color: var(--fg2); }
+:root:not([data-skin]) #menu-btn.open { color: var(--fg); }
+:root:not([data-skin]) #dmenu,
+:root:not([data-skin]) #gedit {
+  background: var(--surface);
+  backdrop-filter: none;
+  border-color: var(--hair2);
+  border-radius: 6px;
+}
+:root:not([data-skin]) #dmenu .mitem { animation: none; border-radius: 3px; }
+:root:not([data-skin]) #dmenu .mlabel {
+  color: var(--fg2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .025em;
+  text-transform: none;
+}
+:root:not([data-skin]) #dmenu kbd {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg2);
+}
+:root:not([data-skin]) #dmenu .mfoot,
+:root:not([data-skin]) #dmenu .about-link { color: var(--fg2); }
+
+/* Dark chrome: the address is the main surface. Adjacent controls retain
+   their dimensions, order, anchors and state colours. */
+:root[data-theme="dark"]:not([data-skin]) #omnibox {
+  background: var(--hover);
+  border-color: var(--hair2);
+}
+:root[data-theme="dark"]:not([data-skin]) #omnibox:focus {
+  outline-offset: -2px;
+  border-color: var(--hair2);
+}
+:root[data-theme="dark"]:not([data-skin]) #account-av {
+  background: var(--hover);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--hair2);
+}
+:root[data-theme="dark"]:not([data-skin]) #bookmarkbar { background: var(--bg2); }
+
+/* The command menu uses available height before it needs to scroll.
+   Keep the existing menu items, click path and presentation above the page. */
+:root[data-theme="dark"]:not([data-skin]) body.vertical #dmenu {
+  width: min(300px, calc(100vw - 24px));
+  max-height: calc(100dvh - 68px);
+  scroll-padding-block: 6px;
+  scrollbar-width: thin;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.34);
+}
+:root[data-theme="dark"]:not([data-skin]) #dmenu .mitem .tx {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root[data-theme="dark"]:not([data-skin]) #dmenu kbd {
+  flex: none;
+  white-space: nowrap;
+}
+
+:root:not([data-skin]) #gedit input { background: var(--bg); color: var(--fg); }
+:root:not([data-skin]) #gedit .gswb,
+:root:not([data-skin]) #ai-sidebar .ai-paper-dot { border-radius: 4px; }
+:root:not([data-skin]) #gedit .gswb:hover,
+:root:not([data-skin]) #ai-sidebar .ai-paper-dot:hover { transform: none; outline: 1px solid var(--fg2); }
+:root:not([data-skin]) #gedit .gswb.on,
+:root:not([data-skin]) #ai-sidebar .ai-paper-dot.sel {
+  border: 2px solid var(--bg2);
+  box-shadow: 0 0 0 2px var(--fg);
+}
+:root:not([data-skin]) :is(#toolbar, #tabs, #rail-timer, #rail-tasks, #dmenu, #gedit) :focus-visible {
+  outline: 2px solid var(--index-focus);
+  outline-offset: -2px;
+}
+:root:not([data-skin]) #tabstrip .gchip.drop,
+:root:not([data-skin]) #tabstrip .tab.drop-group {
+  outline: 2px dashed var(--index-focus);
+  outline-offset: -3px;
+}
+:root:not([data-skin]) #tabstrip .tab.drop-before { box-shadow: inset 0 2px var(--index-focus); }
+:root:not([data-skin]) #tabstrip .tab.drop-after,
+:root:not([data-skin]) #tabs.drop-end { box-shadow: inset 0 -2px var(--index-focus); }
+@media (forced-colors: active) {
+  :root:not([data-skin]) #tabstrip .tab.active { outline: 1px solid Highlight; outline-offset: -1px; }
+  :root:not([data-skin]) #tabstrip .tab.active::after { background: Highlight; forced-color-adjust: none; }
+  :root:not([data-skin]) #tabstrip .tab.grouped::before { background: CanvasText; forced-color-adjust: none; }
+  :root:not([data-skin]) #tabstrip .tab.drop-before { border-top: 2px solid Highlight; }
+  :root:not([data-skin]) #tabstrip .tab.drop-after { border-bottom: 2px solid Highlight; }
+}
+
+
+/* Upstream state accents, inside the fork's existing rail geometry. */
+:root:not([data-skin]) {
+  --index-selected: color-mix(in srgb, var(--fg) 13%, var(--bg2));
+  --index-focus: color-mix(in srgb, var(--fg) 78%, var(--accent));
+}
+:root:not([data-skin]) body.vertical .tab.active { color: var(--fg); background: var(--index-selected); }
+:root:not([data-skin]) body.vertical .tab.active::after { background: var(--accent); pointer-events: none; }
+:root:not([data-skin]) .tab .x:focus-visible { opacity: 1; }
+#newtab-btn .newtab-label { display: none; }
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #newtab-btn { gap: 7px; }
+:root:not([data-skin]) body.vertical #tabstrip.rail-open #newtab-btn .newtab-label { display: inline; }
+
+#toolbar #ai-btn:is(:hover,:active) { background:transparent; border-color:transparent; }
 #ai-sidebar[hidden] { display:none !important; }
 #ai-sidebar {
   position:fixed; z-index:40; top:var(--chrome-h,86px); right:0; bottom:0; width:var(--ai-w,480px);
@@ -712,7 +837,6 @@ body.vertical #mid { flex:1; display:flex; flex-direction:column; min-width:0; }
   font:500 12px var(--font); cursor:pointer;
 }
 .ai-overflow-item:hover, .ai-overflow-item:focus-visible { background:var(--hover); }
-.ai-empty-mark img.ai-logo-img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .ai-setup { margin:0 12px 10px; padding:10px; border:1px solid var(--hair2); border-radius:8px; background:var(--surface); position:relative; z-index:1; flex:none; }
 .ai-setup[hidden] { display:none; }
 .ai-setup b, .ai-setup span { display:block; }
@@ -753,7 +877,6 @@ body.vertical #mid { flex:1; display:flex; flex-direction:column; min-width:0; }
 .ai-row-btn.danger:hover { color:var(--err); background:color-mix(in srgb,var(--err) 12%,transparent); }
 .ai-empty { margin:auto 0; padding:26px 12px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:10px; color:var(--muted); }
 .ai-empty[hidden] { display:none; }
-.ai-empty-mark { width:44px; height:44px; border-radius:12px; background:var(--surface); color:var(--fg); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:18px; margin-bottom:4px; border:1px solid var(--hair); position:relative; overflow:hidden; }
 .ai-empty-title { font-size:18px; font-weight:600; letter-spacing:-.01em; color:var(--fg); margin:0; }
 .ai-empty-sub { font-size:12.5px; max-width:30ch; line-height:1.5; margin:0; color:var(--fg2); }
 .ai-empty-hint { color:var(--muted); font-size:11px; margin:8px 0 0; }
@@ -941,7 +1064,6 @@ table.md-table { width:100%; margin:8px 0 10px; border-collapse:collapse; font-s
 #ai-sidebar .ai-ask { border-radius:6px; }
 #ai-sidebar .ai-suggest button, #ai-sidebar .ai-suggestions button { border-radius:6px; }
 #ai-sidebar .ai-setup { border-radius:6px; }
-#ai-sidebar .ai-empty-mark { border-radius:12px; }
 #ai-sidebar .ai-icon-btn { border-radius:6px; }
 #ai-sidebar .ai-send { border-radius:6px; }
 #ai-sidebar .ai-ctx-body { border-radius:5px; }
@@ -952,7 +1074,6 @@ table.md-table { width:100%; margin:8px 0 10px; border-collapse:collapse; font-s
 #ai-sidebar[data-ai-layout="b"] .ai-chat-row,
 #ai-sidebar[data-ai-layout="b"] .ai-suggest button,
 #ai-sidebar[data-ai-layout="b"] .ai-suggestions button { border-radius:8px; }
-#ai-sidebar[data-ai-layout="b"] .ai-empty-mark { border-radius:12px; }
 /* ================= Theme A · Minimalist =================
    Quiet monochrome restraint: flat surfaces, hairlines, small radii,
    tight grotesque type. The accent appears only where it means something. */
@@ -965,7 +1086,6 @@ table.md-table { width:100%; margin:8px 0 10px; border-collapse:collapse; font-s
 #ai-sidebar[data-ai-layout="a"] .ai-chat-row,
 #ai-sidebar[data-ai-layout="a"] .ai-suggest button,
 #ai-sidebar[data-ai-layout="a"] .ai-suggestions button { border-radius:6px; }
-#ai-sidebar[data-ai-layout="a"] .ai-empty-mark { border-radius:10px; }
 #ai-sidebar[data-ai-layout="a"] .ai-taskbar-title { font-size:12.5px; letter-spacing:-.01em; }
 #ai-sidebar[data-ai-layout="a"] .ai-message .text { font-size:13px; }
 #ai-sidebar[data-ai-layout="a"] .ai-msg-meta,
@@ -986,7 +1106,6 @@ table.md-table { width:100%; margin:8px 0 10px; border-collapse:collapse; font-s
 #ai-sidebar[data-ai-layout="b"] .ai-chat-row,
 #ai-sidebar[data-ai-layout="b"] .ai-suggest button,
 #ai-sidebar[data-ai-layout="b"] .ai-suggestions button { border-radius:14px; }
-#ai-sidebar[data-ai-layout="b"] .ai-empty-mark { border-radius:18px; box-shadow:0 10px 30px -12px var(--accent); }
 #ai-sidebar[data-ai-layout="b"] .ai-send { border-radius:50%; width:34px; height:34px; box-shadow:0 6px 18px -8px var(--accent); }
 #ai-sidebar[data-ai-layout="b"] .ai-runbar { box-shadow:0 8px 24px -12px var(--accent); border-color:color-mix(in srgb,var(--accent) 40%,transparent); }
 #ai-sidebar[data-ai-layout="b"] .ai-message.user .text { background:color-mix(in srgb,var(--accent) 22%,var(--surface)); }
@@ -1398,6 +1517,7 @@ body.vertical #tabstrip.rail-open.show-tasks #rail-mini {
 body.vertical #tabstrip.rail-open.show-tasks #rail-tasks { flex:0 0 50%; max-height:none; }
 body.vertical #tabstrip.rail-open.show-tasks #tasks-mini { display:none; }
 
+
 /* ============================================================================
    Video fullscreen (body.html-fs)
    ----------------------------------------------------------------------------
@@ -1448,13 +1568,8 @@ body.html-fs #inspector { display:none !important; }
 .ais-brand b { font-size:12.5px; font-weight:600; letter-spacing:.01em; white-space:nowrap; }
 .ais-mark {
   width:26px; height:26px; flex:none; display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid color-mix(in srgb,var(--accent) 30%, transparent);
-  border-radius:8px; color:var(--accent);
-  background:color-mix(in srgb,var(--accent) 10%, transparent);
 }
-.ais-mark svg { width:15px; height:15px; }
-.ais-mark.sm { width:24px; height:24px; border-radius:7px; }
-.ais-mark.sm svg { width:13px; height:13px; }
+.ais-mark.sm { width:24px; height:24px; }
 .ais-top-actions { display:flex; align-items:center; gap:8px; }
 .ais-modes { display:flex; gap:2px; padding:3px; border:1px solid rgba(255,255,255,.10); border-radius:10px; background:rgba(255,255,255,.03); }
 .ais-mode {
@@ -1484,11 +1599,7 @@ body.html-fs #inspector { display:none !important; }
 #ais:not(.hero) .ais-hero { display:none; }
 .ais-hero-mark {
   width:54px; height:54px; display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid color-mix(in srgb,var(--accent) 32%, transparent); border-radius:16px;
-  color:var(--accent); background:color-mix(in srgb,var(--accent) 9%, transparent);
-  box-shadow:0 18px 50px -24px color-mix(in srgb,var(--accent) 45%, transparent);
 }
-.ais-hero-mark svg { width:26px; height:26px; }
 .ais-hero h1 { margin:18px 0 8px; font-family:var(--font-display); font-size:34px; font-weight:500; letter-spacing:-.01em; color:#f7f4ee; }
 .ais-hero p { margin:0 auto; max-width:520px; color:#8f8a80; font-size:13.5px; line-height:1.6; }
 .ais-msgs { max-width:860px; margin:0 auto; padding:26px 0 14px; display:flex; flex-direction:column; gap:16px; }
@@ -1592,10 +1703,7 @@ body.html-fs #inspector { display:none !important; }
 .ais-msg.model .who {
   position:absolute; left:0; top:0; width:24px; height:24px;
   display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid color-mix(in srgb,var(--accent) 30%, transparent); border-radius:7px;
-  color:var(--accent); background:color-mix(in srgb,var(--accent) 9%, transparent);
 }
-.ais-msg.model .who svg { width:13px; height:13px; }
 .ais-msg.model .text { min-width:0; color:#d9d4cb; font-size:13.5px; line-height:1.65; overflow-wrap:break-word; position:relative; }
 .ais-msg.model .text:empty { min-height:18px; }
 .ais-msg.model .text .md-p { margin:0 0 10px; }
@@ -1780,21 +1888,19 @@ body.ais-open { overflow:hidden; }
 .ai-message.model .who { margin-left:44px; } /* room for avatar */
 .ai-message.user .who { margin-right:44px; text-align:right; }
 
-/* Avatar — user = letter/disc, model = Dex mark */
+/* Chat avatars share their artwork with quoted replies. */
 .ai-message-avatar {
   width:30px; height:30px; border-radius:8px; flex:none; display:inline-flex;
   align-items:center; justify-content:center; font:700 12px var(--font-mono);
   color:#fff; overflow:hidden;
 }
 .ai-message.model .ai-message-avatar {
-  background:linear-gradient(150deg,var(--accent),color-mix(in srgb,var(--accent) 40%,var(--paper-ink)));
   margin-right:8px;
 }
 .ai-message.user .ai-message-avatar {
-  background:var(--surface); border:1px solid var(--hair2);
-  color:var(--fg); margin-left:8px;
+  margin-left:8px;
 }
-.ai-message-avatar svg { width:16px; height:16px; display:block; }
+
 
 .ai-message .text {
   max-width:94%; color:var(--fg2); font-size:13.5px; line-height:1.6;
@@ -1890,9 +1996,19 @@ body.ais-open { overflow:hidden; }
 .ai-msg-reply .ai-msg-reply-text { overflow:hidden; text-overflow:ellipsis; white-space:pre-wrap; max-width:60ch; color:var(--fg2); }
 .ai-msg-reply .ai-msg-reply-avatar {
   width:20px; height:20px; border-radius:5px; flex:none; font:700 9px var(--font-mono);
-  background:var(--surface); border:1px solid var(--hair2); color:var(--fg);
+  border:1px solid transparent;
   display:inline-flex; align-items:center; justify-content:center;
 }
+
+.ai-message .user-avatar {
+  border:0; border-radius:50%; background:var(--accent);
+}
+.ai-message :is(.ai-message-avatar,.ai-msg-reply-avatar) img {
+  display:block; width:80%; height:auto; object-fit:contain;
+}
+.ai-message .user-avatar img { width:100%; }
+.ai-message img[src$="dexi-face.png"],
+#ais :is(.ais-brand,.ais-hero-mark,.who) img { object-fit:contain; image-rendering:pixelated; }
 
 /* Meta row (usage, reactions, time, actions) */
 .ai-msg-meta {
@@ -1926,8 +2042,6 @@ body.ais-open { overflow:hidden; }
 /* Empty state */
 .ai-empty { margin:auto 0; padding:26px 12px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:10px; color:var(--muted); }
 .ai-empty[hidden] { display:none; }
-.ai-empty-mark { width:44px; height:44px; border-radius:12px; background:var(--surface); color:var(--fg); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:18px; margin-bottom:4px; border:1px solid var(--hair); position:relative; overflow:hidden; }
-.ai-empty-mark img.ai-logo-img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .ai-empty-title { font-size:18px; font-weight:600; letter-spacing:-.01em; color:var(--fg); margin:0; }
 .ai-empty-sub { font-size:12.5px; max-width:30ch; line-height:1.5; margin:0; color:var(--fg2); }
 .ai-empty-hint { color:var(--muted); font-size:11px; margin:8px 0 0; }
@@ -2281,3 +2395,177 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
 #page-find-query { width:min(29vw,230px); color:inherit; background:var(--bg); border:1px solid var(--hair2); border-radius:5px; padding:3px 5px; }
 #page-find-count { font-size:11px; white-space:nowrap; }
 #page-find button { color:inherit; background:none; border:1px solid var(--hair2); border-radius:5px; cursor:pointer; }
+
+/* The idle pose replaces the empty-thread illustration within its existing footprint. */
+.dexi-idle { object-fit: contain; margin-bottom: 4px; flex: none; }
+
+/* Default dark assistant surfaces: one boundary for the composer, a ruled
+   prompt list, and a quiet search canvas. Paint only: the default controls,
+   visibility rules, scroll geometry, and alternate layouts stay owned above. */
+:where(:root:not([data-skin]):not([data-theme="light"])) :is(#ai-sidebar[data-ai-layout="a"], #ais) {
+  --assistant-key: color-mix(in srgb, var(--fg) 56%, var(--accent));
+  --assistant-rule: var(--hair);
+  --assistant-subtle: var(--fg2);
+  --assistant-raised: color-mix(in srgb, var(--fg) 5%, var(--bg2));
+  --assistant-action: color-mix(in srgb, var(--accent) 39%, var(--bg2));
+}
+
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] {
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-taskbar {
+  background: var(--bg2);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] :is(.ai-taskbar-new, .ai-attach-btn) {
+  color: var(--assistant-subtle);
+  border-radius: 4px;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-taskbar-new[aria-pressed="true"] {
+  color: var(--assistant-key);
+  border-color: var(--assistant-key);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-suggestions button {
+  border-color: transparent;
+  border-bottom-color: var(--assistant-rule);
+  border-radius: 3px;
+  color: var(--fg);
+  background: transparent;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-suggestions button:is(:hover,:focus-visible) {
+  background: var(--hover);
+  border-color: var(--assistant-rule);
+}
+/* Keep the conversation just as readable once the first prompt is sent. */
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] :is(.ai-message.user,.ai-message.model) .text {
+  border-color: var(--assistant-rule);
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-message.user .text {
+  background: var(--assistant-raised);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-message.model .text {
+  color: var(--fg);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-composer {
+  border-color: var(--hair2);
+  background: var(--assistant-raised);
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-composer:focus-within {
+  border-color: var(--assistant-key);
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] textarea.ai-prompt:is(:focus,:hover) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] textarea.ai-prompt {
+  border-color: transparent;
+  background: transparent;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] textarea.ai-prompt::placeholder {
+  color: var(--assistant-subtle);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] :is(#ai-model-select, #ai-effort-select) {
+  color: var(--assistant-subtle);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-send {
+  border-radius: 5px;
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-send:not(.is-stop) {
+  background: var(--assistant-action);
+  color: var(--fg);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ai-sidebar[data-ai-layout="a"] .ai-send:hover:not(:disabled) {
+  transform: none;
+}
+
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais {
+  background: var(--bg2);
+  color: var(--fg);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-top {
+  box-shadow: inset 0 -1px var(--assistant-rule);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-aura {
+  background: none;
+  animation: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-msg.user .bubble {
+  border-color: var(--assistant-rule);
+  border-radius: 5px;
+  color: var(--fg);
+  background: var(--assistant-raised);
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-composer,.ais-connect,.ais-suggest,.ais-modes,.ais-icon) {
+  border-color: var(--hair2);
+  border-radius: 6px;
+  background: var(--assistant-raised);
+  box-shadow: none;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-composer:focus-within {
+  border-color: var(--assistant-key);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-hero h1,.ais-input-row textarea,.ais-msg.model .text,.ais-msg.model .text .md-h,.ais-source .t) {
+  color: var(--fg);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-hero p,.ais-connect p,.ais-connect small,.ais-source .d,.ais-hint,.ais-work-detail,.ais-step-detail,.ais-actions summary,.ais-adapt summary,.ais-sources h4,.ais-mode,.ais-diff) {
+  color: var(--assistant-subtle);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-input-row textarea::placeholder {
+  color: var(--assistant-subtle);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-source .n,.ais-source:hover .t,.ais-msg.model .text a,.ais-step-ico,.ais-suggest .row.sel .mark) {
+  color: var(--assistant-key);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-mode.on,.ais-diff.on,.ais-suggest .row.sel) {
+  border-color: transparent;
+  border-radius: 4px;
+  color: var(--fg);
+  background: var(--hover);
+  box-shadow: inset 0 -2px var(--assistant-key);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-mode:hover,.ais-diff:hover,.ais-icon:hover) {
+  color: var(--fg);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-send,.ais-connect-row button) {
+  border-color: var(--assistant-key);
+  border-radius: 5px;
+  color: var(--fg);
+  background: var(--assistant-action);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-send:hover,.ais-connect-row button:hover):not(:disabled) {
+  background: color-mix(in srgb, var(--assistant-action) 90%, var(--fg));
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-to-report {
+  border-radius: 5px;
+  background: var(--assistant-raised);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais .ais-to-report:hover:not(:disabled) {
+  border-color: var(--assistant-key);
+  background: var(--hover);
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(button,summary,a,input,textarea):focus-visible {
+  outline: 2px solid var(--assistant-key);
+  outline-offset: 1px;
+}
+:where(:root:not([data-skin]):not([data-theme="light"])) #ais textarea:focus-visible {
+  outline: none; /* The containing composer owns the visible focus rule. */
+}
+
+@media (forced-colors: active) {
+  :where(:root:not([data-skin]):not([data-theme="light"])) :is(#ai-sidebar[data-ai-layout="a"],#ais) {
+    --assistant-key: Highlight;
+  }
+  :where(:root:not([data-skin]):not([data-theme="light"])) :is(#ai-sidebar[data-ai-layout="a"] .ai-composer, #ais .ais-composer):focus-within {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+  :where(:root:not([data-skin]):not([data-theme="light"])) #ais :is(.ais-mode.on,.ais-diff.on,.ais-suggest .row.sel) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}

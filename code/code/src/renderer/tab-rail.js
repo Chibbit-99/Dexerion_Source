@@ -61,11 +61,11 @@
     const pin = doc.getElementById('rail-pin');
     const settingsButton = doc.getElementById('rail-settings-btn');
     const storageKey = 'dexerion.tabSidebar.v1';
-    let prefs = defaults, lastUnpinned = 'auto', policyOpen = false, toolPopup = false;
+    let prefs = defaults, lastUnpinned = 'auto', policyOpen = false, toolPopup = false, groupEditor = false;
     let motion = null;
     const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
     function applyWidth() {
-      const open = policyOpen || toolPopup;
+      const open = policyOpen || toolPopup || groupEditor;
       rail.classList.toggle('rail-open', open);
       rail.classList.toggle('rail-collapsed', !open);
       reportWidth();
@@ -82,7 +82,7 @@
       const wasAnimating = Boolean(motion);
       stopMotion();
       policyOpen = open;
-      if (wasOpen === open || !prefs.railAnimate || prefs.railMode !== 'auto' || toolPopup || reduced.matches || typeof rail.animate !== 'function') {
+      if (wasOpen === open || !prefs.railAnimate || prefs.railMode !== 'auto' || toolPopup || groupEditor || reduced.matches || typeof rail.animate !== 'function') {
         applyWidth();
         return;
       }
@@ -159,6 +159,11 @@
     return { isExpanded: () => policyOpen, read: () => ({ ...prefs }), apply: save, setToolPopup(open) {
       if (toolPopup === open) return;
       toolPopup = open;
+      stopMotion();
+      applyWidth();
+    }, setGroupEditor(open) {
+      if (groupEditor === open) return;
+      groupEditor = open;
       stopMotion();
       applyWidth();
     } };

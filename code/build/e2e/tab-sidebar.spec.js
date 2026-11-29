@@ -126,3 +126,57 @@ test('optional auto-expand animation runs only without reduced motion', async ()
     fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
   }
 });
+
+test('group options stay inside the rail and leave Compact preference unchanged', async () => {
+  const run = await launchDexerion({ attempts: 1 });
+  const { app, win } = run;
+  const rail = win.locator('#tabstrip');
+  const settings = sidebarSettings(run);
+  try {
+    await settings.open();
+    await settings.set('Sidebar mode', 'compact');
+    await settings.close();
+    await expect(rail).toHaveClass(/rail-collapsed/);
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html')).setContentSize(650, 440);
+    });
+    const grouped = await win.evaluate(async () => {
+      const a = await window.dexerion.invoke('dex:new-tab', 'about:blank', false);
+      const b = await window.dexerion.invoke('dex:new-tab', 'about:blank', false);
+      return window.dexerion.invoke('dex:tab-group', a, b);
+    });
+    expect(grouped).toBe(true);
+    const chip = rail.locator('.gchip').first();
+    const options = rail.getByRole('group', { name: 'Tab group options' });
+    const name = options.getByRole('textbox', { name: 'Group name' });
+    const errors = [];
+    win.on('pageerror', error => errors.push(String(error.message || error)));
+    await chip.click({ button: 'right' });
+    try {
+      await expect(rail).toHaveClass(/rail-open/);
+      await expect(name).toBeFocused();
+    } catch (error) {
+      error.message += '\nGroup editor runtime errors: ' + JSON.stringify(errors);
+      throw error;
+    }
+    const [panel, side] = await Promise.all([options.boundingBox(), rail.boundingBox()]);
+    expect(panel.x).toBeGreaterThanOrEqual(side.x);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(side.x + side.width);
+    expect(panel.y + panel.height).toBeLessThanOrEqual(side.y + side.height);
+    await name.fill('Discard this edit');
+    await name.press('Escape');
+    await expect(options).toBeHidden();
+    await expect(rail).toHaveClass(/rail-collapsed/);
+    await expect(chip).not.toContainText('Discard this edit');
+    await chip.press('Shift+F10');
+    await name.fill('Research');
+    await name.press('Enter');
+    await expect(chip).toContainText('Research');
+    await expect(options).toBeHidden();
+    await expect(rail).toHaveClass(/rail-collapsed/);
+    expect(await win.evaluate(() => window.DexSidebarRailSettings.read().railMode)).toBe('compact');
+  } finally {
+    await run.app.close();
+    fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  }
+});

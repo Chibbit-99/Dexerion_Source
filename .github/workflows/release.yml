@@ -1,14 +1,22 @@
 name: Build installers and optionally publish
 
-# Packaging PRs produce test artifacts. Only explicit manual opt-in can publish.
+# Packaging PRs and relevant main updates produce test artifacts. Only explicit manual opt-in can publish.
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/packaging/**'
+      - 'code/build/package*.json'
+      - 'code/build/electron-builder.json'
+      - 'code/build/installer/**'
+      - 'code/code/**'
   pull_request:
     paths:
       - '.github/workflows/release.yml'
       - '.github/packaging/**'
       - 'code/build/electron-builder.json'
-      - 'code/build/package.json'
-      - 'code/build/package-lock.json'
+      - 'code/build/package*.json'
       - 'code/build/installer/**'
       - 'code/build/e2e/app.js'
       - 'code/build/e2e/appimage-smoke.spec.js'
@@ -82,7 +90,7 @@ jobs:
         id: version
         shell: bash
         env:
-          REQUESTED_VERSION: ${{ github.event_name == 'pull_request' && '1.0.0-ci' || inputs.version }}
+          REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '1.0.0-ci' }}
           PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -179,7 +187,7 @@ jobs:
           path: code/build/dist/Main_Exe_Dexerion.exe
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 14
       - name: Upload Linux packages
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -190,7 +198,7 @@ jobs:
             code/build/dist/*.deb
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 14
 
       - name: Inventory packages
         run: node ../../.github/packaging/inventory.cjs dist
