@@ -27,11 +27,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 36ad8b5b41efbf0b31ed6b6bda9b611a99a4655a
           path: candidate
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 716a4529b601f26f81b91448c74f0707c5fe46a5
+          ref: c93a7904d10f7c3d3cc03e24341b62cdbe416ac0
           path: baseline
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -50,14 +55,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test candidate/code/build/scripts/test-resource-startup.cjs
-          node candidate/code/build/scripts/instrument-resource-startup.cjs baseline candidate
+          node --test harness/code/build/scripts/test-resource-startup.cjs
+          node harness/code/build/scripts/instrument-resource-startup.cjs baseline candidate
+          cp harness/code/build/scripts/{bench-resources,instrument-resource-startup}.cjs candidate/code/build/scripts/
           for revision in baseline candidate; do
             echo "::group::Build $revision"
             (
               cd "$revision/code/build"
               npm ci --no-audit --no-fund
-              node ../../../candidate/.github/packaging/config.cjs
+              node ../../../harness/.github/packaging/config.cjs
               npx --no-install electron-builder --${{ matrix.target }} --x64 --config electron-builder.ci.json --publish never
             )
             echo '::endgroup::'
