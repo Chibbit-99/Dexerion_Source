@@ -149,9 +149,16 @@ test('group options stay inside the rail and leave Compact preference unchanged'
     const chip = rail.locator('.gchip').first();
     const options = rail.getByRole('group', { name: 'Tab group options' });
     const name = options.getByRole('textbox', { name: 'Group name' });
+    const errors = [];
+    win.on('pageerror', error => errors.push(String(error.message || error)));
     await chip.click({ button: 'right' });
-    await expect(rail).toHaveClass(/rail-open/);
-    await expect(name).toBeFocused();
+    try {
+      await expect(rail).toHaveClass(/rail-open/);
+      await expect(name).toBeFocused();
+    } catch (error) {
+      error.message += '\nGroup editor runtime errors: ' + JSON.stringify(errors);
+      throw error;
+    }
     const [panel, side] = await Promise.all([options.boundingBox(), rail.boundingBox()]);
     expect(panel.x).toBeGreaterThanOrEqual(side.x);
     expect(panel.x + panel.width).toBeLessThanOrEqual(side.x + side.width);

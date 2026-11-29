@@ -457,7 +457,12 @@ function groupChip(g, s) {
       e.preventDefault(); e.stopPropagation(); openGroupEditor(g);
     }
   };
-  d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openGroupEditor(g); };
+  const groupOptions = e => {
+    e.preventDefault(); e.stopPropagation();
+    if (geditFor !== g.id) openGroupEditor(g);
+  };
+  d.oncontextmenu = groupOptions;
+  d.onpointerup = e => { if (e.button === 2) groupOptions(e); };
   d.ondragover = (e) => {
     if (!e.dataTransfer.types.includes('text/tab') || e.dataTransfer.types.includes('text/tab-pin')) return;
     e.preventDefault(); d.classList.add('drop');
@@ -641,7 +646,7 @@ function openGroupEditor(g) {
     }
   });
   p.addEventListener('focusout', (e) => {
-    if (geditFor === g.id && !p.contains(e.relatedTarget)) commit();
+    if (geditFor === g.id && e.relatedTarget && !p.contains(e.relatedTarget)) commit();
   });
   const sw = document.createElement('div'); sw.className = 'gsw';
   for (const name of Object.keys(G_COLORS)) {
@@ -677,8 +682,11 @@ function openGroupEditor(g) {
   rail.appendChild(p);
   tabRailController.setGroupEditor(true);
   positionGroupEditor();
-  nm.focus({ preventScroll: true });
-  nm.select();
+  requestAnimationFrame(() => {
+    if (!p.isConnected) return;
+    nm.focus({ preventScroll: true });
+    nm.select();
+  });
   document.addEventListener('pointerdown', geditOutside, true);
   tabsEl.addEventListener('scroll', positionGroupEditor);
   rail.addEventListener('dexerion:rail-layout', positionGroupEditor);
