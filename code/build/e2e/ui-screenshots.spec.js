@@ -64,6 +64,8 @@ svg{display:block;width:100%;height:auto;margin:30px 0;border-radius:12px}
     const rail = win.locator('#tabstrip'), railPin = win.locator('#rail-pin');
     if (await railPin.getAttribute('aria-pressed') !== 'true') await railPin.click();
     await expect(rail).toHaveClass(/rail-open/);
+    await expect(win.locator('#window-drag-handle')).toBeVisible();
+    await expect.poll(async () => (await win.locator('#toolbar').boundingBox()).y).toBe(0);
     await win.locator('#omnibox').hover();
     fs.mkdirSync('test-results', { recursive: true });
     const capture = name => execFileSync('import', ['-window', 'root', 'test-results/dexerion-' + name + '.png'], { timeout: 15000 });

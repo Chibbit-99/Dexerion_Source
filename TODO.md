@@ -4,7 +4,7 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 
 ## Hands-on test feedback
 
-- [ ] Verify the Dia-inspired default workspace chrome with a calmer pinned tab rail, warm light and muted dark surfaces, accessible controls, and native split-view corners. Keep the reference screenshot private, original Dexerion branding, optional tools, and existing AI functionality. Check real Windows, Ubuntu and Debian behavior for suggestions, tab restore, split, fullscreen, opt-in tools, and installed packages.
+- [ ] Verify the Dia-inspired default workspace chrome with a calmer pinned tab rail, warm light and muted dark surfaces, accessible controls, native split-view corners, and minimize/maximize/close on the address row with no separate title strip. Keep the reference screenshot private, original Dexerion branding, optional tools, and existing AI functionality. Check real Windows, Ubuntu and Debian behavior for suggestions, tab restore, split, fullscreen, opt-in tools, and installed packages.
 
 - [x] Integrate both original upstream Nov 29 commits in [#85](https://github.com/Chibbit-99/Dexerion_Source/pull/85). Verified Windows, Ubuntu and Debian [browser](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46228569421), [sidebar including Compact group editing](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46228569376), and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46228569381). Kept opt-in tools, profile credential protections and manual-only releases.
 

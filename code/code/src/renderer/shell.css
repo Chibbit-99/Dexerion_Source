@@ -120,34 +120,46 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   }
 }
 
-/* Electron reserves the caption controls on whichever side is native to
-   this desktop. Only its control-free rectangle becomes a drag target. */
+/* The native Window Controls Overlay occupies one end (sometimes both)
+   of the first toolbar row. Chromium's safe bounds are viewport-relative;
+   the sidebar width is measured by reportChrome, not a fixed guess. */
 :root {
-  --window-titlebar-height:0px;
-  --window-titlebar-bg:#171717;
-  --window-titlebar-fg:#f2f2f2;
+  --window-caption-height:0px;
+  --window-caption-x:0px;
+  --window-caption-width:100vw;
+  --window-caption-right:0px;
 }
-:root[data-theme="light"] { --window-titlebar-bg:#f9f9f9; --window-titlebar-fg:#111111; }
-:root[data-window-overlay] { --window-titlebar-height:env(titlebar-area-height, 32px); }
-body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
-#window-titlebar { display:none; }
-:root[data-window-overlay] body:not(.html-fs) #window-titlebar {
-  display:block; position:fixed; inset:0 0 auto;
-  height:var(--window-titlebar-height); z-index:300;
-  background:var(--window-titlebar-bg); color:var(--window-titlebar-fg);
-  box-shadow:inset 0 -1px var(--hair); pointer-events:none;
+:root[data-window-overlay] {
+  --window-caption-height:env(titlebar-area-height, 52px);
+  --window-caption-x:env(titlebar-area-x, 0px);
+  --window-caption-width:env(titlebar-area-width, 100vw);
+  --window-caption-right:max(0px, calc(100vw - var(--window-caption-x) - var(--window-caption-width)));
 }
-#window-title-drag {
-  margin-left:env(titlebar-area-x, 0px); width:env(titlebar-area-width, 100%);
-  height:100%; display:flex; align-items:center; gap:7px; padding:0 12px;
-  overflow:hidden; user-select:none; -webkit-app-region:drag; pointer-events:auto;
-  font-size:11px; font-weight:600; letter-spacing:.045em;
+/* On a left-caption desktop the rail still occupies its normal width;
+   move its header below native hit areas, not the whole browser toolbar. */
+:root[data-window-caption-left] body.vertical #tabstrip {
+  padding-top:calc(8px + var(--window-caption-height));
 }
-#window-title-drag svg { color:var(--accent); flex:none; }
-:root[data-window-overlay] body.vertical #tabstrip { height:100%; }
-/* Keep positioned shell controls clear of the native caption's hit targets. */
-#ais { margin-top:var(--window-titlebar-height); }
-#page-find, #browser-command-status { margin-top:var(--window-titlebar-height); }
+#toolbar-controls {
+  display:flex; flex:1; align-items:center; min-width:0;
+  height:100%; gap:inherit; -webkit-app-region:no-drag;
+}
+#window-drag-handle { display:none; }
+:root[data-window-overlay] #window-drag-handle {
+  display:block; flex:0 0 clamp(20px, 3vw, 38px); align-self:stretch;
+  -webkit-app-region:drag;
+}
+:root[data-window-overlay] #toolbar-controls {
+  overflow:auto hidden;
+  scrollbar-width:none;
+}
+:root[data-window-overlay] #toolbar-controls::-webkit-scrollbar { display:none; }
+:root[data-window-overlay] #toolbar-controls #omni-wrap { min-width:70px; }
+:root[data-window-overlay] #toolbar-controls :focus-visible { outline-offset:-2px; }
+:root[data-window-overlay] #menu-btn { -webkit-app-region:no-drag; }
+/* An existing full-window surface and toolbar popovers retain safe access
+   to the native caption. Find/status stay over chrome, not over a tab view. */
+#ais { margin-top:var(--window-caption-height); }
 
 /* ---------- tab strip ---------- */
 #tabstrip {
@@ -256,7 +268,8 @@ body:not(.html-fs) { padding-top:var(--window-titlebar-height); }
 
 /* ---------- toolbar ---------- */
 #toolbar {
-  display:flex; align-items:center; gap:3px; height:52px; padding:0 12px;
+  display:flex; align-items:center; gap:3px; height:52px; padding-block:0;
+  --toolbar-inset:12px; padding-inline:var(--toolbar-inset);
   background:var(--bg2);
   border-bottom:1px solid var(--hair);
   box-shadow:inset 0 1px 0 var(--hl);
@@ -2388,9 +2401,9 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
 #command-results button.selected, #command-results button:hover, #command-results button:focus-visible { background:color-mix(in srgb,var(--accent) 17%,transparent); }
 #command-results button span, #command-results button small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #command-dialog small { color:var(--muted); }
-#browser-command-status { position:fixed; top:8px; right:46px; max-width:min(48vw,400px); z-index:290; padding:6px 10px; background:var(--bg2); color:var(--fg); border:1px solid var(--hair2); border-radius:7px; }
+#browser-command-status { position:fixed; top:8px; right:calc(46px + var(--window-caption-right)); max-width:min(48vw,400px); z-index:290; padding:6px 10px; background:var(--bg2); color:var(--fg); border:1px solid var(--hair2); border-radius:7px; }
 #browser-command-status[hidden] { display:none; }
-#page-find { position:fixed; z-index:250; top:5px; right:44px; height:36px; display:flex; align-items:center; gap:5px; padding:3px 5px; background:var(--bg2); border:1px solid var(--hair2); border-radius:7px; }
+#page-find { position:fixed; z-index:250; top:5px; right:calc(44px + var(--window-caption-right)); height:36px; display:flex; align-items:center; gap:5px; padding:3px 5px; background:var(--bg2); border:1px solid var(--hair2); border-radius:7px; }
 #page-find[hidden] { display:none; }
 #page-find-query { width:min(29vw,230px); color:inherit; background:var(--bg); border:1px solid var(--hair2); border-radius:5px; padding:3px 5px; }
 #page-find-count { font-size:11px; white-space:nowrap; }
@@ -2592,7 +2605,8 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
 }
 :root:not([data-skin]) body.vertical:not(.html-fs) #toolbar {
   gap: 4px;
-  padding-inline: 10px;
+  --toolbar-inset:10px;
+  padding-inline:var(--toolbar-inset);
   border: 0;
   border-bottom: 1px solid var(--workspace-rule);
   border-radius: 12px 12px 0 0;
@@ -2646,7 +2660,7 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
   border-bottom-color: var(--workspace-rule);
 }
 @media (max-width: 640px) {
-  :root:not([data-skin]) body.vertical #toolbar { gap: 1px; padding-inline: 4px; }
+  :root:not([data-skin]) body.vertical #toolbar { gap: 1px; --toolbar-inset:4px; padding-inline:var(--toolbar-inset); }
   :root:not([data-skin]) body.vertical #toolbar button:not(#split-exit) { width: 28px; }
   :root:not([data-skin]) body.vertical #toolbar #lock { width: 16px; }
   :root:not([data-skin]) body.vertical #omnibox { padding-inline: 7px; font-size: 12px; }
@@ -2656,4 +2670,14 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
   :root:not([data-skin]) body.vertical #bookmarkbar { border-bottom: 1px solid CanvasText; }
   :root:not([data-skin]) body.vertical #omnibox { border-color: CanvasText; }
   :root:not([data-skin]) body.vertical #omnibox:focus { outline-color: Highlight; }
+}
+
+
+/* Reserve the actual caption bounds without making a second chrome row.
+   Use physical sides: the native geometry describes physical coordinates,
+   even when the content locale or window decorations are right-to-left. */
+:root[data-window-overlay] body.vertical:not(.html-fs) #toolbar {
+  min-height:var(--window-caption-height);
+  padding-left:max(var(--toolbar-inset), calc(var(--window-caption-x) - var(--rail-w, 48px) + 4px));
+  padding-right:max(var(--toolbar-inset), calc(var(--window-caption-right) + 4px));
 }
