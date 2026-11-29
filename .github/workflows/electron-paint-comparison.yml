@@ -26,6 +26,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y openbox xvfb xauth python3 libx11-6
       - run: npm ci --no-audit --no-fund
       - run: npm install --prefix "$RUNNER_TEMP/dex-engine-candidate" --save-exact --no-audit --no-fund electron@44.11.6
+      - name: Materialize both lazily installed Electron binaries
+        run: |
+          node node_modules/electron/install.js
+          node "$RUNNER_TEMP/dex-engine-candidate/node_modules/electron/install.js"
+          test -x node_modules/electron/dist/electron
+          test -x "$RUNNER_TEMP/dex-engine-candidate/node_modules/electron/dist/electron"
       - name: Run overlapping native sibling control in both versions
         shell: bash
         run: |
