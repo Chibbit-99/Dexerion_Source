@@ -7,6 +7,8 @@ on:
       - '.github/workflows/release.yml'
       - '.github/packaging/**'
       - 'code/build/electron-builder.json'
+      - 'code/build/package.json'
+      - 'code/build/package-lock.json'
       - 'code/build/installer/**'
       - 'code/build/e2e/app.js'
       - 'code/build/e2e/appimage-smoke.spec.js'
