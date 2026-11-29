@@ -261,3 +261,37 @@ and 240,080 KiB for the candidate. The wake ranges overlapped: Ubuntu
 discard and wake still work; it is not an improvement claim. The synthetic
 timing advances eligibility rather than waiting for the normal timer, and
 the ready endpoint is not a measured desktop pixel.
+
+## Current fork comparison (November 29)
+
+[Paired CI run 46309341044](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46309341044)
+compared baseline `716a4529b601f26f81b91448c74f0707c5fe46a5` (Electron
+44.4.5) with `932ba18c035f85462bc66dbb4855441ea9bd8fa9` (Electron
+44.11.6), the tested merge of the benchmark-only [PR #93](https://github.com/Chibbit-99/Dexerion_Source/pull/93).
+Its tree matches the final squash merge `e0b47aa62d3211b09ba05d0363d43d60c0893e6f`.
+Each OS ran three alternating pairs with mixed local fixture tabs. Numbers
+include both product and Electron changes, and are not a same-engine
+comparison or a measure of users’ machines.
+
+| Metric | Windows baseline → current | Ubuntu 24.04 baseline → current |
+| --- | ---: | ---: |
+| Fresh profile to first HTTP request (ms) | 1,404 → 1,202 | 240 → 404 |
+| Warm profile to first HTTP request (ms) | 942 → 855 | 233 → 329 |
+| Recent-tab switch (ms) | 36 → 30 | 20 → 21 |
+| Discarded tab back to ready (ms) | 246 → 243 | 132 → 135 |
+| One-tab memory (KiB) | 479,836 → 496,660 | 371,877 → 379,480 |
+| Ten-tab memory (KiB) | 1,662,808 → 1,678,896 | 788,571 → 801,987 |
+| After nine tabs were discarded (KiB) | 497,776 → 508,240 | 403,456 → 409,038 |
+| Unpacked tree (bytes) | 448,399,593 → 449,081,110 | 359,238,491 → 360,157,430 |
+| Installer (bytes) | EXE 130,923,292 → 131,046,773 | DEB 117,076,928 → 117,364,236 |
+| AppImage (bytes) | n/a | 148,242,378 → 148,580,118 |
+| Test-profile size (bytes) | 4,872,467 → 4,873,881 | 2,797,022 → 2,798,502 |
+
+Memory is PSS on Ubuntu and summed working set on Windows; compare only
+within the same OS. Disk figures are per build; timings and memory are
+medians. No installer was published. Fresh Ubuntu dispatch moved from
+185.7 ms to 350.6 ms, with dispatch-to-request effectively unchanged
+(54.4 ms to 52.2 ms). The benchmark shows where to investigate, not which
+feature or runtime change caused it. Compare same-engine pre-UI revision
+`00ceab7faead162434502263911bda8d662651fa` separately and recheck native
+tab painting before advancing dispatch in the product.
