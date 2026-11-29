@@ -1,6 +1,6 @@
 # Dexerion TODO
 
-Goal: add useful scTerra features without increasing startup, memory or install costs unnecessarily. Keep AI and VPN feature work out of scope. Keep existing AI functionality and fix regressions when needed, but do not add new AI features. Work only in the Dexerion fork.
+Goal: add useful scTerra features without increasing startup, memory or install costs unnecessarily. Keep VPN out of scope. Keep existing AI functionality; optional Dexi improvements are a separate workstream with no new background processes or silent page-data sharing. Work only in the Dexerion fork.
 
 ## Hands-on test feedback
 
@@ -105,3 +105,7 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [ ] Add optional in-app updates from the fork’s versioned GitHub Releases. Verify update authenticity and checksums, distinguish stable from prerelease versions, preserve profiles, and support the installed package formats appropriately. Never overwrite the running app from a raw repository checkout.
 
 Use existing dependencies and avoid waking hidden tabs unnecessarily. Keep PRs small and verify the exact commit on both platforms before merging code changes.
+
+## Optional Dexi improvements
+
+- [ ] Verify local Markdown export for a chat through the native save dialog. Export visible in-profile conversation text only, with no model request, private-window export, attachments, or hidden page context.
