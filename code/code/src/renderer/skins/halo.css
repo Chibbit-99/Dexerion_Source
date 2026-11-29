@@ -120,8 +120,8 @@
   height:32px; padding:5px 14px; gap:4px; border-bottom:0;
   background:var(--bg2);
 }
-[data-skin="halo"] #bookmarkbar a { border-radius:999px; padding:5px 12px; }
-[data-skin="halo"] #bookmarkbar a:hover { background:color-mix(in srgb,var(--fg) 8%,transparent); }
+[data-skin="halo"] #bookmarkbar :is(a, button) { border-radius:999px; padding:5px 12px; }
+[data-skin="halo"] #bookmarkbar :is(a, button):hover { background:color-mix(in srgb,var(--fg) 8%,transparent); }
 
 [data-skin="halo"] #dmenu, [data-skin="halo"] #gedit { border-radius:16px; }
 [data-skin="halo"] .mitem { border-radius:10px; }

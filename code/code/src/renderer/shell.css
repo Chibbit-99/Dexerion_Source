@@ -410,14 +410,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background:var(--bg); border-bottom:1px solid var(--hair);
 }
 #bookmarkbar::-webkit-scrollbar { height:0; }
-#bookmarkbar a {
+#bookmarkbar :is(a, button) {
   color:var(--muted); text-decoration:none; padding:4px 9px; cursor:pointer;
-  white-space:nowrap; border-radius:var(--r-sm);
+  flex:none; min-width:0; max-width:min(18rem, 100%);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  border:0; border-radius:var(--r-sm); background:transparent; font:inherit;
   transition:background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 #bookmarkbar .bookmarkbar-folder::before { content:'▸'; margin-inline-end:.35em; color:var(--accent); }
 
-#bookmarkbar a:hover { color:var(--fg); background:var(--hover); }
+#bookmarkbar :is(a, button):is(:hover, [aria-expanded=true]) { color:var(--fg); background:var(--hover); }
+#bookmarkbar :is(a, button):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 
 /* ---------- tab groups ---------- */
 .gchip {
@@ -648,7 +651,7 @@ body.vertical #mid { flex:1; display:flex; flex-direction:column; min-width:0; }
   border-color: var(--accent);
 }
 :root:not([data-skin]) #omnibox::placeholder,
-:root:not([data-skin]) #bookmarkbar a { color: var(--fg2); }
+:root:not([data-skin]) #bookmarkbar :is(a, button) { color: var(--fg2); }
 :root:not([data-skin]) #menu-btn.open { color: var(--fg); }
 :root:not([data-skin]) #dmenu,
 :root:not([data-skin]) #gedit {
@@ -2650,7 +2653,7 @@ textarea.ai-input { height:auto; min-height:78px; resize:vertical; }
   border-bottom: 1px solid var(--workspace-rule);
   box-shadow: none;
 }
-:root:not([data-skin]) body.vertical #bookmarkbar a { border-radius: 7px; }
+:root:not([data-skin]) body.vertical #bookmarkbar :is(a, button) { border-radius: 7px; }
 :root:not([data-skin]) #ai-sidebar {
   background: var(--workspace-bar);
   border-inline-start: 1px solid var(--workspace-rule);

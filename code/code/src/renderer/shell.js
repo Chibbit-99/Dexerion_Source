@@ -721,6 +721,66 @@ function closeGroupEditor(restoreFocus = false) {
   tabRailController?.setGroupEditor(false);
 }
 
+let bookmarkBarKey = '';
+function renderBookmarkBar(s) {
+  const bar = $('#bookmarkbar');
+  bar.style.display = s.bookmarksBar ? 'flex' : 'none';
+  if (!s.bookmarksBar) return;
+  const links = (s.bookmarks?.roots?.bar || []).filter(b => b && !b.tabFolderId);
+  const folders = Array.isArray(s.bookmarks?.tabFolders) ? s.bookmarks.tabFolders : [];
+  const roots = folders.filter(f => f?.root === 'bar' && f.parentId == null && typeof f.id === 'string');
+  // Keep focus and scroll through unrelated tab state updates.
+  const key = JSON.stringify([links.map(b => [b.title, b.url]), roots.map(f => [f.name, f.id])]);
+  if (key === bookmarkBarKey) return;
+  bookmarkBarKey = key;
+  bar.replaceChildren();
+  for (const b of links) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = b.title || b.url;
+    button.title = b.url;
+    button.onclick = () => window.dexerion.invoke('dex:navigate', null, b.url);
+    bar.appendChild(button);
+  }
+  for (const folder of roots) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'bookmarkbar-folder';
+    button.textContent = folder.name || 'Bookmark folder';
+    button.title = button.textContent;
+    button.setAttribute('aria-label', button.textContent);
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    const showMenu = async () => {
+      if (button.getAttribute('aria-expanded') === 'true') return;
+      const rect = button.getBoundingClientRect();
+      const visible = bar.getBoundingClientRect();
+      const x = Math.max(rect.left, visible.left);
+      if (rect.right <= x || x >= visible.right || rect.height === 0) return;
+      button.setAttribute('aria-expanded', 'true');
+      try {
+        await window.dexerion.invoke('dex:bookmark-folder-menu', folder.id, { x, y: visible.bottom });
+      } catch {} finally {
+        button.setAttribute('aria-expanded', 'false');
+      }
+    };
+    button.onclick = showMenu;
+    button.onkeydown = event => {
+      if (event.key !== 'ArrowDown' || event.repeat) return;
+      event.preventDefault();
+      showMenu();
+    };
+    bar.appendChild(button);
+  }
+  if (!links.length && !roots.length) {
+    const manage = document.createElement('a');
+    manage.href = 'dexerion://bookmarks';
+    manage.textContent = 'Manage bookmarks';
+    manage.onclick = e => { e.preventDefault(); window.dexerion.invoke('dex:new-tab', manage.href, false); };
+    bar.appendChild(manage);
+  }
+}
+
 function updateChromeRest(s) {
   const act = s.tabs.find(t => t.id === s.active);
   // Preview windows name their direction in the title bar, so four of them are
@@ -775,40 +835,7 @@ function updateChromeRest(s) {
   }
   $('#account-btn').title = `Signed in as ${an}${s.account && s.account.googleEmail ? ' (' + s.account.googleEmail + ')' : ''} — manage accounts`;
   updateBookmarkStar(act);
-  // When enabled, show the bar even if empty, with a way to find older
-  // bookmarks that were saved to Other bookmarks.
-  const bar = $('#bookmarkbar');
-  const barItems = (s.bookmarks?.roots?.bar || []).filter(b => b && !b.tabFolderId);
-  const folders = Array.isArray(s.bookmarks?.tabFolders) ? s.bookmarks.tabFolders : [];
-  const barFolders = folders.filter(f => f?.root === 'bar' && f.parentId == null && typeof f.id === 'string');
-  bar.style.display = s.bookmarksBar ? 'flex' : 'none';
-  bar.innerHTML = '';
-  // No cap: every bookmark on the bar (it scrolls horizontally when it overflows).
-  for (const b of barItems) {
-    const a = document.createElement('a'); a.textContent = b.title || b.url;
-    a.title = b.url;
-    a.onclick = () => window.dexerion.invoke('dex:navigate', s.active, b.url);
-    bar.appendChild(a);
-  }
-  // A top-level imported toolbar folder opens its branch in the Library.
-  // The toolbar stays bounded to its own row (no native popup window).
-  for (const folder of barFolders) {
-    const a = document.createElement('a');
-    a.className = 'bookmarkbar-folder';
-    a.textContent = folder.name || 'Bookmark folder';
-    a.setAttribute('aria-label', a.textContent);
-    a.href = 'dexerion://bookmarks#folder=' + encodeURIComponent(folder.id);
-    a.title = 'Open this bookmark folder';
-    a.onclick = e => { e.preventDefault(); window.dexerion.invoke('dex:new-tab', a.href, false); };
-    bar.appendChild(a);
-  }
-  if (!barItems.length && !barFolders.length) {
-    const manage = document.createElement('a');
-    manage.href = 'dexerion://bookmarks';
-    manage.textContent = 'Manage bookmarks';
-    manage.onclick = e => { e.preventDefault(); window.dexerion.invoke('dex:new-tab', manage.href, false); };
-    bar.appendChild(manage);
-  }
+  renderBookmarkBar(s);
   // extensions toolbar — real action icons, cached per session
   const eb = $('#extbar'); eb.innerHTML = '';
   window.__extIcons = window.__extIcons || {};
