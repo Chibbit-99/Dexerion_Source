@@ -23,6 +23,7 @@ on:
       - 'code/build/scripts/test-appimage-smoke.sh'
       - 'code/build/e2e/sidebar-tools.spec.js'
       - 'code/build/e2e/dia-tab-rail.spec.js'
+      - 'code/code/src/main/ai-chat-markdown.js'
       - 'code/build/e2e/window-chrome.spec.js'
       - 'code/build/e2e/sidebar-settings.js'
       - 'code/build/e2e/bookmark-bar.spec.js'

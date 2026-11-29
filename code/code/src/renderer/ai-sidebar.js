@@ -3643,8 +3643,30 @@ function sanitizeInput(text) {
   // taskbar keeps its two primary actions without hiding the rest.
   const moreBtn = $('#ai-more');
   const moreMenu = $('#ai-more-menu');
+  const exportChatItem = moreMenu?.querySelector('[data-sheet="chat-export"]');
+  let exportingChat = false;
+  function paintChatExport() {
+    if (exportChatItem) exportChatItem.disabled = busy || exportingChat ||
+      !activeChat?.messages?.some(message => typeof message?.text === 'string' && message.text.trim());
+  }
+  async function saveChatAsMarkdown() {
+    if (busy || exportingChat || !activeChat) return;
+    const chatId = activeChat.id;
+    exportingChat = true;
+    try {
+      const result = await window.dexerion.invoke('dex:ai-chat-export-markdown', chatId);
+      if (result?.ok) hintNote('Chat saved as Markdown.');
+      else if (!result?.canceled) hintNote(result?.error || 'Could not save this chat.');
+    } catch {
+      hintNote('Could not save this chat.');
+    } finally {
+      exportingChat = false;
+      if (!moreMenu.hidden) paintChatExport();
+    }
+  }
   function setMoreMenu(open, restoreFocus) {
     if (!moreBtn || !moreMenu) return;
+    if (open) paintChatExport();
     moreMenu.hidden = !open;
     moreMenu.inert = !open;
     if (open) moreMenu.setAttribute('aria-hidden', 'false');
@@ -3659,11 +3681,11 @@ function sanitizeInput(text) {
       if (ev.key !== 'ArrowDown' && ev.key !== 'Enter' && ev.key !== ' ') return;
       ev.preventDefault();
       setMoreMenu(true);
-      const first = moreMenu.querySelector('.ai-overflow-item');
+      const first = moreMenu.querySelector('.ai-overflow-item:not(:disabled)');
       if (first) first.focus();
     });
     moreMenu.addEventListener('keydown', (ev) => {
-      const items = Array.from(moreMenu.querySelectorAll('.ai-overflow-item'));
+      const items = Array.from(moreMenu.querySelectorAll('.ai-overflow-item:not(:disabled)'));
       if (!items.length) return;
       const i = items.indexOf(document.activeElement);
       if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(i + 1) % items.length].focus(); }
@@ -3672,9 +3694,10 @@ function sanitizeInput(text) {
     });
     moreMenu.addEventListener('click', (ev) => {
       const item = ev.target && ev.target.closest ? ev.target.closest('.ai-overflow-item[data-sheet]') : null;
-      if (!item) return;
+      if (!item || item.disabled || (item.dataset.sheet === 'chat-export' && !ev.isTrusted)) return;
       const actions = {
         'msg-search': openMsgSearch,
+        'chat-export': saveChatAsMarkdown,
         recipes: showRecipesSheet,
         memory: showMemorySheet,
         missions: showMissionsSheet,

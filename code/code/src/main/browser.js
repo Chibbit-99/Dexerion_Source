@@ -5460,6 +5460,53 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!chat) throw new Error('Chat not found.');
     return chat;
   });
+  // An explicit normal-shell action. The renderer supplies a chat ID only:
+  // it never chooses a path or the text this handler writes.
+  ipcMain.handle('dex:ai-chat-export-markdown', async (e, id) => {
+    const st = parityShell(e);
+    if (st.preview || st.private || !st.aiOpen || st.searchOpen ||
+        typeof id !== 'string' || !id || id.length > 120) throw new Error('denied');
+    if (st.aiChatExportPending) return { ok: false, error: 'A save dialog is already open.' };
+    const accountId = st.accountId;
+    const A = accData(accountId);
+    const readChat = () => {
+      const list = aiUiPrefs(A).saveChats !== false ? A.chats : st.aiSessionChats;
+      return Array.isArray(list) ? list.find(chat => chat?.id === id) : null;
+    };
+    const busy = () => st.agentRunId || [...windows.values()].some(w =>
+      w.accountId === accountId && w.aiRequestId && w.aiRequestChatId === id);
+    const chat = readChat();
+    if (!chat) return { ok: false, error: 'Chat not found in this profile.' };
+    if (busy()) return { ok: false, error: 'Wait for this chat to finish before saving.' };
+    const version = chat.updatedAt, messages = chat.messages, turnCount = messages?.length;
+    const frame = e.senderFrame;
+    const transfer = require('./ai-chat-markdown');
+    let prepared;
+    try { prepared = transfer.prepareChatMarkdown(chat); }
+    catch (err) { return { ok: false, error: err.message }; }
+    if (!prepared) return { ok: false, error: 'There is no chat text to save.' };
+
+    st.aiChatExportPending = true;
+    try {
+      const pick = await dialog.showSaveDialog(st.win, {
+        title: 'Save chat as Markdown', defaultPath: prepared.fileName,
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+        properties: ['showOverwriteConfirmation'],
+      });
+      if (pick.canceled || !pick.filePath) return { ok: false, canceled: true };
+      if (windows.get(st.id) !== st || st.win.isDestroyed() || !st.aiOpen || st.searchOpen ||
+          st.accountId !== accountId || !getAccountMeta(accountId) || frame !== st.win.webContents.mainFrame ||
+          readChat() !== chat || chat.updatedAt !== version || chat.messages !== messages || chat.messages?.length !== turnCount || busy()) {
+        return { ok: false, error: 'The chat changed while the save dialog was open. Try again.' };
+      }
+      await transfer.writeChatMarkdown(pick.filePath, prepared.text);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Could not save the chat. Check the destination and try again.' };
+    } finally {
+      st.aiChatExportPending = false;
+    }
+  });
   ipcMain.handle('dex:ai-chat-create', (e, { title } = {}) => {
     const { st, A } = Aof(e);
     const store = chatStore(st, A);
