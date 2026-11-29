@@ -1,6 +1,6 @@
 # Dexerion browser parity
 
-Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/v1.0.2). This is an independent Dexerion implementation. No scTerra code, AI features, or VPN features are included.
+Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-simpledev/scBrowser/tree/v1.0.2). This is an independent Dexerion implementation. No scTerra code is reused. VPN is out of scope. Optional Dexi improvements are tracked separately and are not counted as shipped until verified.
 
 ## Implemented and verified slices
 
@@ -21,13 +21,13 @@ Reference: [scTerra 1.0.2 release and acceptance tests](https://github.com/sc-si
 | Address shortcuts | Settings → Search → Address shortcuts. Add a profile-specific `!docs` to open a saved URL or `!find words` to search a chosen site. Matching suggestions stay local until submitted. No entries are enabled by default, and ordinary typing, URLs, and private windows are unchanged. |
 | Download routing by file type | Settings → Downloads. Add one optional extension and select its folder with the native picker. Unmatched types or unavailable folders use the usual destination. Rules are per account; normal download history is still shared. Private windows still deny downloads. |
 | JSON tree | Open a JSON response normally, then Browser menu → View JSON tree. Fold branches in the current tab, see the unchanged text Chromium was displaying with **Raw**, or return to Chromium’s controls with **Original page**. If Chromium’s built-in Pretty print was enabled, turn it off before opening the tree to inspect the original spellings. Oversized, deeply nested, ambiguous or invalid responses stay as they are. Nothing is re-fetched. |
-| Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source. Reader preferences for size, spacing, width and appearance are saved per account. **System at launch** uses the OS preference at startup. |
+| Text-only Reader View, in the current tab | F9; F9 again or Back returns to the source. Reader preferences for size, spacing, width and appearance are saved per account. **System at launch** uses the OS preference at startup. Settings → Reader appearance can import or export only the current profile’s style choices through a native file dialog. |
 | Per-account reading list, with read/unread filtering | Browser menu → Save to reading list / Reading list |
 | Tracking protection and HTTPS-only browsing, with exact hostname exceptions | Browser menu → Privacy controls; both are opt-in |
 | Block pop-up windows for one site | Browser menu → Privacy controls → Site pop-ups. Applies to the exact scheme, hostname and port of the top-level opener in this profile. Links that normally open a tab, other profiles and private windows keep their existing behavior. Blocking can stop a sign-in window; **Use default** reverses the rule. |
 | Autoplay preferences | Privacy controls → Autoplay, or browser menu → Autoplay for this site. Default and exact-host exceptions hold audible HTML media until interaction on ordinary top-level pages; frames and Web Audio are not covered. |
 | Bookmark all tabs | Ctrl+Shift+D, browser menu, command palette or tab context menu. Saves unique web URLs from the current window into a dated folder in the current account’s Bookmarks. |
-| Bookmark HTML import and export | Bookmarks page; imports and exports nested Netscape HTML folders and toolbar placement, without moving existing bookmarks or adding duplicate URLs. Toolbar folder shortcuts open the folder in the Library. Direct browser-profile import remains separate |
+| Bookmark HTML import and export | Bookmarks page; imports and exports nested Netscape HTML folders and toolbar placement, without moving existing bookmarks or adding duplicate URLs. The bookmarks bar can open native nested folder menus, with a shortcut to manage each folder in the Library. Direct browser-profile import remains separate. |
 | Page zoom, print, fullscreen, and HTML or MHTML save | Browser menu and standard shortcuts |
 | Picture-in-picture for supported top-level videos | Browser menu → Picture-in-picture |
 
@@ -43,7 +43,7 @@ This is not full scTerra parity. Areas still needing implementation or behavior-
 
 - **Windows and tabs:** reusable isolated containers, scheduling, adjustable or persistent split pairs, a horizontal tab strip, recency switching, tab snooze/archive, tab trees, thumbnail hover cards, session navigation-stack restore, and tab search within page text.
 - **Navigation and reading:** shortcut customization, link hints, link previews, installed web apps, reading position, native PDF reader parity, highlights, and page monitoring.
-- **Library and settings:** cleanup of existing bookmark duplicates, native bookmark-folder menus on the toolbar, direct browser-profile import (including history), multiple download routing rules, separate normal-account download history, new-tab widget parity, toolbar customization, settings import/export and reset, encrypted sync, and account/profile behavior parity.
+- **Library and settings:** cleanup of existing bookmark duplicates, direct browser-profile import (including history), multiple download routing rules, separate normal-account download history, new-tab widget parity, toolbar customization, general settings import/export and reset, encrypted sync, and account/profile behavior parity.
 - **Privacy and platform:** tracker statistics by site, cosmetic filtering, Global Privacy Control, popup exceptions beyond blocking separate windows, embedded and Web Audio autoplay, notification and site-data controls, cookie-banner rejection, same-document sign-in saving, native playback controls, two-factor codes, update/rollback UX, release testing and macOS packaging.
 
 The known intermittent black screen that can occur without opening a menu remains tracked in [TODO.md](TODO.md). A passing synthetic test does not identify that cause.
