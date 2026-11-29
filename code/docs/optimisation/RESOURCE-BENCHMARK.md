@@ -295,3 +295,31 @@ medians. No installer was published. Fresh Ubuntu dispatch moved from
 feature or runtime change caused it. Compare same-engine pre-UI revision
 `00ceab7faead162434502263911bda8d662651fa` separately and recheck native
 tab painting before advancing dispatch in the product.
+
+## Same-engine control (November 29)
+
+[Paired CI run 46311539964](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46311539964)
+used the same Electron 44.11.6 and electron-builder 26.15.3 in both
+checkouts. The baseline was `00ceab7faead162434502263911bda8d662651fa`,
+before the latest workspace UI and browser updates; the candidate was
+`b012efcb938009e820c1ee2e220bd2f916690830`, the test merge of [draft #95](https://github.com/Chibbit-99/Dexerion_Source/pull/95).
+Both artifacts were verified by SHA-256 and contained three alternating
+pairs. The draft never changes the default baseline or ships an installer.
+
+| Median | Windows pre-UI → current | Ubuntu 24.04 pre-UI → current |
+| --- | ---: | ---: |
+| Fresh profile to first HTTP request (ms) | 1,150 → 1,190 | 444 → 421 |
+| Warm restart to first HTTP request (ms) | 868 → 883 | 398 → 377 |
+| Recent tab switch (ms) | 36 → 37 | 23 → 23 |
+| One discarded tab back to ready (ms) | 246 → 247 | 156 → 151 |
+| Ten-tab memory (KiB) | 1,669,136 → 1,680,744 | 803,922 → 799,974 |
+| Fresh run dispatch timing from launch (ms) | 618.9 → 668.8 | 382.7 → 362.7 |
+
+The small Windows startup difference is within the observed per-run
+spread (baseline 1,149–1,555 ms, candidate 1,168–1,260 ms). Ubuntu's
+earlier large slowdown relative to pre-parity did not recur as a cost of
+the newer work: both modern revisions launched their first URL after
+the shell was ready, while pre-parity could dispatch it earlier. Compare
+earlier historical revisions before assigning the delay to a specific
+change. These are synthetic loopback measurements, not proof of a fix
+for any native painting issue.
