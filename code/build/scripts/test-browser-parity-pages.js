@@ -186,7 +186,7 @@ it('omnibox protects a draft only while editing the active tab', async () => {
     assert.deepEqual(submissions, []);
     address.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await flush();
-    assert.deepEqual(submissions, [['first', 'fresh query']]);
+    assert.deepEqual(submissions.map(([tab, input, source]) => [tab, input, source?.source]), [['first', 'fresh query', 'omnibox']]);
     first.url = 'https://example.test/results?q=fresh%20query';
     emit('dex:state', state('first'));
     assert.equal(address.value, first.url);

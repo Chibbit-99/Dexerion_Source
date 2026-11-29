@@ -33,7 +33,7 @@ function navigateOmnibox(item, value = omni.value, tabId = S?.active) {
   const input = item ? (item.kind === 'goto' && item.url ? item.url : item.phrase || item.label) : value;
   const source = item?.kind === 'keyword' ? { source: 'keyword', revision: item.revision }
     : !item && typeof input === 'string' && /^\s*![A-Za-z][A-Za-z0-9-]{0,23}(?: |$)/.test(input) ? { source: 'typed' } : null;
-  if (!source) return window.dexerion.invoke('dex:navigate', tabId, input);
+  if (!source) return window.dexerion.invoke('dex:navigate', tabId, input, { source: 'omnibox' });
   return window.dexerion.invoke('dex:navigate', tabId, input, source).then(result => {
     if (result?.error) commandStatus(result.error);
   });
@@ -201,6 +201,7 @@ function updateTabFailure(failure, navigationWaiting) {
   if (!failure) return;
   const message = failure.kind === 'renderer' ? 'This tab stopped unexpectedly.' :
     failure.kind === 'certificate' ? 'Dexerion could not establish a secure connection.' :
+    failure.kind === 'no-document' ? 'This address did not open a page.' :
     'This page could not load.';
   if (label.textContent !== message) label.textContent = message;
 }
