@@ -308,3 +308,55 @@ it('site rules can only deny separate pop-ups at the exact top-level opener orig
     'blob:https://example.com:8443/a', 'dexerion://privacy', null]) assert.equal(blocksSeparatePopup(blocks, 'popup', origin), false);
   assert.equal(blocksSeparatePopup(popupBlockList([]), 'popup', 'https://example.com:8443'), false);
 });
+
+describe('toolbar bookmark folders', () => {
+  const { folderRows, resolveAction } = require('../../code/src/main/bookmark-folder-menu');
+  const fixture = () => ({
+    tabFolders: [
+      { id: 'top', root: 'bar', name: 'Projects' },
+      { id: 'child', parentId: 'top', name: 'Research & More' },
+      { id: 'elsewhere', root: 'other', name: 'Other projects' },
+    ],
+    roots: {
+      bar: [
+        { id: 'valid', title: 'Paper & Draft', tabFolderId: 'child', url: 'https://example.test/q?a=x%2By#part' },
+        { id: 'internal', tabFolderId: 'child', url: 'dexerion://settings' },
+        { id: 'credential', tabFolderId: 'child', url: 'https://u:p@example.test/' },
+      ],
+      other: [{ id: 'other', tabFolderId: 'elsewhere', url: 'https://example.test/' }],
+    },
+  });
+
+  it('only lists ordinary web entries in valid toolbar branches and keeps Library access', () => {
+    const data = fixture();
+    assert.equal(folderRows(data, 'elsewhere'), null);
+    assert.equal(folderRows(data, 'child'), null);
+    assert.equal(folderRows(data, 'missing'), null);
+    const [row, , manage] = folderRows(data, 'top');
+    assert.equal(row.label, 'Research && More');
+    assert.deepEqual(row.submenu.map(r => r.label), ['Paper && Draft', undefined, 'Manage this folder…']);
+    assert.equal(resolveAction(data, 'top', manage.action), 'dexerion://bookmarks#folder=top');
+    const action = row.submenu[0].action;
+    assert.equal(resolveAction(data, 'top', action), data.roots.bar[0].url);
+    data.roots.bar[0].url = 'https://example.test/changed';
+    assert.equal(resolveAction(data, 'top', action), null);
+    data.tabFolders[1].parentId = 'elsewhere';
+    assert.equal(resolveAction(data, 'top', { folder: 'child' }), null);
+  });
+
+  it('bounds huge menus without losing the Library fallback', () => {
+    const data = fixture();
+    for (let f = 0; f < 40; f++) {
+      const id = 'group-' + f;
+      data.tabFolders.push({ id, parentId: 'top', name: id });
+      for (let n = 0; n < 50; n++) {
+        data.roots.bar.push({ id: id + '-' + n, tabFolderId: id, url: `https://example.test/${f}/${n}` });
+      }
+    }
+    const rows = folderRows(data, 'top');
+    const count = tree => tree.reduce((n, row) => n + (row.submenu ? 1 + count(row.submenu) : row.action?.bookmark ? 1 : 0), 0);
+    assert.ok(count(rows) <= 180);
+    assert.equal(rows.at(-1).label, 'More in the Bookmark Library…');
+    assert.equal(rows.find(row => row.label === 'group-0').submenu.at(-1).label, 'More in the Bookmark Library…');
+  });
+});

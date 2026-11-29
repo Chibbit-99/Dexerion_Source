@@ -110,8 +110,8 @@
   height:29px; padding:4px 14px 0; gap:6px;
   font-family:var(--font-display); font-size:12px;
 }
-[data-skin="vellum"] #bookmarkbar a { border-radius:0; padding:4px 6px; }
-[data-skin="vellum"] #bookmarkbar a:hover { background:transparent; color:var(--fg); box-shadow:0 1px 0 var(--accent); }
+[data-skin="vellum"] #bookmarkbar :is(a, button) { border-radius:0; padding:4px 6px; }
+[data-skin="vellum"] #bookmarkbar :is(a, button):hover { background:transparent; color:var(--fg); box-shadow:0 1px 0 var(--accent); }
 
 [data-skin="vellum"] #dmenu,
 [data-skin="vellum"] #gedit { border-radius:4px; }

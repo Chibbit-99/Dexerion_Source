@@ -6,6 +6,46 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+// Observe an actual native popup. Select MenuItems directly to avoid
+// platform-specific native key injection in the packaged-build suites.
+function watchBookmarkMenu(run) {
+  return run.app.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function (options) {
+      if (this.items.some(item => /Bookmark Library|Manage this folder/.test(item.label || ''))) {
+        globalThis.dexBookmarkPopup = { menu: this, options, open: true };
+        this.once('menu-will-close', () => {
+          if (globalThis.dexBookmarkPopup?.menu === this) globalThis.dexBookmarkPopup.open = false;
+        });
+      }
+      return popup.call(this, options);
+    };
+  });
+}
+function bookmarkPopup(run) {
+  return run.app.evaluate(() => {
+    const record = globalThis.dexBookmarkPopup;
+    const read = menu => menu.items.filter(i => i.type !== 'separator').map(i =>
+      i.submenu ? [i.label, read(i.submenu)] : i.label);
+    return record?.open ? { rows: read(record.menu), x: record.options.x, y: record.options.y } : null;
+  });
+}
+function closeBookmarkPopup(run, trail = []) {
+  return run.app.evaluate((_electron, labels) => {
+    const record = globalThis.dexBookmarkPopup;
+    if (!record?.open) return false;
+    let slot = record.menu, item;
+    for (const label of labels) {
+      item = slot?.items.find(entry => entry.label === label);
+      slot = item?.submenu;
+      if (!item?.enabled) return false;
+    }
+    record.menu.closePopup(record.options.window);
+    item?.click({}, record.options.window, record.options.window.webContents);
+    return true;
+  }, trail);
+}
+
 test('an enabled bookmarks bar shows the first page starred from the address bar', async () => {
   const fixture = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -243,12 +283,13 @@ test('Netscape HTML transfer preserves nested folders, direct toolbar links, and
     expect(shape(organized).folders).toContainEqual(['other', 'Café › Shelf']);
 
     const toolbar = run.win.locator('#bookmarkbar');
-    // Existing direct shortcuts are click-driven anchors without href/link
-    // semantics. The folder shortcut below has an actual internal href.
-    await expect(toolbar.getByText('Direct toolbar link', { exact: true })).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Direct toolbar link', exact: true })).toBeVisible();
     await expect(toolbar.getByText('Nested toolbar link', { exact: true })).toHaveCount(0);
     const barFolder = organized.tabFolders.find(f => f.name === 'Projects & Research' && f.root === 'bar');
-    await toolbar.getByRole('link', { name: 'Projects & Research' }).click();
+    await watchBookmarkMenu(run);
+    await toolbar.getByRole('button', { name: 'Projects & Research', exact: true }).press('Enter');
+    await expect.poll(async () => (await bookmarkPopup(run))?.rows || []).toContain('Manage this folder…');
+    expect(await closeBookmarkPopup(run, ['Manage this folder…'])).toBe(true);
     await expect.poll(() => library('document.activeElement?.closest("details")?.dataset.folder')).toBe(barFolder.id);
     await expect.poll(() => library('document.getElementById("bar-folders")?.textContent')).toContain('Nested toolbar link');
 
@@ -267,9 +308,104 @@ test('Netscape HTML transfer preserves nested folders, direct toolbar links, and
     expect((await saved()).roots).toEqual({ bar: [], other: [] });
     await transfer('import', exported, 'Imported 9 bookmarks and 7 folders.');
     expect(shape(await saved())).toEqual(expected);
-    await expect(run.win.locator('#bookmarkbar').getByRole('link', { name: 'Empty toolbar folder' })).toBeVisible();
+    await expect(run.win.locator('#bookmarkbar').getByRole('button', { name: 'Empty toolbar folder' })).toBeVisible();
   } finally {
     try { if (run) await run.app.close(); }
     finally { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }); }
+  }
+});
+
+test('navigates nested toolbar folders over an unchanged live page from an overflowed keyboard button', async () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-bookmark-menu-'));
+  let nestedRequests = 0;
+  const fixture = http.createServer((req, res) => {
+    if (req.url === '/nested') nestedRequests++;
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><title>${req.url === '/nested' ? 'Opened nested bookmark' : 'Existing live page'}</title>
+      <style>html,body{background:#23a76c}</style><main>Loopback fixture</main>`);
+  });
+  await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + fixture.address().port;
+  const file = path.join(scratch, 'menu.html');
+  fs.writeFileSync(file, `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>
+    <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3><DL><p>
+    ${Array.from({ length: 18 }, (_, i) => `<DT><A HREF="${origin}/direct-${i}">An intentionally long toolbar bookmark ${i}</A>`).join('\n')}
+    <DT><H3>Projects &amp; Notes</H3><DL><p>
+    <DT><H3>Research</H3><DL><p><DT><A HREF="${origin}/nested#target">The nested bookmark</A></DL>
+    <DT><H3>Empty</H3><DL><p></DL>
+    </DL></DL></DL>`);
+  let run;
+  try {
+    run = await launchDexerion({ attempts: 1 });
+    const { win, app } = run;
+    const invoke = (name, ...args) => win.evaluate(([channel, args]) => window.dexerion.invoke(channel, ...args), [name, args]);
+    await expect.poll(async () => Boolean((await invoke('dex:get-state')).active)).toBe(true);
+    await invoke('dex:settings-save', { showBookmarksBar: true });
+    await invoke('dex:new-tab', 'dexerion://bookmarks', false);
+    await app.evaluate(({ dialog }, target) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [target] }); }, file);
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
+      const library = BrowserWindow.getAllWindows().flatMap(w => w.contentView.children)
+        .find(view => view.getVisible() && view.webContents?.getURL().startsWith('dexerion://bookmarks'));
+      return library?.webContents.executeJavaScript(`(() => {
+        const button = document.getElementById('bookmark-import');
+        if (!button?.onclick) return false;
+        button.click(); return true;
+      })()`) || false;
+    })).toBe(true);
+    const folder = win.getByRole('button', { name: 'Projects & Notes', exact: true });
+    await expect(folder).toBeAttached();
+    await invoke('dex:new-tab', origin + '/current', false);
+    const active = async () => {
+      const state = await invoke('dex:get-state');
+      return state.tabs.find(tab => tab.id === state.active);
+    };
+    await expect.poll(async () => (await active())?.title).toBe('Existing live page');
+    const beforeTab = await active();
+    const guestInfo = () => app.evaluate(async ({ BrowserWindow }, url) => {
+      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+      const view = owner?.contentView.children.find(child => child.webContents?.getURL() === url);
+      if (!view?.getVisible()) return null;
+      const shot = await view.webContents.capturePage({ x: 140, y: 160, width: 4, height: 4 });
+      return { id: view.webContents.id, bounds: view.getBounds(), bgra: [...shot.toBitmap().subarray(0, 4)], owners: BrowserWindow.getAllWindows().length };
+    }, origin + '/current');
+    await expect.poll(async () => (await guestInfo())?.bgra).toEqual([108, 167, 35, 255]);
+    const beforeView = await guestInfo();
+    await watchBookmarkMenu(run);
+    const bar = win.locator('#bookmarkbar');
+    expect(await bar.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollLeft === 0)).toBe(true);
+    await folder.focus();
+    await expect.poll(() => bar.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    await folder.press('ArrowDown');
+    await expect(folder).toHaveAttribute('aria-expanded', 'true');
+    let native;
+    await expect.poll(async () => (native = await bookmarkPopup(run))?.rows).toEqual([
+      ['Research', ['The nested bookmark', 'Manage this folder…']],
+      ['Empty', ['No bookmarks in this folder', 'Manage this folder…']],
+      'Manage this folder…',
+    ]);
+    const barBox = await bar.boundingBox();
+    expect(native.x).toBeGreaterThanOrEqual(Math.round(barBox.x));
+    expect(native.x).toBeLessThan(Math.round(barBox.x + barBox.width));
+    expect(native.y).toBe(Math.round(barBox.y + barBox.height));
+    await expect.poll(guestInfo).toEqual(beforeView);
+    expect(nestedRequests).toBe(0);
+    expect(await closeBookmarkPopup(run)).toBe(true);
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await expect(folder).toBeFocused();
+    await expect.poll(guestInfo).toEqual(beforeView);
+    await folder.press('Enter');
+    await expect.poll(async () => Boolean(await bookmarkPopup(run))).toBe(true);
+    expect(await closeBookmarkPopup(run, ['Research', 'The nested bookmark'])).toBe(true);
+    await expect.poll(async () => (await active())?.url).toBe(origin + '/nested#target');
+    expect((await active()).id).toBe(beforeTab.id);
+    await expect.poll(() => nestedRequests).toBe(1);
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      if (run) fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+      fixture.closeAllConnections();
+      await new Promise(resolve => fixture.close(resolve));
+      fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    }
   }
 });

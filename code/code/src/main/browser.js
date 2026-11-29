@@ -4153,13 +4153,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return st;
   }
 
-  ipcMain.handle('dex:reader-appearance-save', (e, patch) => {
-    const st = parityPage(e, 'reader');
-    const url = new URL(e.senderFrame.url);
-    const article = readerPages.get(url.pathname.slice(1));
-    if (!article || article.session !== e.sender.session || article.accountId !== st.accountId) throw new Error('denied');
-    const change = readerStyle.readerPatch(patch);
-    if (!change) throw new Error('Invalid reading appearance.');
+  function saveReaderAppearance(st, change, sender = null) {
     const next = { ...readerAppearanceFor(st.accountId), ...change };
     if (!profile.saveAccountReaderAppearance(st.accountId, next)) throw new Error('Could not save reading appearance.');
     accountReaderAppearance.set(st.accountId, next);
@@ -4171,7 +4165,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       for (const tab of window.tabs.values()) {
         try {
           const wc = tab.view?.webContents;
-          if (!wc || wc === e.sender || wc.isDestroyed()) continue;
+          if (!wc || wc === sender || wc.isDestroyed()) continue;
           const current = new URL(wc.getURL());
           if (current.protocol !== 'dexerion:' || current.hostname !== 'reader') continue;
           const rec = readerPages.get(current.pathname.slice(1));
@@ -4180,6 +4174,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
     }
     return display;
+  }
+
+  ipcMain.handle('dex:reader-appearance-save', (e, patch) => {
+    const st = parityPage(e, 'reader');
+    const url = new URL(e.senderFrame.url);
+    const article = readerPages.get(url.pathname.slice(1));
+    if (!article || article.session !== e.sender.session || article.accountId !== st.accountId) throw new Error('denied');
+    const change = readerStyle.readerPatch(patch);
+    if (!change) throw new Error('Invalid reading appearance.');
+    return saveReaderAppearance(st, change, e.sender);
   });
 
   function nowPlayingSender(e) {
@@ -4775,6 +4779,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     pushState(st.id);
     return true;
   });
+  function navigateTabToUrl(st, id, url, explicitAddress = false) {
+    const tab = st.tabs.get(id);
+    if (!tab) return;
+    if (!tab.view) wakeTab(st.id, id);
+    if (!tab.view || tab.view.webContents.isDestroyed()) return;
+    tab.lazy = false; tab.sleeping = false; delete tab.pendingUrl;
+    if (explicitAddress) loadExplicitTabAddress(st, tab, url);
+    else tab.view.webContents.loadURL(url).catch(() => {});
+  }
   ipcMain.handle('dex:navigate', (e, tabId, input, address = null) => {
     const k = chromeSender(e); if (!k.st) return;
     closeAllCtx();
@@ -4792,17 +4805,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       return { error: 'That shortcut changed. Check Settings → Search and try again.' };
     }
     if (shortcut?.error) return { error: shortcut.error };
-    if (!t.view) wakeTab(k.st.id, target); // navigating a slept tab wakes it first
-    if (!t.view) return;
-    // A direct navigation supersedes both lazy and slept state.
-    t.lazy = false; t.sleeping = false; delete t.pendingUrl;
-    // Navigating a lazily restored tab retires the pending URL first.
-    if (t.lazy) { t.lazy = false; delete t.pendingUrl; t.loading = true; }
-    const destination = shortcut?.url || resolveInput(input);
     const explicitAddress = fromAddress || (address?.source === 'omnibox' && k.shell &&
       e.senderFrame === e.sender.mainFrame && target === k.st.active);
-    if (explicitAddress) loadExplicitTabAddress(k.st, t, destination);
-    else t.view.webContents.loadURL(destination).catch(() => {});
+    navigateTabToUrl(k.st, target, shortcut?.url || resolveInput(input), explicitAddress);
   });
   ipcMain.handle('dex:nav', (e, tabId, action) => {
     const { st } = needChrome(e); const t = st.tabs.get(tabId || st.active); if (!t) return;
@@ -6153,6 +6158,47 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return { ok: true, message: `Saved ${result.added} ${result.added === 1 ? 'tab' : 'tabs'} to “${result.name}”${skipped}.` };
   }
 
+  // Native menus draw above the guest views without hiding or resizing them.
+  ipcMain.handle('dex:bookmark-folder-menu', (e, topId, anchor) => {
+    const st = parityShell(e);
+    if (!S.settings.showBookmarksBar || st.win.isDestroyed() || st.bookmarkFolderMenu ||
+        !Number.isFinite(anchor?.x) || !Number.isFinite(anchor?.y)) return false;
+    const [width, height] = st.win.getContentSize();
+    if (width < 1 || height < 1 || st.win.isMinimized()) return false;
+    const { folderRows, resolveAction } = require('./bookmark-folder-menu');
+    const rows = folderRows(accData(st.accountId).bookmarks, topId);
+    if (!rows) return false;
+    const tabId = st.active;
+    const scale = st.win.webContents.getZoomFactor();
+    const x = Math.min(width - 1, Math.max(0, Math.round(anchor.x * scale)));
+    const y = Math.min(height - 1, Math.max(0, Math.round(anchor.y * scale)));
+    const nativeRows = entries => entries.map(({ action, submenu, ...row }) => {
+      if (submenu) row.submenu = nativeRows(submenu);
+      if (action) row.click = () => {
+        if (st.win.isDestroyed() || st.active !== tabId || !S.settings.showBookmarksBar) return;
+        // Resolve the selection against the current profile, not a stale
+        // bookmark or a URL supplied in the renderer's popup request.
+        const url = resolveAction(accData(st.accountId).bookmarks, topId, action);
+        if (!url) return;
+        if (action.bookmark) {
+          closeAllCtx();
+          navigateTabToUrl(st, tabId, url);
+        } else newTab(st.id, url, false);
+      };
+      return row;
+    });
+    const menu = Menu.buildFromTemplate(nativeRows(rows));
+    st.bookmarkFolderMenu = menu;
+    return new Promise(resolve => {
+      const finish = result => {
+        if (st.bookmarkFolderMenu === menu) st.bookmarkFolderMenu = null;
+        resolve(result);
+      };
+      try { menu.popup({ window: st.win, x, y, callback: () => finish(true) }); }
+      catch { finish(false); }
+    });
+  });
+
   ipcMain.handle('dex:bookmark-transfer', async (e, action) => {
     const st = parityPage(e, 'bookmarks');
     const data = accData(st.accountId);
@@ -6336,6 +6382,54 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
 
   // settings
+  const readerSettingsTransfers = new Set();
+  ipcMain.handle('dex:reader-settings-file', async (e, action, ...extra) => {
+    const st = parityPage(e, 'settings');
+    if (extra.length || (action !== 'export' && action !== 'import')) throw new Error('Invalid Reader settings action.');
+    const tabId = chromeSender(e).tab;
+    const frame = e.senderFrame;
+    const accountId = st.accountId;
+    function activeSettings() {
+      try {
+        return windows.get(st.id) === st && !st.win.isDestroyed() && st.active === tabId &&
+          Boolean(getAccountMeta(accountId)) && st.accountId === accountId && e.senderFrame === frame &&
+          parityPage(e, 'settings') === st && ['', '/'].includes(new URL(frame.url).pathname);
+      } catch { return false; }
+    }
+    if (!activeSettings()) throw new Error('Open Reader appearance transfer from the active Settings tab.');
+    if (readerSettingsTransfers.has(accountId)) throw new Error('Finish the open Reader settings dialog first.');
+    const assertActive = () => {
+      if (!activeSettings()) throw new Error('Settings changed while choosing the file. Nothing was imported or exported.');
+    };
+    readerSettingsTransfers.add(accountId);
+    try {
+      // Only the native chooser supplies a path; load the helper on demand.
+      const files = require('./reader-settings-file');
+      const filters = [{ name: 'Dexerion Reader settings', extensions: ['json'] }];
+      if (action === 'export') {
+        const { canceled, filePath } = await dialog.showSaveDialog(st.win, {
+          title: 'Export Reader appearance', defaultPath: 'dexerion-reader-appearance.json', filters,
+        });
+        if (canceled || !filePath) return false;
+        assertActive();
+        try { await files.writeReaderSettings(filePath, readerAppearanceFor(accountId), profile.dir); }
+        catch { throw new Error('Could not write the Reader appearance file.'); }
+      } else {
+        const { canceled, filePaths } = await dialog.showOpenDialog(st.win, {
+          title: 'Import Reader appearance', filters, properties: ['openFile'],
+        });
+        if (canceled || filePaths.length !== 1) return false;
+        assertActive();
+        let change;
+        try { change = await files.readReaderSettings(filePaths[0]); }
+        catch { throw new Error('Could not read the Reader appearance file.'); }
+        if (!change) throw new Error('The file is not a supported Dexerion Reader appearance backup. Nothing changed.');
+        assertActive();
+        saveReaderAppearance(st, change);
+      }
+      return true;
+    } finally { readerSettingsTransfers.delete(accountId); }
+  });
   ipcMain.handle('dex:download-rule', (e) => {
     const { accountId } = parityPage(e, 'settings');
     return downloadRuleFor(accountId);

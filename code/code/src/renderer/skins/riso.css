@@ -117,8 +117,8 @@
   height:28px; padding:3px 10px; gap:2px;
   border-bottom:1px solid var(--hair); font-size:11.5px;
 }
-[data-skin="riso"] #bookmarkbar a { border-radius:0; padding:4px 8px; }
-[data-skin="riso"] #bookmarkbar a:hover { background:color-mix(in srgb,var(--riso-indigo) 16%,transparent); color:var(--fg); }
+[data-skin="riso"] #bookmarkbar :is(a, button) { border-radius:0; padding:4px 8px; }
+[data-skin="riso"] #bookmarkbar :is(a, button):hover { background:color-mix(in srgb,var(--riso-indigo) 16%,transparent); color:var(--fg); }
 
 /* overlays: printed cards with a hard offset plate */
 [data-skin="riso"] #dmenu, [data-skin="riso"] #gedit {

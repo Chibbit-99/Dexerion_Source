@@ -81,7 +81,9 @@
 #sidebar { scroll-margin-block-start: 14px; }
 #sidebar input[type=number] { width:90px; }
 #sidebar-save-status { min-height:1em; color:var(--pmuted); font-size:12px; }
-#sidebar-save-status[data-error], #download-rule-status[data-error] { color:var(--dx-danger); }
+#sidebar-save-status[data-error], #download-rule-status[data-error], #reader-settings-status[data-error] { color:var(--dx-danger); }
+#reader-settings-file .ctl { display:flex; gap:8px; flex-wrap:wrap; }
+#reader-settings-status { min-height:1em; }
 #download-rule .ctl { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 #download-rule-ext { width:104px; }
 #download-rule-current { overflow-wrap:anywhere; }
@@ -197,6 +199,22 @@
   </div>
 </div>
 
+<section class="dx-card" id="reader-settings-file" aria-labelledby="reader-settings-title">
+  <div class="dx-card-head"><h3 id="reader-settings-title">Reader appearance backup</h3>
+    <p>Move Reader’s theme, text size, spacing, and width using a JSON file.</p></div>
+  <div class="dx-card-body">
+    <div class="dx-row">
+      <div class="tx"><b>Reader preferences</b>
+        <small>Import replaces the Reader choices in the file for this profile only. It does not move articles, browsing data, or other settings.</small></div>
+      <div class="ctl" role="group" aria-label="Reader appearance backup">
+        <button type="button" class="btn" id="reader-settings-export">Export Reader appearance</button>
+        <button type="button" class="btn" id="reader-settings-import">Import Reader appearance</button>
+      </div>
+    </div>
+    <p class="dx-note" id="reader-settings-status" role="status"></p>
+  </div>
+</section>
+
 <div class="dx-card">
   <div class="dx-card-head"><h3>Performance</h3><p>Memory Saver keeps Dexerion inside a memory budget by putting background tabs to sleep. A slept tab reloads when you click it.</p></div>
   <div class="dx-card-body">
@@ -282,6 +300,28 @@
 <script src="dexerion://assets/sidebar-settings-page.js"></script>
 <script src="dexerion://assets/search-keywords-page.js"></script>
 <script>
+(() => {
+  const buttons=['export','import'].map(action=>[action,document.getElementById('reader-settings-'+action)]);
+  const status=document.getElementById('reader-settings-status');
+  for (const [action,button] of buttons) button.addEventListener('click',async()=>{
+    if (button.disabled) return;
+    for (const [,control] of buttons) control.disabled=true;
+    status.textContent='';
+    status.removeAttribute('data-error');
+    try {
+      const done=await window.dexerion.invoke('dex:reader-settings-file',action);
+      status.textContent=done
+        ? (action==='export' ? 'Reader appearance exported.' : 'Reader appearance imported for this profile.')
+        : 'No changes made.';
+    } catch (err) {
+      status.setAttribute('data-error','');
+      status.textContent=String(err?.message||'The Reader appearance file could not be processed.')
+        .replace(/^Error invoking remote method '[^']+': (Error: )?/,'');
+    } finally {
+      for (const [,control] of buttons) control.disabled=false;
+    }
+  });
+})();
 const DEFAULT_ACCENT='#35c4ff';
 const PRESETS=[['Dexerion blue',DEFAULT_ACCENT],['Violet','#8b7bff'],['Mint','#3ddc84'],['Amber','#ffb020'],['Rose','#ff6b9d'],['SC Teal','#1f6f6b']];
 /* Browser themes. 'dexerion' is the shipped look — no stylesheet at all — and
