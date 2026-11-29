@@ -398,8 +398,8 @@ $('#tabstrip').addEventListener('keydown', e => {
   }
 });
 
+const tabsEl = $('#tabs');
 function buildTabs(s) {
-  const tabsEl = $('#tabs');
   // The + button lives inside the scroll region, directly under the last tab,
   // so hold it aside across the wipe and re-park it at the end.
   const plus = $('#newtab-btn');
