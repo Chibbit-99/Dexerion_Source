@@ -32,6 +32,10 @@ jobs:
           node "$RUNNER_TEMP/dex-engine-candidate/node_modules/electron/install.js"
           test -x node_modules/electron/dist/electron
           test -x "$RUNNER_TEMP/dex-engine-candidate/node_modules/electron/dist/electron"
+          for helper in node_modules/electron/dist/chrome-sandbox "$RUNNER_TEMP/dex-engine-candidate/node_modules/electron/dist/chrome-sandbox"; do
+            sudo chown root:root "$helper"
+            sudo chmod 4755 "$helper"
+          done
       - name: Run overlapping native sibling control in both versions
         shell: bash
         run: |
