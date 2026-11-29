@@ -3,6 +3,8 @@
 const { test, expect } = require('@playwright/test');
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { launchDexerion } = require('./app');
 
 test('failed top-level navigation and terminated renderers recover without replaying a POST', async () => {
@@ -88,99 +90,146 @@ test('failed top-level navigation and terminated renderers recover without repla
   }
 });
 
-// Diagnostic fixture only: Chromium can complete a top-level request without
-// committing a new document. This is deliberately not a renderer-crash test
-// and does not classify the user's intermittent symptom.
-test('probe an HTTP 204 refresh when a selected tab has no previous document', async () => {
-  const visits = [];
+test('an explicit first HTTP 204 or 205 explains the empty tab and Refresh retries only on request', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-first-document-'));
+  const profile = path.join(root, 'profile'), downloads = path.join(root, 'downloads');
+  for (const folder of [profile, downloads]) fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+    downloadDir: downloads, onboardingDecision: 'finished', welcomeDaily: false,
+  }));
+  const visits = [], noContent = new Set(['/first', '/from-address', '/intentional', '/redirected', '/previous-204']);
+  let held;
   const fixture = http.createServer((req, res) => {
-    visits.push(req.url);
-    if (req.url === '/nothing') {
+    const route = new URL(req.url, 'http://localhost').pathname;
+    visits.push([req.method, route]);
+    if (route === '/hold') {
+      held = res;
+      return;
+    }
+    if (route === '/redirect') {
+      res.writeHead(302, { Location: '/redirected', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+    if (route === '/attachment') {
+      res.writeHead(200, {
+        'Cache-Control': 'no-store',
+        'Content-Disposition': 'attachment; filename="first-document-fixture.txt"',
+        'Content-Type': 'application/octet-stream',
+      });
+      res.end('fixture attachment');
+      return;
+    }
+    if (route === '/reset') {
+      res.writeHead(205, { 'Cache-Control': 'no-store', 'Content-Length': '0' });
+      res.end();
+      return;
+    }
+    if (noContent.has(route)) {
       res.writeHead(204, { 'Cache-Control': 'no-store' });
       res.end();
-    } else {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end('<!doctype html><title>Previously committed</title><main>Keep this document</main>');
+      return;
     }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('<!doctype html><title>Committed fixture</title><main>Readable content</main>');
   });
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + fixture.address().port;
-  const empty = origin + '/nothing', source = origin + '/previous';
   let run;
   try {
-    run = await launchDexerion({ attempts: 2, gpu: 'adaptive' });
-    const { app, win } = run;
+    run = await launchDexerion({ attempts: 2, gpu: 'adaptive', profile });
+    const { win, app } = run;
     const invoke = (channel, ...args) => win.evaluate(([name, data]) => window.dexerion.invoke(name, ...data), [channel, args]);
     const state = () => invoke('dex:get-state');
     const failure = win.locator('#tab-failure');
+    const notice = failure.locator('#tab-failure-message');
+    const retry = failure.getByRole('button', { name: 'Try again' });
     const reload = win.getByRole('button', { name: 'Reload page' });
-    const requests = () => visits.filter(route => route === '/nothing').length;
-    const snapshot = () => app.evaluate(({ BrowserWindow }, [prior, attempted]) => {
+    const noDocument = { kind: 'no-document', canRetry: true };
+    const count = route => visits.filter(([verb, name]) => verb === 'GET' && name === route).length;
+    const done = id => expect.poll(async () => (await state()).tabs.find(tab => tab.id === id)?.loading).toBe(false);
+    const title = url => app.evaluate(({ BrowserWindow }, target) => {
       const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
-      const view = owner?.contentView.children.find(v => v.webContents !== owner.webContents &&
-        v.getVisible() && v.getBounds().width > 0 && v.getBounds().height > 0);
-      if (!view) return null;
-      const wc = view.webContents, url = wc.getURL();
-      return {
-        rendererId: wc.id,
-        document: !url || url === 'about:blank' ? 'empty' : url === prior ? 'previous' : url === attempted ? 'attempted' : 'other',
-        titleMatches: wc.getTitle() === 'Previously committed',
-        loading: wc.isLoading(),
-        mainFrameLoading: wc.isLoadingMainFrame(),
-        canReload: Boolean(wc.navigationHistory.getActiveIndex() >= 0),
-      };
-    }, [source, empty]);
+      const view = owner?.contentView.children.find(v => v.getVisible() && v.webContents?.getURL() === target);
+      return view?.webContents.getTitle();
+    }, url);
+    const typed = async route => {
+      await win.locator('#omnibox').fill(origin + route);
+      await win.locator('#omnibox').press('Enter');
+    };
 
     await expect.poll(async () => Boolean((await state()).active)).toBe(true);
-    const opened = await invoke('dex:new-tab', empty, false);
-    await expect.poll(requests).toBeGreaterThan(0);
-    await expect(reload).toBeVisible();
-    await expect.poll(snapshot).toMatchObject({ loading: false, mainFrameLoading: false });
-    const initial = await snapshot();
-    const initialRequests = requests();
-    const initialState = await state();
-    console.log('204 on new selected tab', { ...initial, selected: initialState.active === opened,
-      emptyAddress: !(initialState.tabs.find(tab => tab.id === opened)?.url), failureVisible: await failure.isVisible() });
-    expect(initialState.active).toBe(opened);
-    expect(initial.document).toBe('empty');
-
-    // A same-view reload dispatches synchronously to WebContents. Observe the
-    // next main-frame start as well as actual fixture requests before moving on.
-    await app.evaluate(({ webContents }, id) => {
-      const wc = webContents.fromId(id);
-      wc.__testReloadMainFrameStarts = 0;
-      wc.on('did-start-navigation', (event, _url, sameDocument, mainFrame) => {
-        if ((event.isMainFrame ?? mainFrame) && !(event.isSameDocument ?? sameDocument)) wc.__testReloadMainFrameStarts += 1;
-      });
-    }, initial.rendererId);
+    const first = await invoke('dex:new-tab', origin + '/first?private=fixture-secret', false);
+    await expect(notice).toHaveText('This address did not open a page.');
+    expect(await state().then(s => s.tabFailure)).toEqual(noDocument);
+    expect(await state().then(s => s.tabs.find(tab => tab.id === first).url)).toBe('');
+    expect(await failure.textContent()).not.toContain('fixture-secret');
+    expect(count('/first')).toBe(1); // never automatically replay after no content
+    await retry.click();
+    await expect.poll(() => count('/first')).toBe(2);
+    await expect.poll(() => state().then(s => s.tabFailure)).toEqual(noDocument);
+    await expect(notice).toBeVisible();
+    noContent.delete('/first');
     await reload.click();
-    // This is an observation window, not a deadline for network success: report
-    // both the main-process event count and the fixture request delta.
-    await expect.poll(snapshot).toMatchObject({ loading: false, mainFrameLoading: false });
-    const starts = await app.evaluate(({ webContents }, id) => webContents.fromId(id).__testReloadMainFrameStarts, initial.rendererId);
-    const refreshed = await snapshot();
-    console.log('204 after toolbar refresh', { ...refreshed, starts, newRequests: requests() - initialRequests,
-      failureVisible: await failure.isVisible() });
-
-    // A false positive would replace an already visible page after a legitimate
-    // no-content response. Verify the same response preserves that document.
-    const previous = await invoke('dex:new-tab', source, false);
-    await expect.poll(snapshot).toMatchObject({ document: 'previous', titleMatches: true, loading: false });
-    const before = requests();
-    await invoke('dex:navigate', previous, empty);
-    await expect.poll(requests).toBeGreaterThan(before);
-    await expect.poll(snapshot).toMatchObject({ document: 'previous', titleMatches: true, loading: false });
+    await expect.poll(() => title(origin + '/first?private=fixture-secret')).toBe('Committed fixture');
     await expect(failure).toBeHidden();
-    console.log('204 with previous document preserved');
+    expect(count('/first')).toBe(3);
+
+    // Preserve an existing document for the exact same 204 result.
+    await typed('/previous-204');
+    await expect.poll(() => count('/previous-204')).toBe(1);
+    await done(first);
+    await expect(failure).toBeHidden();
+    expect(await title(origin + '/first?private=fixture-secret')).toBe('Committed fixture');
+
+    // Stop on an uncommitted, held request is not a no-content response.
+    const empty = await invoke('dex:new-tab', origin + '/hold', false);
+    await expect.poll(() => Boolean(held)).toBe(true);
+    await win.getByRole('button', { name: 'Stop loading' }).click();
+    await expect.poll(() => held.destroyed).toBe(true);
+    await done(empty);
+    await expect(failure).toBeHidden();
+    expect(count('/hold')).toBe(1);
+
+    // A distinct explicitly typed address in that never-committed tab takes
+    // the same recovery path without any special keyword wrapper.
+    await typed('/from-address');
+    await expect.poll(() => count('/from-address')).toBe(1);
+    await expect(notice).toBeVisible();
+
+    // A real zero-length 205 is also a no-document outcome, not a renderer error.
+    const reset = await invoke('dex:new-tab', origin + '/reset', false);
+    await expect.poll(() => count('/reset')).toBe(1);
+    await expect.poll(() => state().then(s => ({ id: s.active, failure: s.tabFailure })))
+      .toEqual({ id: reset, failure: noDocument });
+    expect(count('/reset')).toBe(1);
+
+    // Intentional blank, an attachment, and a redirected 204 are not
+    // substituted into the known first-request response path.
+    const intentional = await invoke('dex:new-tab', 'about:blank', false);
+    await done(intentional);
+    await typed('/intentional');
+    await expect.poll(() => count('/intentional')).toBe(1);
+    await done(intentional);
+    await expect(failure).toBeHidden();
+
+    const attachment = await invoke('dex:new-tab', origin + '/attachment', false);
+    await expect.poll(() => fs.existsSync(path.join(downloads, 'first-document-fixture.txt'))).toBe(true);
+    await done(attachment);
+    await expect(failure).toBeHidden();
+
+    const redirected = await invoke('dex:new-tab', origin + '/redirect', false);
+    await expect.poll(() => count('/redirected')).toBe(1);
+    await done(redirected);
+    await expect(failure).toBeHidden();
+    expect(visits.every(([verb]) => verb === 'GET')).toBe(true);
   } finally {
     fixture.closeAllConnections();
     try {
-      if (run) {
-        await run.app.close();
-        fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      }
+      if (run) await run.app.close();
     } finally {
-      await new Promise(resolve => fixture.close(resolve));
+      try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+      finally { await new Promise(resolve => fixture.close(resolve)); }
     }
   }
 });

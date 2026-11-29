@@ -19,6 +19,14 @@ both revisions. The artifacts are benchmark data only; it does not publish.
   threshold. Linux sums PSS (shared pages are apportioned); Windows sums working
   set and reports private bytes in a separate column. Compare within each OS,
   not across OSes.
+- **Sleeping tabs:** after the recent-tab measurement, age the same ten tabs by
+  one synthetic hour and invoke the existing memory/idle sweeps. The harness
+  verifies nine background documents really lost their native WebContents,
+  samples memory, and times the first wake until the replacement document is
+  loaded in a visible native view. The active tab must stay awake, and the
+  eight unrelated sleepers must stay asleep. This measures teardown and wake
+  on a deterministic fixture, not elapsed idle scheduling, first-pixel paint,
+  or a generic RAM saving for real sites.
 - **Recent tab switch:** time from the harness's selection command to an
   attached, visible native view whose local document is ready. This includes
   automation overhead and is not time to the first visible pixel.
@@ -229,3 +237,27 @@ correctly handled opening links on initial and subsequent launches.
 [Current installers](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46138925152)
 passed on Windows, Ubuntu and Debian 12. This does not speed up network
 requests or address the later cross-platform external-link dispatch.
+
+### Paired background tab sleep and wake
+
+[CI run 46154014054](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46154014054)
+used benchmark-only head `98051d801908d55e28e0513e99612f54e5cadc5a`.
+Both packaged revisions, on all three trials per OS, discarded the nine
+inactive native WebContents after one synthetic hour and successfully woke
+one without reviving the other eight.
+
+| Runner and revision | After 20 seconds (KiB) | After forced idle sweep (KiB) | One slept tab back to ready (ms) |
+| --- | ---: | ---: | ---: |
+| Ubuntu 24.04, pre-parity | 787,810 | 405,768 | 133 |
+| Ubuntu 24.04, candidate | 804,300 | 417,019 | 135 |
+| Windows, pre-parity | 1,637,376 | 498,040 | 177 |
+| Windows, candidate | 1,650,072 | 509,572 | 184 |
+
+Values are medians of three paired trials: PSS on Linux, working set on
+Windows. Windows working set may count shared pages more than once. After
+the forced sweep, Windows private memory was 207,188 KiB for the baseline
+and 240,080 KiB for the candidate. The wake ranges overlapped: Ubuntu
+127–139 vs 131–139 ms, Windows 177–213 vs 183–184 ms. This checks that
+discard and wake still work; it is not an improvement claim. The synthetic
+timing advances eligibility rather than waiting for the normal timer, and
+the ready endpoint is not a measured desktop pixel.
