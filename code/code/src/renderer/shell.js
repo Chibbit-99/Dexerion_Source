@@ -425,12 +425,14 @@ function buildTabs(s) {
     (row?.querySelector('[data-tab-part="' + focusPart + '"]') || row?.querySelector('.tab-select')
       || tabsEl.querySelector('.tab.active .tab-select') || plus)?.focus({ preventScroll: true });
   }
+  if (geditFor) positionGroupEditor();
 }
 
 function groupChip(g, s) {
   const count = s.tabs.filter(t => t.groupId === g.id).length;
   const collapsed = collapsedGroups.has(g.id);
   const d = document.createElement('div');
+  d.dataset.groupId = g.id;
   d.className = 'gchip' + (collapsed ? ' collapsed' : '');
   d.style.setProperty('--gc', G_COLORS[g.color] || G_COLORS.grey);
   d.title = (g.name || 'Tab group') + ` (${count} tab${count === 1 ? '' : 's'}) — click to ${collapsed ? 'expand' : 'collapse'}, right-click for group options`;
@@ -449,8 +451,13 @@ function groupChip(g, s) {
     if (S) render(S);
   };
   d.onclick = toggle;
-  d.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(e); };
-  d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openGroupEditor(g, d); };
+  d.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') toggle(e);
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault(); e.stopPropagation(); openGroupEditor(g);
+    }
+  };
+  d.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openGroupEditor(g); };
   d.ondragover = (e) => {
     if (!e.dataTransfer.types.includes('text/tab') || e.dataTransfer.types.includes('text/tab-pin')) return;
     e.preventDefault(); d.classList.add('drop');
@@ -587,9 +594,23 @@ function clearDropMarks() {
 }
 
 // Group rename / recolor editor (floating panel anchored to the chip).
-let geditFor = null;
-function openGroupEditor(g, anchor) {
+let geditFor = null, geditSave = null, tabRailController = null;
+function groupEditorAnchor(id) {
+  return [...tabsEl.querySelectorAll('.gchip')].find(chip => chip.dataset.groupId === id);
+}
+function positionGroupEditor() {
+  const panel = $('#gedit'), rail = $('#tabstrip'), chip = groupEditorAnchor(geditFor);
+  if (!panel || !chip) return;
+  const row = chip.getBoundingClientRect(), list = tabsEl.getBoundingClientRect();
+  const edge = 8, height = panel.offsetHeight, max = Math.max(edge, rail.clientHeight - height - edge);
+  const top = rail.getBoundingClientRect().top;
+  const below = Math.min(list.bottom, Math.max(list.top, row.bottom)) - top + edge;
+  const above = row.top - top - height - edge;
+  panel.style.top = Math.max(edge, Math.min(max, below <= max ? below : above)) + 'px';
+}
+function openGroupEditor(g) {
   closeGroupEditor();
+  if (!tabRailController) return;
   geditFor = g.id;
   const p = document.createElement('div');
   p.id = 'gedit';
@@ -605,18 +626,30 @@ function openGroupEditor(g, anchor) {
     const patch = namePatch();
     return Object.keys(patch).length ? window.dexerion.invoke('dex:group-set', g.id, patch) : Promise.resolve(true);
   };
-  const commit = () => { saveName(); closeGroupEditor(); };
-  nm.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') commit();
-    else if (e.key === 'Escape') closeGroupEditor();
+  geditSave = saveName;
+  const commit = (restore = false) => { saveName().catch(() => {}); closeGroupEditor(restore); };
+  nm.setAttribute('aria-label', 'Group name');
+  p.setAttribute('role', 'group');
+  p.setAttribute('aria-label', 'Tab group options');
+  p.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
+    if (e.key === 'Escape' || (e.target === nm && e.key === 'Enter')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') closeGroupEditor(true);
+      else commit(true);
+    }
   });
-  nm.addEventListener('blur', (e) => { if (!p.contains(e.relatedTarget)) commit(); });
+  p.addEventListener('focusout', (e) => {
+    if (geditFor === g.id && !p.contains(e.relatedTarget)) commit();
+  });
   const sw = document.createElement('div'); sw.className = 'gsw';
   for (const name of Object.keys(G_COLORS)) {
     const b = document.createElement('button');
     b.className = 'gswb' + (name === g.color ? ' on' : '');
-    b.style.background = G_COLORS[name]; b.title = name;
+    b.type = 'button'; b.style.background = G_COLORS[name]; b.title = name;
+    b.setAttribute('aria-label', name);
+    b.setAttribute('aria-pressed', String(name === g.color));
     b.onclick = async () => {
       const patch = namePatch(); patch.color = name;
       await window.dexerion.invoke('dex:group-set', g.id, patch);
@@ -640,24 +673,34 @@ function openGroupEditor(g, anchor) {
   };
   row.append(un, cl);
   p.append(nm, sw, row);
-  document.body.appendChild(p);
-  const r = anchor.getBoundingClientRect();
-  const pw = 248, ph = p.offsetHeight || 180;
-  p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pw - 8)) + 'px';
-  p.style.top = ((r.bottom + 8 + ph < window.innerHeight) ? r.bottom + 8 : Math.max(8, r.top - ph - 8)) + 'px';
-  setTimeout(() => { nm.focus(); nm.select(); }, 0);
-  setTimeout(() => document.addEventListener('pointerdown', geditOutside, true), 0);
+  const rail = $('#tabstrip');
+  rail.appendChild(p);
+  tabRailController.setGroupEditor(true);
+  positionGroupEditor();
+  nm.focus({ preventScroll: true });
+  nm.select();
+  document.addEventListener('pointerdown', geditOutside, true);
+  tabsEl.addEventListener('scroll', positionGroupEditor);
+  rail.addEventListener('dexerion:rail-layout', positionGroupEditor);
+  window.addEventListener('resize', positionGroupEditor);
 }
 function geditOutside(e) {
   if (!document.getElementById('gedit')) return;
   if (e.target.closest && (e.target.closest('#gedit') || e.target.closest('.gchip'))) return;
+  geditSave?.().catch(() => {});
   closeGroupEditor();
 }
-function closeGroupEditor() {
+function closeGroupEditor(restoreFocus = false) {
+  const id = geditFor;
   geditFor = null;
+  geditSave = null;
   document.removeEventListener('pointerdown', geditOutside, true);
-  const p = document.getElementById('gedit');
-  if (p) p.remove();
+  tabsEl.removeEventListener('scroll', positionGroupEditor);
+  $('#tabstrip').removeEventListener('dexerion:rail-layout', positionGroupEditor);
+  window.removeEventListener('resize', positionGroupEditor);
+  $('#gedit')?.remove();
+  if (restoreFocus) groupEditorAnchor(id)?.focus({ preventScroll: true });
+  tabRailController?.setGroupEditor(false);
 }
 
 function updateChromeRest(s) {
@@ -1989,6 +2032,7 @@ async function initializeSidebar() {
   const railModule = window.DexTabRail || await restoreSidebarModule('DexTabRail', 'tab-rail.js');
   if (!railModule) throw new Error('Tab sidebar controls could not be reloaded.');
   const tabRail = railModule.mount(document, window, reportChrome);
+  tabRailController = tabRail;
   window.DexSidebarRailSettings = { read: tabRail.read, apply: tabRail.apply };
   const toolsModule = window.DexSidebarTools || await restoreSidebarModule('DexSidebarTools', 'sidebar-tools.js');
   if (!toolsModule) throw new Error('Sidebar tools could not be reloaded.');

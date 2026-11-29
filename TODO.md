@@ -4,6 +4,8 @@ Goal: add useful scTerra features without increasing startup, memory or install 
 
 ## Hands-on test feedback
 
+- [ ] Verify the upstream Nov 29 integration: compact and expanded group editing, Light/Dark/SC Teal, in-window searches, and artifact-only Windows/Linux installers. Preserve the fork’s opt-in tools, profile credential guards and manual-only publication.
+
 Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on Windows, Ubuntu 24.04 and Debian 12: [desktop behaviour](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46117790721), [sidebar and bookmarks](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46117790706), and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46117790728).
 
 - [x] Move sidebar settings into **Sidebar** in `dexerion://settings` and keep a direct shortcut from the tab rail. Include the tool placements and expansion settings.
