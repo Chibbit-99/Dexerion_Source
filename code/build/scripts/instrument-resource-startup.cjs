@@ -107,9 +107,17 @@ function instrument(checkout) {
   } else {
     // Workspaces avoid constructing a view for a lazy tab. The requested
     // external tab still takes this immediate foreground load path.
-    const workspaceDispatch = '      view.setVisible(false);\n      view.webContents.loadURL(target).catch(() => {});';
-    browser = replaceOnce(browser, workspaceDispatch, workspaceDispatch.replace(
-      '      view.webContents.loadURL', '      dexResourceStartupProbe?.dispatched(target);\n      view.webContents.loadURL'));
+    const foreground = '      view.setVisible(false);\n';
+    const directLoad = 'view.webContents.loadURL(target).catch(() => {});';
+    const variants = [
+      foreground + '      ' + directLoad,
+      foreground + '      if (opts.explicitAddress) loadExplicitTabAddress(st, st.tabs.get(tabId), target);\n' +
+        '      else ' + directLoad,
+    ].filter(anchor => browser.includes(anchor));
+    assert.ok(variants.length === 1, 'Expected one foreground new-tab dispatch shape');
+    const [anchor] = variants;
+    browser = replaceOnce(browser, anchor, foreground +
+      '      dexResourceStartupProbe?.dispatched(target);\n' + anchor.slice(foreground.length));
   }
   // Write only after all shared anchors were validated.
   fs.writeFileSync(mainFile, main);
