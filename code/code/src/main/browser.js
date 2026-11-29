@@ -863,6 +863,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   // JS location changes — is covered, in every tab and account.
   // Main-frame only: a blocked page's own subresources are not filtered.
   const guardedSessions = new Set();
+  const mainFrameResponses = require('./main-frame-responses').createMainFrameResponses();
+  const firstNoDocument = require('./first-no-document').createFirstNoDocument(mainFrameResponses);
   const autoplayPreloads = new Map();
   let autoplayPolicy = autoplay.compileAutoplay(S.settings);
   function setAutoplayPreload(sess) {
@@ -927,6 +929,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
             const upgrade = S.settings.httpsOnly && parity.httpsUpgrade(details.url, S.settings.httpsExceptions);
             if (upgrade) return cb(details.method && !['GET', 'HEAD'].includes(details.method)
               ? { cancel: true } : { redirectURL: upgrade });
+            if (wc) firstNoDocument.allowedRequest(wc, details);
           } else if (S.settings.trackingMode !== 'off') {
             const pageUrl = details.frame?.top?.url || details.webContents?.getURL() || details.initiatorOrigin || details.referrer;
             if (parity.trackingDecision({ ...details, pageUrl }, S.settings)) {
@@ -938,6 +941,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         } catch (err) { /* fall through to allow, never wedge navigation */ }
         cb({});
       });
+      // This normal session already uses Electron's native request policy.
+      // A response observer must never change which sessions use that routing.
+      mainFrameResponses.enable(sess);
     } catch (e) { console.warn('[dexerion] block guard failed to install:', e.message); }
   }
   // Re-check every open tab after a timer transition: block newly disallowed
@@ -1579,6 +1585,23 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     try { pop.loadURL(target).catch(() => {}); } catch {}
     return pop;
   }
+  function loadExplicitTabAddress(st, tab, target) {
+    const wc = tab.view.webContents;
+    const attempt = !st.preview && !st.private ? firstNoDocument.begin(wc, target) : null;
+    let load;
+    try { load = wc.loadURL(target); }
+    catch { firstNoDocument.finish(wc, attempt, false); return; }
+    void load.then(
+      () => firstNoDocument.finish(wc, attempt, false),
+      () => {
+        const retry = firstNoDocument.finish(wc, attempt, true);
+        if (!retry || st.win.isDestroyed() || st.tabs.get(tab.id) !== tab || tab.view?.webContents !== wc || tab.failure) return;
+        // This is a server response with no document, not a network failure.
+        // After settling, expose only the notice; don't persist the retry target.
+        tabPatch(st.id, tab.id, { url: '', failure: { kind: 'no-document', target: retry }, loading: false, stalledNavigation: false });
+      },
+    );
+  }
   function newTab(winId, url, background, opts = {}) {
     const st = windows.get(winId); if (!st) return null;
     const tabId = 't' + (++tabSeq);
@@ -1594,7 +1617,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     st.order.push(tabId);
     if (view) {
       view.setVisible(false);
-      view.webContents.loadURL(target).catch(() => {});
+      if (opts.explicitAddress) loadExplicitTabAddress(st, st.tabs.get(tabId), target);
+      else view.webContents.loadURL(target).catch(() => {});
     }
     if (opts.restoring) return tabId;
     if (!background) activateTab(winId, tabId);
@@ -3027,6 +3051,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     };
     wc.once('destroyed', () => {
       clearWatchdog();
+      firstNoDocument.cancel(wc);
       const st = windows.get(winId);
       clearTabCredentials(st, wc);
       if (st && !st.win.isDestroyed()) brokenSplitPane(st, tabId);
@@ -3048,7 +3073,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       nowPlaying.forgetDocument(wc);
       clearCredentialPrompt(windows.get(winId), wc);
       advanceTabCredential(wc, 'start', url);
-      if (typeof url !== 'string' || /^chrome-error:/i.test(url)) return;
+      if (typeof url !== 'string' || /^chrome-error:/i.test(url)) { firstNoDocument.cancel(wc); return; }
+      firstNoDocument.started(wc, url);
       navigation += 1;
       requestedUrl = url;
       awaitingDocument = /^https?:\/\//i.test(url);
@@ -3063,6 +3089,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     });
     wc.on('did-redirect-navigation', (event, url, _inPlace, mainFrame) => {
       if (event.isMainFrame ?? mainFrame) {
+        firstNoDocument.cancel(wc); // no guessing or retrying a redirect chain
         requestedUrl = event.url ?? url;
         advanceTabCredential(wc, 'redirect', requestedUrl);
         advanceTabIdentifier(wc, 'redirect', requestedUrl);
@@ -3084,6 +3111,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       tabPatch(winId, tabId, { favicon: favs && favs.length ? favs[0] : undefined });
     });
     wc.on('render-process-gone', (_event, details) => {
+      firstNoDocument.cancel(wc);
       clearTabCredentials(windows.get(winId), wc);
       const tab = currentTab();
       if (!tab || wc.isDestroyed() || details.reason === 'clean-exit') return;
@@ -3131,6 +3159,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       } else fail();
     });
     wc.on('did-navigate', (_event, url, status) => {
+      firstNoDocument.didCommit(wc);
       advanceTabCredential(wc, 'commit', url, status);
       advanceTabIdentifier(wc, 'commit', url, status);
       awaitingDocument = false;
@@ -4326,7 +4355,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return { trackingMode, trackingExceptions, httpsOnly, httpsExceptions, blockedTrackers, ...autoplay.readAutoplaySettings(S.settings) };
   });
   ipcMain.handle('dex:new-tab', (e, url, background) => {
-    const { st } = needChrome(e); return newTab(st.id, url || 'dexerion://newtab', background);
+    const { st, shell } = needChrome(e);
+    return newTab(st.id, url || 'dexerion://newtab', background, { explicitAddress: shell && e.senderFrame === e.sender.mainFrame });
   });
   // Report viewer: the chat card (and the report page itself) open/close the
   // in-window overlay that sits on top of the current tab, beside the chat.
@@ -4760,7 +4790,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     t.lazy = false; t.sleeping = false; delete t.pendingUrl;
     // Navigating a lazily restored tab retires the pending URL first.
     if (t.lazy) { t.lazy = false; delete t.pendingUrl; t.loading = true; }
-    t.view.webContents.loadURL(shortcut?.url || resolveInput(input)).catch(() => {});
+    const destination = shortcut?.url || resolveInput(input);
+    const explicitAddress = fromAddress || (address?.source === 'omnibox' && k.shell &&
+      e.senderFrame === e.sender.mainFrame && target === k.st.active);
+    if (explicitAddress) loadExplicitTabAddress(k.st, t, destination);
+    else t.view.webContents.loadURL(destination).catch(() => {});
   });
   ipcMain.handle('dex:nav', (e, tabId, action) => {
     const { st } = needChrome(e); const t = st.tabs.get(tabId || st.active); if (!t) return;
@@ -4773,14 +4807,20 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       // Only an explicit click/shortcut retries, using a new GET request.
       // Reloading the failed history entry could replay a form submission.
       if (t.id !== st.active || !t.failure.target) return false;
-      wc.loadURL(t.failure.target).catch(() => {});
+      if (t.failure.kind === 'no-document') {
+        if (e.sender !== st.win.webContents || e.senderFrame !== e.sender.mainFrame) return false;
+        loadExplicitTabAddress(st, t, t.failure.target);
+      } else wc.loadURL(t.failure.target).catch(() => {});
       return true;
     }
     if (action === 'back' && !wasSleeping && wc.navigationHistory.canGoBack()) wc.goBack();
     if (action === 'forward' && !wasSleeping && wc.navigationHistory.canGoForward()) wc.goForward();
     if (action === 'reload') (wasSleeping ? wc.loadURL(t.url).catch(() => {}) : wc.reload());
     if (action === 'hard-reload') wc.reloadIgnoringCache();
-    if (action === 'stop') wc.stop();
+    if (action === 'stop') {
+      firstNoDocument.cancel(wc);
+      wc.stop();
+    }
   });
   ipcMain.handle('dex:new-private-window', e => {
     parityShell(e);
