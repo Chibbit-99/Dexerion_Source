@@ -19,23 +19,47 @@ async function startPage(name, invoke) {
 
 it('reading list displays a saved item, marks it read and filters unread items', async () => {
   const item = { id: 'one', url: 'https://example.com/', title: 'Alpine field notes', read: false };
+  const second = { id: 'two', url: 'https://archive.example.org/trips', title: 'Walking journal', read: true };
+  const calls = [];
   const dom = await startPage('reading.html', async (channel, action, id) => {
     assert.equal(channel, 'dex:reading-list');
+    calls.push(action);
     if (action === 'toggle') {
       assert.equal(id, item.id);
       item.read = !item.read;
     }
-    return [{ ...item }];
+    return [{ ...item }, second];
   });
   try {
     const $ = id => dom.window.document.getElementById(id);
     assert.match($('list').textContent, /Alpine field notes/);
+    assert.equal($('count').textContent, '2 saved · 1 unread');
+    const search = value => {
+      $('query').value = value;
+      $('query').dispatchEvent(new dom.window.Event('input'));
+    };
+    search('ALPINE example.com');
+    assert.match($('list').textContent, /Alpine field notes/);
+    assert.doesNotMatch($('list').textContent, /Walking journal/);
+    assert.equal($('count').textContent, 'Showing 1 of 2 saved · 1 unread');
+    search('archive.example.org');
+    assert.match($('list').textContent, /Walking journal/);
+    assert.doesNotMatch($('list').textContent, /Alpine field notes/);
+    search('does not exist');
+    assert.match($('list').textContent, /No pages match/);
+    assert.deepEqual(calls, ['list']);
+    search('alpine');
     dom.window.document.querySelector('[aria-label="Mark read: Alpine field notes"]').click();
     await flush();
     assert.match($('list').textContent, /Mark unread/);
     $('filter').value = 'unread';
     $('filter').dispatchEvent(new dom.window.Event('change'));
-    assert.match($('list').textContent, /No pages/);
+    assert.match($('list').textContent, /No pages match/);
+    assert.equal($('query').value, 'alpine');
+    assert.equal($('count').textContent, 'Showing 0 of 2 saved · 0 unread');
+    search('');
+    assert.match($('list').textContent, /No unread pages/);
+    assert.deepEqual(calls, ['list', 'toggle']);
   } finally { dom.window.close(); }
 });
 

@@ -1,15 +1,45 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Reading list · Dexerion</title>
-<link rel="stylesheet" href="dexerion://assets/page-theme.css"></head><body><main class="dx-page">
+<link rel="stylesheet" href="dexerion://assets/page-theme.css">
+<style>
+.reading-filters{display:flex;align-items:end;gap:.7rem;flex-wrap:wrap}
+.reading-filters label{display:grid;gap:.3rem;min-width:0}
+.reading-filters label:first-child{flex:1 1 16rem}
+#count{margin-block:.75rem;color:var(--pfaint)}
+#status:empty{display:none}
+</style></head><body><main class="dx-page">
 <div class="dx-head"><div class="eyebrow">Library</div><h1>Reading list</h1><p>Use “Save to reading list” in the browser menu to keep a page for later. Lists are separate for each account.</p></div>
-<label for="filter">Show</label> <select id="filter"><option value="all">All pages</option><option value="unread">Unread</option><option value="read">Read</option></select>
+<div class="reading-filters">
+  <label>Search reading list <input id="query" type="search" placeholder="Title or address" maxlength="160" autocomplete="off"></label>
+  <label>Show <select id="filter"><option value="all">All pages</option><option value="unread">Unread</option><option value="read">Read</option></select></label>
+</div>
+<p id="count" role="status"></p>
 <p id="status" role="status"></p><div id="list" class="dx-list"></div>
 </main><script src="dexerion://assets/page-theme.js"></script><script>
 const list = document.querySelector('#list'), filter = document.querySelector('#filter'), status = document.querySelector('#status');
-let items = [];
+const query = document.querySelector('#query'), count = document.querySelector('#count');
+let items = [], loading = true;
 function render() {
-  list.replaceChildren();
-  const visible = items.filter(item => filter.value === 'all' || item.read === (filter.value === 'read'));
-  if (!visible.length) { const empty = document.createElement('p'); empty.textContent = 'No pages to show.'; list.append(empty); }
+  if (loading) return;
+  const terms = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let unread = 0;
+  const visible = [];
+  for (const item of items) {
+    if (!item.read) unread++;
+    if (filter.value !== 'all' && item.read !== (filter.value === 'read')) continue;
+    if (terms.length && !terms.every(term => item.searchText.includes(term))) continue;
+    visible.push(item);
+  }
+  const summary = visible.length === items.length
+    ? `${items.length} saved · ${unread} unread`
+    : `Showing ${visible.length} of ${items.length} saved · ${unread} unread`;
+  if (count.textContent !== summary) count.textContent = summary;
+  const fragment = document.createDocumentFragment();
+  if (!visible.length) {
+    const empty = document.createElement('p');
+    empty.textContent = !items.length ? 'No pages saved yet.' : terms.length ? 'No pages match this search.' :
+      filter.value === 'unread' ? 'No unread pages.' : 'No pages marked as read.';
+    fragment.append(empty);
+  }
   for (const item of visible) {
     const row = document.createElement('div'); row.className = 'dx-item';
     const main = document.createElement('div'); main.className = 'main';
@@ -24,13 +54,20 @@ function render() {
       button.onclick = () => change(action, item.id);
       actions.append(button);
     }
-    row.append(main, actions); list.append(row);
+    row.append(main, actions); fragment.append(row);
   }
+  list.replaceChildren(fragment);
 }
 async function change(action, id) {
-  try { items = await window.dexerion.invoke('dex:reading-list', action, id); status.textContent = ''; render(); }
-  catch (err) { status.textContent = err.message; }
+  try {
+    const result = await window.dexerion.invoke('dex:reading-list', action, id);
+    items = result.map(item => ({ ...item, searchText: (item.title + '\n' + item.url).toLowerCase() }));
+    loading = false;
+    status.textContent = '';
+    render();
+  } catch (err) { status.textContent = err.message; }
 }
 filter.onchange = render;
+query.oninput = render;
 change('list');
 </script></body></html>
