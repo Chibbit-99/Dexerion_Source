@@ -180,6 +180,15 @@ test('Reading list saves and marks an article read', () =>
     await expect(win.getByRole('status').filter({ hasText: 'Saved to reading list' })).toBeVisible();
     await sendMenu('reading');
     await expect.poll(() => pageEval('dexerion://reading', 'document.querySelector("#list").textContent')).toContain('Mountain field notes');
+    const filter = value => pageEval('dexerion://reading', `(() => {
+      const search = document.querySelector('#query');
+      search.value = ${JSON.stringify(value)};
+      search.dispatchEvent(new Event('input'));
+      return document.querySelector('#list').textContent;
+    })()`);
+    expect(await filter('not saved')).toContain('No pages match');
+    expect(await filter('MOUNTAIN 127.0.0.1')).toContain('Mountain field notes');
+    await expect.poll(() => pageEval('dexerion://reading', 'document.querySelector("#count").textContent')).toBe('1 saved · 1 unread');
     await pageEval('dexerion://reading', 'document.querySelector("[aria-label^=\'Mark read\']").click()');
     await expect.poll(() => pageEval('dexerion://reading', 'document.querySelector("#list").textContent')).toContain('Mark unread');
   }));
