@@ -527,8 +527,9 @@
 </dialog>
 <dialog id="command-dialog" aria-labelledby="command-label">
   <label id="command-label" for="command-query">Command palette</label>
-  <input id="command-query" type="search" autocomplete="off" placeholder="Search commands or open tabs">
-  <div id="command-results"></div>
+  <input id="command-query" type="search" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="command-results" placeholder="Search commands or open tabs">
+  <div id="command-results" role="listbox" aria-labelledby="command-label"></div>
+  <p id="command-empty" role="status" hidden>No matches</p>
   <small>↑ ↓ Select · Enter Open · Esc Close</small>
 </dialog>
 <div id="browser-command-status" role="status" hidden></div>

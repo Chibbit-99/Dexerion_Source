@@ -95,7 +95,7 @@ test('workspace UI moves ordinary tabs, shares pins, and restores without spawni
     const search = run.win.getByRole('dialog', { name: 'Search open tabs' });
     await expect(search).toBeVisible();
     await search.locator('#command-query').fill('Main fixture');
-    await expect(search.getByRole('button', { name: /Main fixture.*Main/ })).toBeVisible();
+    await expect(search.getByRole('option', { name: /Main fixture.*Main/ })).toBeVisible();
     await search.locator('#command-query').press('Enter');
     await expect.poll(active).toBe(base + '/main');
     await expect(row(work)).toHaveCount(0);
@@ -293,6 +293,73 @@ test('workspaces can be renamed or safely removed without closing or waking thei
       fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
+    }
+  }
+});
+
+test('tab search preserves the keyboard-selected tab when delayed results reorder', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-palette-selection-'));
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+    onboardingDecision: 'finished', restoreSession: false, welcomeDaily: false,
+  }));
+  const urls = ['/first', '/second'];
+  const server = http.createServer((req, res) => {
+    const title = urls.indexOf(req.url) === 0 ? 'Palette fixture First' : 'Palette fixture Second';
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<!doctype html><title>' + title + '</title><p>Local palette fixture</p>');
+  });
+  let run;
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const base = 'http://127.0.0.1:' + server.address().port;
+    run = await launchDexerion({ profile });
+    const invoke = (channel, ...args) => run.win.evaluate(([name, values]) => window.dexerion.invoke(name, ...values), [channel, args]);
+    const state = () => invoke('dex:get-state');
+    await expect.poll(async () => (await state()).tabs.length).toBeGreaterThan(0);
+    const first = await invoke('dex:new-tab', base + urls[0], false);
+    const second = await invoke('dex:new-tab', base + urls[1], false);
+    await invoke('dex:activate-tab', first);
+    await expect.poll(async () => (await state()).tabs.filter(t => t.title.startsWith('Palette fixture')).length).toBe(2);
+    const current = await state();
+    const tabs = [first, second].map(id => ({ ...current.tabs.find(t => t.id === id), winId: current.winId }));
+    await run.app.evaluate(({ BrowserWindow, ipcMain }) => {
+      // This app has a throwaway profile and is closed after the test.
+      ipcMain.removeHandler('dex:search-open-tabs');
+      ipcMain.handle('dex:search-open-tabs', () => new Promise(resolve => {
+        globalThis.dexPaletteFixtureResolve = resolve;
+      }));
+      BrowserWindow.getAllWindows()[0].webContents.send('dex:menu', 'tab-search');
+    });
+    const dialog = run.win.getByRole('dialog', { name: 'Search open tabs' });
+    const query = dialog.getByRole('combobox');
+    await expect(query).toBeFocused();
+    await query.fill('Palette fixture');
+    const firstOption = dialog.getByRole('option', { name: /Palette fixture First/ });
+    const secondOption = dialog.getByRole('option', { name: /Palette fixture Second/ });
+    await expect(firstOption).toHaveAttribute('aria-selected', 'true');
+    await query.press('ArrowDown');
+    await expect(secondOption).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => run.app.evaluate(() => Boolean(globalThis.dexPaletteFixtureResolve))).toBe(true);
+    await run.app.evaluate((_electron, entries) => globalThis.dexPaletteFixtureResolve(entries), [
+      { id: 'fixture-other', winId: 'fixture-other-window', title: 'Palette fixture Other' },
+      tabs[1], tabs[0],
+    ]);
+    await expect(dialog.getByRole('option', { name: /Palette fixture Other/ })).toBeVisible();
+    await expect(secondOption).toHaveAttribute('aria-selected', 'true');
+    await expect(query).toHaveAttribute('aria-activedescendant', await secondOption.getAttribute('id'));
+    await expect(query).toBeFocused();
+    await query.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect.poll(async () => (await state()).active).toBe(second);
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      server.closeAllConnections();
+      if (server.listening) await new Promise(resolve => server.close(resolve));
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   }
 });
