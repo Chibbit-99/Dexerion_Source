@@ -192,7 +192,7 @@ test('Tab search switches to the matching tab', () =>
     const dialog = win.getByRole('dialog', { name: 'Search open tabs' });
     await expect(dialog).toBeVisible();
     await win.locator('#command-query').fill('Mountain field');
-    await expect(dialog.getByRole('button', { name: /Mountain field/ })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /Mountain field/ })).toBeVisible();
     await win.locator('#command-query').press('Enter');
     await expect.poll(activeUrl).toBe(url);
   }));

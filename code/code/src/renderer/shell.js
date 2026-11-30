@@ -1584,6 +1584,7 @@ $('#workspace-remove-confirm').onclick = () => {
 const commandDialog = $('#command-dialog');
 const commandQuery = $('#command-query');
 const commandResults = $('#command-results');
+const commandEmpty = $('#command-empty');
 let commandActions;
 let commandTabsOnly = false, commandTabs = [], commandFetch = 0, commandItems = [], commandIndex = 0, commandStatusTimer, commandReturnFocus;
 const browserCommands = new Set(['bookmark-all-tabs', 'reader', 'save-reading', 'json-view', 'print', 'save-page', 'fullscreen', 'picture-in-picture', 'zoom-in', 'zoom-out', 'zoom-reset']);
@@ -1596,35 +1597,48 @@ function commandStatus(text) {
   clearTimeout(commandStatusTimer);
   commandStatusTimer = setTimeout(() => { status.hidden = true; }, 4200);
 }
-function drawCommandItems() {
+function drawCommandItems(preserveSelection = false) {
+  const priorKey = preserveSelection ? commandItems[commandIndex]?.key : null;
   const query = commandQuery.value.trim().toLowerCase().split(/\s+/);
   if (!commandActions && !commandTabsOnly) {
     const template = document.createElement('template');
     template.innerHTML = optionsMenuMarkup;
     commandActions = [...template.content.querySelectorAll('.mitem[data-m]')]
       .filter(b => !['command-palette', 'tab-search'].includes(b.dataset.m))
-      .map(b => ({ title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
+      .map(b => ({ key: 'action:' + b.dataset.m, title: b.querySelector('.tx').textContent.trim(), meta: b.querySelector('kbd')?.textContent || '', action: () => menuAction(b.dataset.m) }));
   }
   const actions = commandTabsOnly ? [] : commandActions;
-  const tabs = commandTabs.map(t => ({ title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.workspaceName ? t.workspaceName + ' · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
+  const tabs = commandTabs.map(t => ({ key: JSON.stringify([t.winId, t.id]), title: t.title || t.url || 'New tab', meta: (t.winId !== S?.winId ? 'Other window · ' : '') + (t.workspaceName ? t.workspaceName + ' · ' : '') + (t.url || ''), action: () => window.dexerion.invoke('dex:focus-search-tab', t.winId, t.id) }));
   commandItems = [...actions, ...tabs].filter(item => query.every(word => (item.title + ' ' + item.meta).toLowerCase().includes(word))).slice(0, 80);
-  commandIndex = 0;
+  commandIndex = priorKey ? commandItems.findIndex(item => item.key === priorKey) : (commandItems.length ? 0 : -1);
   commandResults.replaceChildren();
   for (const [i, item] of commandItems.entries()) {
     const b = document.createElement('button'), title = document.createElement('span'), detail = document.createElement('small');
     b.type = 'button';
+    b.id = 'command-option-' + i;
+    b.tabIndex = -1;
+    b.setAttribute('role', 'option');
+    b.onmousedown = event => event.preventDefault();
     title.textContent = item.title;
     detail.textContent = item.meta;
     b.append(title, detail);
     b.onclick = () => runCommand(i);
     commandResults.append(b);
   }
-  if (!commandItems.length) commandResults.textContent = 'No matches';
+  commandEmpty.hidden = commandItems.length !== 0;
   showCommandSelection();
 }
 function showCommandSelection() {
-  [...commandResults.children].forEach((b, i) => b.classList.toggle('selected', i === commandIndex));
-  commandResults.children[commandIndex]?.scrollIntoView({ block: 'nearest' });
+  [...commandResults.children].forEach((b, i) => {
+    const selected = i === commandIndex;
+    b.classList.toggle('selected', selected);
+    b.setAttribute('aria-selected', String(selected));
+  });
+  const selected = commandResults.children[commandIndex];
+  if (selected) {
+    commandQuery.setAttribute('aria-activedescendant', selected.id);
+    selected.scrollIntoView({ block: 'nearest' });
+  } else commandQuery.removeAttribute('aria-activedescendant');
 }
 async function runCommand(index) {
   const item = commandItems[index];
@@ -1646,8 +1660,9 @@ function openCommands(tabsOnly) {
   const request = ++commandFetch;
   window.dexerion.invoke('dex:search-open-tabs').then(tabs => {
     if (!commandDialog.open || request !== commandFetch) return;
+    if (!Array.isArray(tabs)) return;
     commandTabs = tabs;
-    drawCommandItems();
+    drawCommandItems(true);
   }).catch(() => {});
   commandQuery.focus();
   window.dexerion.invoke('dex:command-palette-visible', true).catch(() => {});
@@ -1658,13 +1673,15 @@ commandDialog.addEventListener('close', () => {
     if (commandReturnFocus && commandReturnFocus !== document.body) commandReturnFocus.focus();
   }
 });
-commandQuery.addEventListener('input', drawCommandItems);
+commandQuery.addEventListener('input', () => drawCommandItems());
 commandDialog.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target === commandQuery) { e.preventDefault(); runCommand(commandIndex); }
   if (!commandItems.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
   e.preventDefault();
   commandQuery.focus();
-  commandIndex = (commandIndex + (e.key === 'ArrowDown' ? 1 : -1) + commandItems.length) % commandItems.length;
+  const down = e.key === 'ArrowDown';
+  commandIndex = commandIndex < 0 ? (down ? 0 : commandItems.length - 1)
+    : (commandIndex + (down ? 1 : -1) + commandItems.length) % commandItems.length;
   showCommandSelection();
 });
 
