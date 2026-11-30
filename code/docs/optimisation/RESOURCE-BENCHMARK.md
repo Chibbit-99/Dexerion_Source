@@ -381,3 +381,26 @@ used the same package version (1.0.0-ci) and packaging inputs as the base
 of #99; its tested revision differs from the base only in documentation
 and the offline benchmark instrumenter. The two builds ran in separate
 jobs. This comparison does not measure RAM or startup speed.
+
+## Installer size: development-only dependencies
+
+[PR #101](https://github.com/Chibbit-99/Dexerion_Source/pull/101) moved the
+three build-time frontend packages to development dependencies, taking seven
+npm package trees out of the application archive without changing locked
+versions or vendored runtime assets. The Windows and Ubuntu archive checks
+confirmed that `adm-zip` remained and exercised the extension ZIP extractor
+and Dexi ZIP exporter with synthetic inputs and the packaged module.
+[Source](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46346418261)
+and [installed](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46346418255)
+checks passed on Windows, Ubuntu and Debian. The merge `44fe2a662f3e9fa4002a7470ae5377fd4a498b24` has
+the tested archive-input tree `20e55d9cd1c77eecb51e7e50710e66b6a09abf6e`.
+
+| Installer | After #99 (bytes) | After #101 (bytes) | Further reduction |
+| --- | ---: | ---: | ---: |
+| Windows EXE | 116,762,312 | 113,690,601 | 2.6% |
+| Debian package | 104,270,448 | 101,629,176 | 2.5% |
+| AppImage | 133,166,430 | 128,164,304 | 3.8% |
+
+Actual file sizes from the separate hosted installer runs at package version
+1.0.0-ci, not artifact ZIP sizes. No release was published. The measurement
+does not establish a change in startup time or RAM.
