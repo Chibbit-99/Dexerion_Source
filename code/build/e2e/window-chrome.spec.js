@@ -2,10 +2,12 @@
 const { test, expect } = require('@playwright/test');
 const { launchDexerion } = require('./app');
 const { checkBackgroundPaint } = require('./background-paint-fixture');
+const { compareDesktopPixel } = require('./desktop-pixel-fixture');
 const fs = require('node:fs');
+const http = require('node:http');
 
-async function withWindow(fn, args = []) {
-  const run = await launchDexerion({ attempts: 1, args });
+async function withWindow(fn, args = [], options = {}) {
+  const run = await launchDexerion({ attempts: 1, args, ...options });
   try { await fn(run); }
   finally {
     try { await run.app.close(); }
@@ -135,4 +137,106 @@ test('system titlebar can be restored at launch', async () => {
 test('Adaptive GPU paints a background document after minimizing and restoring its window', async () => {
   test.skip(!['win32', 'linux'].includes(process.platform), 'Native minimize and Desktop test matrix cover Windows and Linux.');
   await checkBackgroundPaint({ minimize: true });
+});
+
+test('live tabs remain visible through window resize, switching and close without opening a menu', async () => {
+  test.skip(!['win32', 'linux'].includes(process.platform), 'Desktop paint matrix covers Windows and Linux.');
+  const pages = {
+    '/green': { title: 'Green resize fixture', rgb: [54, 178, 84] },
+    '/blue': { title: 'Blue resize fixture', rgb: [58, 105, 207] },
+  };
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    const page = Object.hasOwn(pages, req.url) ? pages[req.url] : null;
+    if (!page) { res.writeHead(404); res.end(); return; }
+    hits.push(req.url);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('<!doctype html><title>' + page.title + '</title><style>html{background:rgb(' + page.rgb.join(',') + ')}</style>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  try {
+    await withWindow(async ({ app, win }) => {
+      const invoke = (channel, ...args) => win.evaluate(([name, data]) => window.dexerion.invoke(name, ...data), [channel, args]);
+      const state = () => invoke('dex:get-state');
+      const row = id => win.locator(`[data-tab-id="${id}"]`);
+      const resize = narrow => app.evaluate(({ BrowserWindow, screen }, narrow) => {
+        const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+        const work = screen.getPrimaryDisplay().workArea;
+        owner.setBounds({ x: work.x + 16, y: work.y + 16, width: Math.min(work.width - 48, narrow ? 610 : 880),
+          height: Math.min(work.height - 48, narrow ? 450 : 580) });
+        owner.focus();
+      }, narrow);
+      const settled = (route, id, other) => app.evaluate(({ BrowserWindow, webContents }, [origin, route, id, other]) => {
+        const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
+        const contents = webContents.getAllWebContents();
+        const wc = contents.find(page => page.getURL() === origin + route);
+        const views = owner.contentView.children;
+        const view = wc && views.find(v => v.webContents === wc);
+        const box = view?.getBounds();
+        const content = owner.getContentBounds();
+        return {
+          rendererId: wc?.id, sameRenderer: id === null || wc?.id === id,
+          loaded: Boolean(wc && !wc.isLoading()),
+          attached: Boolean(view?.getVisible()),
+          otherAttached: views.some(v => v.webContents?.getURL() === origin + other),
+          fillsWindow: Boolean(box && box.x >= 0 && box.y >= 0 && box.width > 80 && box.height > 80 &&
+            box.x + box.width === content.width && box.y + box.height === content.height),
+          width: content.width,
+        };
+      }, [origin, route, id, other]);
+      const capture = route => app.evaluate(async ({ webContents, nativeImage }, url) => {
+        const wc = webContents.getAllWebContents().find(page => page.getURL() === url);
+        if (!wc) return null;
+        const debug = wc.debugger;
+        let attached = false;
+        try {
+          if (!debug.isAttached()) { debug.attach('1.3'); attached = true; }
+          const { data } = await debug.sendCommand('Page.captureScreenshot', {
+            format: 'png', clip: { x: 12, y: 12, width: 6, height: 6, scale: 1 },
+          });
+          return [...nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap().subarray(0, 4)];
+        } catch { return null; }
+        finally { if (attached && debug.isAttached()) debug.detach(); }
+      }, origin + route);
+      async function expectPage(route, other, sameRenderer, phase) {
+        await expect.poll(() => settled(route, sameRenderer, other), { message: phase + ': attached live render view fills current bounds' })
+          .toMatchObject({ sameRenderer: true, loaded: true, attached: true, otherAttached: false, fillsWindow: true });
+        const [r, g, b] = pages[route].rgb;
+        const expected = [b, g, r, 255];
+        // Check the composed desktop BEFORE asking Chromium for a capture:
+        // a screenshot request can itself cause a new frame to be painted.
+        if (process.env.GITHUB_ACTIONS === 'true' && process.env.DEX_E2E_DESKTOP_PIXELS === '1') {
+          await expect.poll(() => compareDesktopPixel(app, origin + route, expected), { message: phase + ': composed desktop paint' })
+            .toMatchObject({ status: 'matched' });
+        }
+        await expect.poll(() => capture(route), { message: phase + ': Chromium surface paint' }).toEqual(expected);
+        return settled(route, sameRenderer, other);
+      }
+      await resize(false);
+      const green = await invoke('dex:new-tab', origin + '/green', false);
+      const initial = await expectPage('/green', '/blue', null, 'Initial green');
+      const blue = await invoke('dex:new-tab', origin + '/blue', false);
+      const second = await expectPage('/blue', '/green', null, 'Initial blue');
+      await resize(true);
+      await row(green).getByRole('button', { name: pages['/green'].title }).click();
+      await expect.poll(async () => (await state()).active).toBe(green);
+      await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue')).width).toBeLessThan(initial.width);
+      await expectPage('/green', '/blue', initial.rendererId, 'Green after narrow switch');
+
+      await row(blue).getByRole('button', { name: pages['/blue'].title }).click();
+      await expectPage('/blue', '/green', second.rendererId, 'Blue after narrow switch');
+      await resize(false);
+      await row(blue).hover();
+      await row(blue).getByRole('button', { name: 'Close ' + pages['/blue'].title, exact: true }).click();
+      await expect.poll(async () => (await state()).active).toBe(green);
+      await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue')).width).toBe(initial.width);
+      await expectPage('/green', '/blue', initial.rendererId, 'Green after active tab closed and size restored');
+      expect(hits).toEqual(['/green', '/blue']);
+      await expect(win.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+    }, [], { gpu: 'adaptive' });
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
