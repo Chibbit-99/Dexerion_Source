@@ -151,7 +151,10 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
 
     await run.app.close();
     run = null;
-    run = await launchDexerion({ attempts: 1, profile });
+    // Hosted runners can lose the Electron attach handshake after the app
+    // has booted. Retry only that launch, reusing the directory whose saved
+    // routing and account state the assertions below must still verify.
+    run = await launchDexerion({ attempts: 2, profile });
     const restarted = await accountWindow('default');
     await showSettings(restarted);
     expect(await setting('window.dexerion.invoke("dex:download-rule")')).toEqual({ extension: 'pdf', folder: approved });
