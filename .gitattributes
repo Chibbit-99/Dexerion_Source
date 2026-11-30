@@ -1,0 +1,2 @@
+# Keep the generated shell icon script byte-identical on every checkout.
+/code/code/assets/vendor/lucide-shell.js text eol=lf

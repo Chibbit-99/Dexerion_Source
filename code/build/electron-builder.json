@@ -34,7 +34,7 @@
     { "ext": "xhtml", "name": "Dexerion HTML", "role": "Browser" }
   ],
   "files": [
-    { "from": "../code", "to": ".", "filter": ["**/*", "!assets/ocr/**", "!assets/vendor/tesseract.min.js", "!assets/vendor/tesseract-LICENSE.txt"] },
+    { "from": "../code", "to": ".", "filter": ["**/*", "!assets/ocr/**", "!assets/vendor/tesseract.min.js", "!assets/vendor/tesseract-LICENSE.txt", "!assets/vendor/lucide.min.js"] },
     "package.json"
   ],
   "extraMetadata": {

@@ -198,7 +198,11 @@ test('nested bookmark folders organize links without moving the bar or mixing pr
 
     await run.app.close();
     run = null;
-    run = await launchDexerion({ attempts: 1, profile });
+    // The Windows source runner can time out attaching to Electron before
+    // this restart test sees any window. Retry only the launch, once, using
+    // the same profile; no bookmark, profile-isolation or UI assertion retries.
+    const attempts = process.platform === 'win32' && !process.env.DEX_E2E_PACKAGED_EXECUTABLE ? 2 : 1;
+    run = await launchDexerion({ attempts, profile });
     let restoredShell;
     await expect.poll(async () => {
       for (const page of run.app.windows()) {
