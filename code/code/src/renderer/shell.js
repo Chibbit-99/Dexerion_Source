@@ -1103,13 +1103,15 @@ function displayUrl(u) {
   return u;
 }
 
-// Local mirror of the bookmarked URLs, so the star can be painted synchronously
-// (no IPC on the render path) and flips the instant it is clicked.
-function bookmarkSet() {
-  const set = new Set();
-  const roots = S && S.bookmarks && S.bookmarks.roots;
-  if (roots) for (const k of Object.keys(roots)) for (const b of (roots[k] || [])) set.add(b.url);
-  return set;
+// Consult the current account's mirrored bookmarks synchronously, without
+// building a full URL index for each star update or click.
+function hasBookmark(url) {
+  const roots = S?.bookmarks?.roots;
+  if (!roots) return false;
+  for (const k of Object.keys(roots)) {
+    for (const b of (roots[k] || [])) if (b.url === url) return true;
+  }
+  return false;
 }
 function updateBookmarkStar(act) {
   const btn = $('#bookmark-btn');
@@ -1120,7 +1122,7 @@ function updateBookmarkStar(act) {
     return;
   }
   btn.classList.remove('disabled');
-  const marked = bookmarkSet().has(url);
+  const marked = hasBookmark(url);
   setIcon(btn, marked ? 'starOn' : 'star');
   btn.classList.toggle('bookmarked', marked);
   btn.title = marked ? 'Remove this bookmark' : 'Bookmark this page';
@@ -1198,7 +1200,7 @@ function toggleBookmark() {
   if (!/^https?:\/\//i.test(act.url)) return;
   const url = act.url;
   const btn = $('#bookmark-btn');
-  const nowMarked = !(bookmarkSet().has(url) || btn.classList.contains('bookmarked'));
+  const nowMarked = !(hasBookmark(url) || btn.classList.contains('bookmarked'));
   // Flip the star immediately; persist in the background. Nothing on the click
   // path awaits, so there is no perceptible delay.
   setIcon(btn, nowMarked ? 'starOn' : 'star');
