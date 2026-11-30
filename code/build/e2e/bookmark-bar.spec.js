@@ -106,6 +106,64 @@ test('the address-bar star adds and removes bookmarks with the bar shown or hidd
   }
 });
 
+test('New Tab paints cached icons without fetching uncached bookmarks', async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-bookmark-icons-'));
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="green" d="M0 0h8v8H0z"/></svg>';
+  const image = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+  let requests = 0;
+  const server = http.createServer((req, res) => {
+    requests++;
+    res.writeHead(req.url === '/favicon.ico' ? 200 : 404, { 'Content-Type': 'image/svg+xml' });
+    res.end(svg);
+  });
+  let run;
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const dir = path.join(profile, 'Accounts', 'default');
+    fs.mkdirSync(dir, { recursive: true });
+    const cached = { id: 'cached', title: 'Cached site', url: origin + '/cached', favicon: image };
+    const imported = Array.from({ length: 8 }, (_, i) => ({
+      id: 'imported-' + i, title: 'Imported site ' + i, url: origin + '/imported-' + i,
+    }));
+    fs.writeFileSync(path.join(dir, 'bookmarks.json'), JSON.stringify({ roots: { bar: [cached], other: imported } }));
+    run = await launchDexerion({ attempts: 1, profile });
+    const invoke = (name, ...args) => run.win.evaluate(([id, params]) => window.dexerion.invoke(id, ...params), [name, args]);
+    await expect.poll(async () => Boolean((await invoke('dex:get-state')).active)).toBe(true);
+    await invoke('dex:new-tab', 'dexerion://newtab', false);
+    const grid = () => run.app.evaluate(({ BrowserWindow }, cachedUrl) => {
+      const host = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/shell.html'));
+      const page = host?.contentView.children.find(v => v.getVisible() && v.webContents?.getURL() === 'dexerion://newtab');
+      return page?.webContents.executeJavaScript(`[...document.querySelectorAll('#starred .tile')].map(tile => ({
+        cached: tile.dataset.url === ${JSON.stringify(cachedUrl)},
+        image: Boolean(tile.querySelector('.fav img')?.naturalWidth),
+        letter: tile.querySelector('.fav').textContent,
+      }))`) ?? [];
+    }, cached.url);
+    const rows = [
+      { cached: true, image: true, letter: '' },
+      ...imported.map(() => ({ cached: false, image: false, letter: '1' })),
+    ];
+    await expect.poll(grid).toEqual(rows);
+    // The previous page scheduled a second favicon-map read after four seconds.
+    await new Promise(resolve => setTimeout(resolve, 4200));
+    expect(requests).toBe(0);
+    expect(await grid()).toEqual(rows);
+    const explicit = origin + '/explicit';
+    await invoke('dex:bookmark-add', { title: 'Explicit site', url: explicit });
+    await expect.poll(async () => (await invoke('dex:get-state')).bookmarks.roots.other
+      .find(row => row.url === explicit)?.favicon).toEqual(image);
+    expect(requests).toBe(1);
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+});
+
 test('nested bookmark folders organize links without moving the bar or mixing profiles across restart', async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dexerion-bookmark-folders-'));
   const favicon = 'data:image/png;base64,fixture';
