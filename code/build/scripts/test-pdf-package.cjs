@@ -77,6 +77,7 @@ test('installed app archive omits unused OCR and preserves the PDF runtime byte 
     assert(!entries.some(name => /^\/assets\/(?:ocr(?:\/|$)|vendor\/tesseract(?:-LICENSE\.txt|\.min\.js)$)/.test(name)),
       'the packaged application still contains unused OCR assets');
     for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs', 'pdfjs-LICENSE.txt']) {
-      assert.deepEqual(asar.extractFile(archive, 'assets/pdf/' + file), fs.readFileSync(pdfAsset(file)));
+      assert(entries.includes('/assets/pdf/' + file), 'missing packaged PDF asset: ' + file);
+      assert.deepEqual(asar.extractFile(archive, path.join('assets', 'pdf', file)), fs.readFileSync(pdfAsset(file)));
     }
   });
