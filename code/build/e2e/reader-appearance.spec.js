@@ -83,6 +83,25 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
     await navigate(normal, base + '/article');
     expect(await page(base + '/article', 'window.fixtureScriptRan')).toBe(true);
     expect(await page(base + '/article', 'window.dexerion.invoke("dex:reader-appearance-save", {theme:"light"}).then(()=>false,()=>true)')).toBe(true);
+    // This spec also runs against installed packages. Reuse the live article
+    // and profile instead of launching a second app just for the Library.
+    expect(await invoke(normal, 'dex:browser-command', 'save-reading')).toMatchObject({
+      ok: true, message: 'Saved to reading list',
+    });
+    const readingUrl = 'dexerion://reading';
+    const readingTab = await invoke(normal, 'dex:new-tab', readingUrl, false);
+    await expect.poll(() => active(normal)).toBe(readingUrl);
+    await expect.poll(() => page(readingUrl, 'document.querySelector("#count")?.textContent')).toBe('1 saved · 1 unread');
+    const searchReading = text => page(readingUrl, `(() => {
+      const field = document.querySelector('#query');
+      field.value = ${JSON.stringify(text)};
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      return document.querySelector('#list').textContent;
+    })()`);
+    expect(await searchReading('not saved')).toContain('No pages match this search');
+    expect(await searchReading('READING 127.0.0.1')).toContain('Reading field notes');
+    await invoke(normal, 'dex:close-tab', readingTab);
+    await expect.poll(() => active(normal)).toBe(base + '/article');
     const tabs = (await state(normal)).tabs.length;
     const reader = await openReader(normal);
     const initial = await appearance(reader);
