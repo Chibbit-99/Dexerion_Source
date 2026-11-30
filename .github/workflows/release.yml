@@ -17,6 +17,7 @@ on:
       - '.github/packaging/**'
       - 'code/build/electron-builder.json'
       - 'code/build/scripts/test-pdf-package.cjs'
+      - 'code/build/scripts/test-packaged-runtime-deps.cjs'
       - 'code/build/package*.json'
       - 'code/build/installer/**'
       - 'code/build/e2e/app.js'
@@ -190,6 +191,7 @@ jobs:
         run: |
           if [[ "${{ runner.os }}" == 'Windows' ]]; then unpacked=win-unpacked; else unpacked=linux-unpacked; fi
           DEX_PDF_PACKAGE_ASAR="dist/$unpacked/resources/app.asar" node --test scripts/test-pdf-package.cjs
+          DEX_RUNTIME_DEPS_ASAR="dist/$unpacked/resources/app.asar" node --test scripts/test-packaged-runtime-deps.cjs
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
