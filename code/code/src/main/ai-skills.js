@@ -55,7 +55,7 @@ const SKILLS = [
   },
   {
     id: 'read_pdf', name: 'Read the PDF', tier: 1, availability: 'ready', executor: 'pdf',
-    description: 'Read the current or an attached PDF, including scanned pages.',
+    description: 'Read selectable text from a PDF. Image-only scans are not supported.',
     params: { pages: { type: 'string', max: 80 } },
   },
   {
