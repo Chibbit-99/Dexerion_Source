@@ -46,7 +46,7 @@ function closeBookmarkPopup(run, trail = []) {
   }, trail);
 }
 
-test('an enabled bookmarks bar shows the first page starred from the address bar', async () => {
+test('the address-bar star adds and removes bookmarks with the bar shown or hidden', async () => {
   const fixture = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end('<!doctype html><title>Dexerion bookmark fixture</title><main>Local fixture</main>');
@@ -66,13 +66,36 @@ test('an enabled bookmarks bar shows the first page starred from the address bar
       const s = await invoke('dex:get-state');
       return s.tabs.find(t => t.id === s.active)?.title;
     }).toBe('Dexerion bookmark fixture');
-    await win.locator('#bookmark-btn').click();
-    await expect(bar.getByText('Dexerion bookmark fixture')).toBeVisible();
-    await expect.poll(async () => (await invoke('dex:get-state')).bookmarks.roots.bar.some(b => b.url === url && !b.id.startsWith('tmp'))).toBe(true);
+    const star = win.locator('#bookmark-btn');
+    const title = 'Dexerion bookmark fixture';
+    const persisted = root => expect.poll(async () => (await invoke('dex:get-state')).bookmarks.roots[root]
+      .filter(b => b.url === url && !b.id.startsWith('tmp')).length);
+    await expect(star).toHaveAttribute('title', 'Bookmark this page');
+    await star.click();
+    await expect(star).toHaveAttribute('title', 'Remove this bookmark');
+    await expect(bar.getByText(title)).toBeVisible();
+    await persisted('bar').toBe(1);
     await invoke('dex:settings-save', { showBookmarksBar: false });
     await expect(bar).toBeHidden();
     await invoke('dex:settings-save', { showBookmarksBar: true });
-    await expect(bar.getByText('Dexerion bookmark fixture')).toBeVisible();
+    await expect(bar.getByText(title)).toBeVisible();
+    await star.click();
+    await expect(star).toHaveAttribute('title', 'Bookmark this page');
+    await persisted('bar').toBe(0);
+    await expect(bar.getByText(title)).toHaveCount(0);
+
+    await invoke('dex:settings-save', { showBookmarksBar: false });
+    await expect(bar).toBeHidden();
+    await star.click();
+    await expect(star).toHaveAttribute('title', 'Remove this bookmark');
+    await persisted('other').toBe(1);
+    await invoke('dex:settings-save', { showBookmarksBar: true });
+    await expect(bar).toBeVisible();
+    await expect(bar.getByText(title)).toHaveCount(0);
+    await expect(star).toHaveAttribute('title', 'Remove this bookmark');
+    await star.click();
+    await expect(star).toHaveAttribute('title', 'Bookmark this page');
+    await persisted('other').toBe(0);
   } finally {
     try { if (run) await run.app.close(); }
     finally {
