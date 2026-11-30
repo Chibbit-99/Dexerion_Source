@@ -355,3 +355,29 @@ packaged CLI loopback timings, not native GIO delivery, desktop paint,
 or an explanation for intermittent black tabs. Keep the queue that
 protects early and multiple desktop links, and test any optimization
 separately on native paths and painted content.
+
+## Installer size: unused OCR assets
+
+[PR #99](https://github.com/Chibbit-99/Dexerion_Source/pull/99) kept the unused
+OCR files in the source tree but removed them from the packaged application.
+The exact tested tree `80c31a9984c4a93018f8af264741132f6442d611` matches
+the squash merge `e54316fb7e4201592195b2be28f7846ef1053c34`. The
+[browser checks](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46336481299)
+and [installer checks](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46336481288)
+passed on Windows, Ubuntu and Debian. Windows and Ubuntu verified the real
+application archive retained PDF.js, its worker and its license byte for byte.
+Text and image-only PDF fixtures distinguish text extraction from OCR; no
+release was published.
+
+| Installer | Before (bytes) | After (bytes) | Reduction |
+| --- | ---: | ---: | ---: |
+| Windows EXE | 131,045,347 | 116,762,312 | 10.9% |
+| Debian package | 117,363,584 | 104,270,448 | 11.2% |
+| AppImage | 148,580,439 | 133,166,430 | 10.4% |
+
+These are actual installer bytes from the hosted inventory steps, not ZIP
+sizes. The [baseline run](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46234095127)
+used the same package version (1.0.0-ci) and packaging inputs as the base
+of #99; its tested revision differs from the base only in documentation
+and the offline benchmark instrumenter. The two builds ran in separate
+jobs. This comparison does not measure RAM or startup speed.
