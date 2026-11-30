@@ -559,12 +559,8 @@ function paintFav(favEl,dataUrl){
     s.innerHTML='<div class="empty hint"><b>Nothing starred yet</b> Press <b>☆</b> in the toolbar on any page to pin it here.</div>';
     return;
   }
-  // Site icons for the grid: bookmark records carry the favicon the page
-  // reported, inlined as a data URL by main (the internal-page CSP only lets
-  // dexerion:/data: images through, so a remote icon URL would never paint).
-  // Asking also nudges main to fetch icons for bookmarks that predate this.
-  let favs={};
-  try{favs=await window.dexerion.invoke('dex:bookmark-favicons')||{};}catch{}
+  // Render icons already stored in this account's bookmark snapshot.
+  // Uncached imports keep their letter without contacting saved sites.
   shown.forEach((b,i)=>{
     const host=hostOf(b.url);
     const d=document.createElement('div');
@@ -579,7 +575,7 @@ function paintFav(favEl,dataUrl){
     fav.className='fav';
     fav.style.setProperty('--h',hueOf(host));
     fav.textContent=(host[0]||'◆').toUpperCase();
-    paintFav(fav,favs[b.url]);
+    paintFav(fav,b.favicon);
     const tx=document.createElement('span');tx.className='tx';
     const nm=document.createElement('b');nm.textContent=b.title||host;
     const sm=document.createElement('small');sm.textContent=host;
@@ -598,17 +594,6 @@ function paintFav(favEl,dataUrl){
     d.append(fav,tx,x);
     s.appendChild(d);
   });
-  // Icons fetched in the background for older bookmarks land after this
-  // paint; pick them up once so a first visit already shows them.
-  setTimeout(async()=>{
-    try{
-      const later=await window.dexerion.invoke('dex:bookmark-favicons')||{};
-      for(const tile of s.querySelectorAll('.tile')){
-        const favEl=tile.querySelector('.fav');
-        if(favEl&&!favEl.querySelector('img'))paintFav(favEl,later[tile.dataset.url]);
-      }
-    }catch{}
-  },4000);
 })();
 
 /* ================= Tasks (read + toggle; add from the rail panel) ================= */
