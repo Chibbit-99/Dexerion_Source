@@ -361,8 +361,12 @@ test('live tab remains rendered while the options menu is open, and after tab sw
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(paintsRed).toBe(true);
     expect((await snapshot(url)).attached).toBe(false);
+    // A surface can paint before did-stop-loading reaches the shell. Wait
+    // until the dual-purpose toolbar button really means Reload, not Stop.
+    const reloadPage = win.getByRole('button', { name: 'Reload page', exact: true });
+    await expect(reloadPage).toBeEnabled();
     const previousVisits = visits.get('/second-paint');
-    await win.locator('[data-nav=reload]').click();
+    await reloadPage.click();
     await expect.poll(() => visits.get('/second-paint')).toBeGreaterThan(previousVisits);
     await expect.poll(paintsRed).toBe(true);
     // Exercise the existing idle-sleep path, which destroys the background
@@ -375,6 +379,8 @@ test('live tab remains rendered while the options menu is open, and after tab sw
     await expect.poll(() => visits.get('/article')).toBeGreaterThan(originalVisits);
     await expect.poll(paintsGreen).toBe(true);
 
+    await expect(reloadPage).toBeEnabled();
+    const beforeRepair = visits.get('/article');
     // Reproduce a native view left hidden out of band, independently of the
     // menu operation. A regular refresh must repair the View before load.
     await app.evaluate(({ BrowserWindow }, target) => {
@@ -384,8 +390,13 @@ test('live tab remains rendered while the options menu is open, and after tab sw
       page.setVisible(false);
     }, url);
     expect((await snapshot(url)).attached).toBe(false);
-    await win.locator('[data-nav=reload]').click();
-    await expect.poll(paintsGreen).toBe(true);
+    await reloadPage.click();
+    await expect.poll(() => visits.get('/article'), { message: 'Reload must request the fixture again' }).toBeGreaterThan(beforeRepair);
+    await expect.poll(async () => {
+      const { attached, visible } = await snapshot(url);
+      return { attached, visible };
+    }, { message: 'The active view must reattach visibly after reload' }).toEqual({ attached: true, visible: true });
+    await expect.poll(paintsGreen, { message: 'The repaired tab surface must paint green' }).toBe(true);
 
     // The command palette, unlike the menu, is deliberately modal. Its
     // Escape-then-restore sequence must reattach the current browser view.
