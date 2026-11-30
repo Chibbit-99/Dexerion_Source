@@ -219,12 +219,12 @@ test('live tabs remain visible through window resize, switching and close withou
       const blue = await invoke('dex:new-tab', origin + '/blue', false);
       const second = await expectPage('/blue', '/green', null, 'Initial blue');
       await resize(true);
-      await row(green).getByRole('button', { name: pages['/green'].title }).click();
+      await row(green).getByRole('button', { name: pages['/green'].title, exact: true }).click();
       await expect.poll(async () => (await state()).active).toBe(green);
       await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue')).width).toBeLessThan(initial.width);
       await expectPage('/green', '/blue', initial.rendererId, 'Green after narrow switch');
 
-      await row(blue).getByRole('button', { name: pages['/blue'].title }).click();
+      await row(blue).getByRole('button', { name: pages['/blue'].title, exact: true }).click();
       await expectPage('/blue', '/green', second.rendererId, 'Blue after narrow switch');
       await resize(false);
       await row(blue).hover();
