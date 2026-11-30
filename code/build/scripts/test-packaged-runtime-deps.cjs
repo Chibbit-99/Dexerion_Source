@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+require('./test-lucide-shell.cjs');
 
 const devOnly = ['lucide', 'motion', 'open-props', 'framer-motion', 'motion-dom', 'motion-utils', 'tslib'];
 const pkg = require('../package.json');
@@ -31,11 +32,14 @@ test('packaged app omits frontend npm copies and retains ZIP plus vendored front
         entry.includes('/node_modules/' + name + '/')), 'Unexpected packaged development dependency: ' + name);
     }
     const shell = asar.extractFile(archive, path.join('src', 'renderer', 'shell.html')).toString('utf8');
-    const iconScript = shell.match(/src="[^"]*assets\/vendor\/(lucide(?:\.min|-shell)\.js)"/)?.[1];
-    assert(iconScript, 'Shell must load the vendored icon script');
-    for (const asset of [iconScript, 'motion.js', 'open-props.min.css']) {
+    assert.match(shell, /src="[^"]*assets\/vendor\/lucide-shell\.js"/);
+    assert(!seen.has('/assets/vendor/lucide.min.js'), 'Full Lucide registry should not ship');
+    for (const asset of ['lucide-shell.js', 'motion.js', 'open-props.min.css']) {
       assert(seen.has('/assets/vendor/' + asset), 'Missing vendored asset: ' + asset);
     }
+    const iconPath = path.join('assets', 'vendor', 'lucide-shell.js');
+    const expectedIcons = require('node:fs').readFileSync(path.join(__dirname, '..', '..', 'code', iconPath));
+    assert.deepEqual(asar.extractFile(archive, iconPath), expectedIcons, 'Packaged shell icon bytes differ from source');
   });
 
 test('ZIP import and export helpers work with the module shipped inside the app',
