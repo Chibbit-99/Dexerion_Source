@@ -190,3 +190,139 @@ test('multiple file type rules retain legacy choices, avoid collisions, and stay
     }
   }
 });
+
+test('website and extension rules share an order and use the real download hosts', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-site-download-'));
+  const profile = path.join(root, 'profile');
+  const defaultDir = path.join(root, 'Default');
+  const pdfDir = path.join(root, 'PDFs');
+  const siteDir = path.join(root, 'Website');
+  for (const dir of [profile, defaultDir, pdfDir, siteDir]) fs.mkdirSync(dir);
+  const [regular, pdf, site] = [defaultDir, pdfDir, siteDir].map(p => fs.realpathSync.native(p));
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
+    downloadDir: regular, onboardingDecision: 'finished', restoreSession: true, welcomeDaily: false,
+  }));
+  const host = name => 'http://' + name + ':' + server.address().port;
+  const portal = () => host('portal.fixture.test') + '/portal';
+  const frameUrl = () => host('team.rules.fixture.test') + '/frame';
+  const direct = () => host('files.other.fixture.test');
+  const final = () => host('files.rules.fixture.test');
+  const lookalike = () => host('notrules.fixture.test');
+  const file = path.join(profile, 'Accounts', 'default', 'download-rule.json');
+  const server = http.createServer((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.url === '/portal' || req.url === '/frame') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(req.url === '/portal' ? '<!doctype html><iframe src="' + frameUrl() + '"></iframe>' :
+        '<!doctype html><a href="' + direct() + '/from-frame">Download</a>');
+      return;
+    }
+    if (req.url === '/redirect') {
+      res.writeHead(302, { Location: final() + '/after-redirect' });
+      res.end();
+      return;
+    }
+    if (!['/from-frame', '/first-type', '/after-redirect', '/lookalike', '/missing', '/restored'].includes(req.url)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': 'attachment; filename="' + req.url.slice(1) + '.pdf"',
+    });
+    res.end('fixture download');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const settings = 'dexerion://settings';
+  const args = ['--host-resolver-rules=MAP *.fixture.test 127.0.0.1', '--no-proxy-server'];
+  let run;
+  const invoke = (name, ...data) => run.win.evaluate(([n, a]) => window.dexerion.invoke(n, ...a), [name, data]);
+  const page = (url, source) => run.app.evaluate(({ webContents }, [url, source]) => {
+    const wc = webContents.getAllWebContents().find(item => item.getURL() === url);
+    return wc ? wc.executeJavaScript(source) : null;
+  }, [url, source]);
+  const status = expectText => expect.poll(() => page(settings, 'document.getElementById("download-rule-status")?.textContent')).toBe(expectText);
+  async function verifyDownload(url, dir, filename) {
+    let found;
+    await expect.poll(async () => {
+      found = (await invoke('dex:downloads')).find(d => d.url === url);
+      return found?.state;
+    }).toBe('completed');
+    expect(found.path).toBe(path.join(dir, filename));
+    expect(fs.readFileSync(found.path, 'utf8')).toBe('fixture download');
+  }
+  try {
+    run = await launchDexerion({ attempts: 2, profile, args });
+    await invoke('dex:new-tab', settings, false);
+    await expect.poll(() => page(settings, 'document.getElementById("download-rule-ext")?.disabled')).toBe(false);
+    await run.app.evaluate(({ dialog }, [pdf, site]) => {
+      dialog.showOpenDialog = async (_owner, options) => ({
+        canceled: false, filePaths: [options.title.endsWith('.pdf') ? pdf : site],
+      });
+    }, [pdf, site]);
+    await page(settings, `(() => {
+      document.getElementById('download-rule-ext').value='pdf';
+      document.getElementById('download-rule-choose').click();
+    })()`);
+    await status('Download rule saved.');
+    await page(settings, `(() => {
+      const kind=document.getElementById('download-rule-kind');
+      kind.value='site';
+      kind.dispatchEvent(new Event('change'));
+      document.getElementById('download-rule-ext').value='https://rules.fixture.test/files';
+      document.getElementById('download-rule-choose').click();
+    })()`);
+    await status('Download rule saved.');
+    const fileRule = { extension: 'pdf', folder: pdf };
+    const siteRule = { site: 'rules.fixture.test', folder: site };
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual([fileRule, siteRule]);
+    await invoke('dex:start-download', final() + '/first-type');
+    await verifyDownload(final() + '/first-type', pdf, 'first-type.pdf');
+
+    await page(settings, 'document.querySelector(\'[aria-label="Move up rules.fixture.test rule"]\').click()');
+    await status('Download rules reordered.');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual([siteRule, fileRule]);
+    await invoke('dex:new-tab', portal(), false);
+    await expect.poll(() => run.app.evaluate(async ({ webContents }, [portalUrl, url]) => {
+      const outer = webContents.getAllWebContents().find(wc => wc.getURL() === portalUrl);
+      const frame = outer?.mainFrame.frames.find(frame => frame.url === url);
+      if (!frame) return false;
+      try { return await frame.executeJavaScript('Boolean(document.querySelector("a"))'); }
+      catch { return false; }
+    }, [portal(), frameUrl()])).toBe(true);
+    // An embedded frame on the matching host starts a download from an
+    // unmatched file host, while the top-level page also doesn't match.
+    const clicked = await run.app.evaluate(async ({ webContents }, [portalUrl, url]) => {
+      const outer = webContents.getAllWebContents().find(wc => wc.getURL() === portalUrl);
+      return outer.mainFrame.frames.find(frame => frame.url === url).executeJavaScript(
+        '(() => { const link=document.querySelector("a"); if (!link) return false; link.click(); return true; })()', true);
+    }, [portal(), frameUrl()]);
+    expect(clicked).toBe(true);
+    await verifyDownload(direct() + '/from-frame', site, 'from-frame.pdf');
+    await invoke('dex:start-download', direct() + '/redirect');
+    await verifyDownload(final() + '/after-redirect', site, 'after-redirect.pdf');
+    await invoke('dex:start-download', lookalike() + '/lookalike');
+    await verifyDownload(lookalike() + '/lookalike', pdf, 'lookalike.pdf');
+
+    await run.app.close();
+    run = null;
+    run = await launchDexerion({ attempts: 2, profile, args });
+    const visibleSettings = (await invoke('dex:get-state')).tabs.find(tab => tab.url === settings);
+    if (visibleSettings) await invoke('dex:activate-tab', visibleSettings.id);
+    else await invoke('dex:new-tab', settings, false);
+    await expect.poll(() => page(settings, 'document.getElementById("download-rule-ext")?.disabled')).toBe(false);
+    await invoke('dex:start-download', final() + '/restored');
+    await verifyDownload(final() + '/restored', site, 'restored.pdf');
+    fs.renameSync(siteDir, path.join(root, 'Website moved'));
+    await invoke('dex:start-download', final() + '/missing');
+    await verifyDownload(final() + '/missing', regular, 'missing.pdf');
+  } finally {
+    try { if (run) await run.app.close(); }
+    finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  }
+});

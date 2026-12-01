@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { isIP } = require('node:net');
 
 const MAX_RULES = 20;
 
@@ -23,12 +24,38 @@ function nativeDirectory(folder) {
 
 const pathKey = (p) => process.platform === 'win32' ? p.toLowerCase() : p;
 
+function webHost(value) {
+  if (typeof value !== 'string' || value.length > 8192) return null;
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (isIP(host.replace(/^\[|\]$/g, ''))) return host;
+    if (host.length > 253 || !host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
+    return host === 'localhost' || host.includes('.') ? host : null;
+  } catch { return null; }
+}
+
+function ruleMatch(kind, value) {
+  if (kind === 'extension') return extensionRule(value);
+  if (kind !== 'site' || typeof value !== 'string' || value.length > 512) return null;
+  const input = value.trim();
+  if (!input || /[\\\s]/.test(input) || /^\/\//.test(input)) return null;
+  return webHost(/^https?:\/\//i.test(input) ? input : 'https://' + input);
+}
+
+function ruleKey(rule) {
+  return rule.site ? 'site:' + rule.site : 'extension:' + rule.extension;
+}
+
 function storedRule(value) {
-  if (!value || Object.keys(value).length !== 2 || !Object.hasOwn(value, 'extension') || !Object.hasOwn(value, 'folder')) return null;
-  const extension = extensionRule(value.extension);
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 2 || !Object.hasOwn(value, 'folder')) return null;
+  const kind = Object.hasOwn(value, 'extension') ? 'extension' : 'site';
+  if (!Object.hasOwn(value, kind)) return null;
+  const match = ruleMatch(kind, value[kind]);
   const folder = value.folder;
-  if (!extension || typeof folder !== 'string' || folder.length > 4096 || folder.includes('\0') || !path.isAbsolute(folder)) return null;
-  return { extension, folder };
+  if (!match || typeof folder !== 'string' || folder.length > 4096 || folder.includes('\0') || !path.isAbsolute(folder)) return null;
+  return { [kind]: match, folder };
 }
 
 // Accept the old single-rule record without changing its file on read.
@@ -38,23 +65,42 @@ function storedRules(value) {
   const seen = new Set();
   for (const entry of source) {
     const rule = storedRule(entry);
-    if (rule && !seen.has(rule.extension)) {
+    if (!rule) continue;
+    const key = ruleKey(rule);
+    if (!seen.has(key)) {
       rules.push(rule);
-      seen.add(rule.extension);
+      seen.add(key);
     }
   }
   return rules;
 }
 
-function matchingRule(rules, safeFilename) {
+function matchingRule(rules, safeFilename, initiator, finalUrl) {
   const extension = path.extname(safeFilename).slice(1).toLowerCase();
-  return extension ? rules.find(rule => rule.extension === extension) : undefined;
+  let hosts;
+  return rules.find(rule => {
+    if (!rule.site) return rule.extension === extension;
+    hosts ??= [webHost(initiator), webHost(finalUrl)].filter(Boolean);
+    const exactOnly = rule.site === 'localhost' || Boolean(isIP(rule.site.replace(/^\[|\]$/g, '')));
+    return hosts.some(host => host === rule.site || (!exactOnly && host.endsWith('.' + rule.site)));
+  });
 }
 
 function upsertRule(rules, rule) {
-  const existing = rules.findIndex(entry => entry.extension === rule.extension);
+  const key = ruleKey(rule);
+  const existing = rules.findIndex(entry => ruleKey(entry) === key);
   if (existing < 0) return rules.length < MAX_RULES ? [...rules, rule] : null;
   return rules.map((entry, index) => index === existing ? rule : entry);
+}
+
+function moveRule(rules, key, delta) {
+  if (delta !== -1 && delta !== 1) return rules;
+  const from = rules.findIndex(rule => ruleKey(rule) === key);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= rules.length) return rules;
+  const next = rules.slice();
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
 }
 
 function approvedDirectory(rule) {
@@ -65,8 +111,8 @@ function approvedDirectory(rule) {
   return resolved && pathKey(resolved) === pathKey(rule.folder) ? resolved : null;
 }
 
-function routedDirectory(rules, safeFilename) {
-  return approvedDirectory(matchingRule(rules, safeFilename));
+function routedDirectory(rules, safeFilename, initiator, finalUrl) {
+  return approvedDirectory(matchingRule(rules, safeFilename, initiator, finalUrl));
 }
 
 function safeDownloadName(value) {
@@ -92,4 +138,4 @@ function uniqueSavePath(dir, safeFilename, running) {
   return null;
 }
 
-module.exports = { MAX_RULES, extensionRule, nativeDirectory, storedRule, storedRules, upsertRule, approvedDirectory, routedDirectory, safeDownloadName, uniqueSavePath };
+module.exports = { MAX_RULES, extensionRule, ruleMatch, ruleKey, nativeDirectory, storedRule, storedRules, matchingRule, upsertRule, moveRule, approvedDirectory, routedDirectory, safeDownloadName, uniqueSavePath };
