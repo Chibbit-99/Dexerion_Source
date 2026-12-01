@@ -9,6 +9,7 @@ const { launchDexerion } = require('./app');
 
 test('failed top-level navigation and terminated renderers recover without replaying a POST', async () => {
   const visits = [];
+  const policyHost = 'dex-client-block.test';
   let allowGet = false;
   const fixture = http.createServer((req, res) => {
     const route = new URL(req.url, 'http://localhost').pathname;
@@ -19,6 +20,10 @@ test('failed top-level navigation and terminated renderers recover without repla
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    if (route === '/policy-start') {
+      res.end('<title>HTTPS-only fixture</title><form method="post" action="/policy-block"><button>Submit</button></form>');
+      return;
+    }
     res.end(route === '/recover' ? '<title>Healthy after retry</title><main>Page rendered</main>' :
       '<title>Recovery start</title><iframe src="/broken-frame"></iframe>' +
       '<form method="post" action="/recover?private=fixture-private-marker"><button>Submit</button></form>');
@@ -28,7 +33,10 @@ test('failed top-level navigation and terminated renderers recover without repla
   const start = origin + '/start', target = origin + '/recover?private=fixture-private-marker';
   let run;
   try {
-    run = await launchDexerion({ attempts: 1 });
+    run = await launchDexerion({
+      attempts: 1,
+      args: ['--no-proxy-server', '--host-resolver-rules=MAP ' + policyHost + ' 127.0.0.1'],
+    });
     const { app, win } = run;
     const invoke = (channel, ...args) => win.evaluate(([name, data]) => window.dexerion.invoke(name, ...data), [channel, args]);
     const failure = win.locator('#tab-failure');
@@ -83,6 +91,77 @@ test('failed top-level navigation and terminated renderers recover without repla
     await retry.click();
     await expect.poll(() => liveTitle(target)).toBe('Healthy after retry');
     await expect.poll(() => count('GET')).toBeGreaterThan(loaded);
+    await expect(failure).toBeHidden();
+
+    // First exercise the actual HTTPS-only policy, before the test replaces
+    // the disposable session's request hook below. The hostname maps only
+    // to the fixture; literal loopback addresses are exempt from this policy.
+    const privacyTab = await invoke('dex:new-tab', 'dexerion://privacy', false);
+    const privacy = patch => pageEval('dexerion://privacy',
+      'window.dexerion.invoke("dex:privacy-settings", ' + JSON.stringify(patch) + ')');
+    await expect.poll(() => pageEval('dexerion://privacy',
+      'document.querySelector("#controls")?.disabled')).toBe(false);
+    expect(await privacy({ httpsOnly: false })).toMatchObject({ httpsOnly: false });
+    const policyPage = 'http://' + policyHost + ':' + fixture.address().port + '/policy-start';
+    const policyTab = await invoke('dex:new-tab', policyPage, false);
+    await expect.poll(() => liveTitle(policyPage)).toBe('HTTPS-only fixture');
+    expect(count('GET', '/policy-start')).toBe(1);
+    expect(await privacy({ httpsOnly: true })).toMatchObject({ httpsOnly: true });
+    await pageEval(policyPage, 'document.querySelector("form").requestSubmit()');
+    await expect(alert).toHaveText('A browser setting or extension blocked this page.');
+    expect(await invoke('dex:get-state').then(s => s.tabFailure)).toEqual({ kind: 'blocked', canRetry: false });
+    await expect(retry).toBeHidden();
+    expect(await invoke('dex:nav', policyTab, 'reload')).toBe(false);
+    expect(visits.filter(([, route]) => route === '/policy-block')).toEqual([]);
+    expect(await privacy({ httpsOnly: false })).toMatchObject({ httpsOnly: false });
+    await invoke('dex:close-tab', policyTab);
+    await invoke('dex:close-tab', privacyTab);
+    await invoke('dex:activate-tab', tested);
+    await expect.poll(() => liveTitle(target)).toBe('Healthy after retry');
+    await expect(failure).toBeHidden();
+
+    // Use a real Chromium request cancellation in this disposable profile.
+    // This reproduces the client-block status without contacting an external
+    // site or modifying any installed extension. Only this fixture matches.
+    const blocked = origin + '/client-block?private=fixture-blocked-marker';
+    const fixtureWcId = await app.evaluate(({ webContents }, [current, pattern]) => {
+      const wc = webContents.getAllWebContents().find(contents => contents.getURL() === current);
+      wc.dexFixtureBlocks = [];
+      wc.session.webRequest.onBeforeRequest({ urls: [pattern] }, (details, respond) => {
+        wc.dexFixtureBlocks.push(details.resourceType);
+        respond({ cancel: true });
+      });
+      return wc.id;
+    }, [target, origin + '/client-block*']);
+    const blockedTypes = () => app.evaluate(({ webContents }, wanted) => {
+      return webContents.getAllWebContents().find(contents => contents.id === wanted)?.dexFixtureBlocks;
+    }, fixtureWcId);
+    await pageEval(target, `(() => {
+      const frame = document.createElement('iframe');
+      frame.src = ${JSON.stringify(blocked)};
+      document.body.append(frame);
+    })()`);
+    await expect.poll(blockedTypes).toEqual(['subFrame']);
+    // The next top-level request must be identified separately from the
+    // subframe and must not receive an automatic or button-triggered replay.
+    await expect(failure).toBeHidden();
+    await pageEval(target, `(() => {
+      const form = document.createElement('form');
+      form.method = 'post';
+      form.action = ${JSON.stringify(blocked)};
+      document.body.append(form);
+      form.requestSubmit();
+    })()`);
+    await expect(alert).toHaveText('A browser setting or extension blocked this page.');
+    expect(await invoke('dex:get-state').then(s => s.tabFailure)).toEqual({ kind: 'blocked', canRetry: false });
+    await expect(retry).toBeHidden();
+    expect(await failure.textContent()).not.toContain('fixture-blocked-marker');
+    expect(await invoke('dex:nav', tested, 'reload')).toBe(false);
+    expect(await blockedTypes()).toEqual(['subFrame', 'mainFrame']);
+    expect(visits.filter(([, route]) => route === '/client-block')).toEqual([]);
+    await win.locator('#omnibox').fill(start);
+    await win.locator('#omnibox').press('Enter');
+    await expect.poll(() => liveTitle(start)).toBe('Recovery start');
     await expect(failure).toBeHidden();
   } finally {
     if (run) { await run.app.close(); fs.rmSync(run.profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }

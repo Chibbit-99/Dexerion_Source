@@ -202,6 +202,7 @@ function updateTabFailure(failure, navigationWaiting) {
   const message = failure.kind === 'renderer' ? 'This tab stopped unexpectedly.' :
     failure.kind === 'certificate' ? 'Dexerion could not establish a secure connection.' :
     failure.kind === 'no-document' ? 'This address did not open a page.' :
+    failure.kind === 'blocked' ? 'A browser setting or extension blocked this page.' :
     'This page could not load.';
   if (label.textContent !== message) label.textContent = message;
 }
