@@ -3,6 +3,11 @@
 <style>
 /* Settings: grouped bands inside hairline cards, controls right-aligned. */
 .dx-head .eyebrow{color:var(--pfaint)}
+.settings-search{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.settings-search input{width:min(100%,380px);min-width:0;flex:0 1 380px}
+#settings-search-area [hidden],.dx-page>[data-settings-search][hidden]{display:none}
+#settings-search-status{margin:0 0 12px;color:var(--pmuted)}
+#settings-search-status:empty{margin:0}
 
 /* theme picker — real miniature of the chrome, not a generic gradient */
 .themes{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 0 4px}
@@ -109,7 +114,15 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div id="settings-search-area" hidden>
+  <div class="settings-search" role="search" aria-label="Browser settings">
+    <input id="settings-search" type="search" maxlength="120" aria-label="Search settings" placeholder="Search settings" autocomplete="off" spellcheck="false" aria-describedby="settings-search-status">
+    <button id="clear-settings-search" class="btn ghost" type="button" hidden>Clear search</button>
+  </div>
+  <p id="settings-search-status" role="status"></p>
+</div>
+
+<div class="dx-card" data-settings-search="default search engine Google Bing DuckDuckGo address bar omnibox keywords shortcut quick search">
   <div class="dx-card-head"><h3>Search</h3></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Default search engine</b><small>Used by the address bar and the new-tab search field</small></div>
@@ -133,7 +146,7 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="sources questions suggestions follow-up">
   <div class="dx-card-head"><h3>Dexerion AI Search</h3><p>Search With Dexerion AI writes its own searches, reads the pages and answers with citations.</p></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Recommendations while typing</b><small>Google autocomplete in the Search With Dexerion AI bar. Off by default.</small></div>
@@ -145,7 +158,7 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="welcome page restore launch onboarding replay tour">
   <div class="dx-card-head"><h3>Startup and setup</h3><p>Choose what opens on startup or replay the one-minute tour.</p></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Setup tour</b><small>Appearance, sidebar tools, and useful shortcuts</small></div>
@@ -158,7 +171,7 @@
   </div>
 </div>
 
-<section class="dx-card" id="sidebar" aria-labelledby="sidebar-title">
+<section class="dx-card" id="sidebar" aria-labelledby="sidebar-title" data-settings-search="rail vertical tabs auto expand animation reduced motion width hover open close delay compact pinned tools mini apps Focus timer pomodoro tasks quick notes calculator unit converter stopwatch world clock dice coin text tools now playing">
   <div class="dx-card-head"><h3 id="sidebar-title" tabindex="-1">Sidebar</h3><p>Set how the tab sidebar opens and choose the tools you want. No tools are enabled by default.</p></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Sidebar mode</b><small>Auto-expand on hover, keep it expanded, or use the compact rail.</small></div>
@@ -177,7 +190,7 @@
   </div>
 </section>
 
-<div class="dx-card appearance-card">
+<div class="dx-card appearance-card" data-settings-search="theme light dark accent color colour skins bookmarks toolbar bar">
   <div class="dx-card-head"><h3>Appearance</h3><p>Choose Light or Dark mode and a highlight colour for the browser.</p></div>
   <div class="dx-card-body">
     <div class="themes" role="group" aria-label="Colour mode">
@@ -199,7 +212,7 @@
   </div>
 </div>
 
-<section class="dx-card" id="reader-settings-file" aria-labelledby="reader-settings-title">
+<section class="dx-card" id="reader-settings-file" aria-labelledby="reader-settings-title" data-settings-search="reader text font export import file">
   <div class="dx-card-head"><h3 id="reader-settings-title">Reader appearance backup</h3>
     <p>Move Reader’s theme, text size, spacing, and width using a JSON file.</p></div>
   <div class="dx-card-body">
@@ -215,7 +228,7 @@
   </div>
 </section>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="GPU memory RAM saver cap sleep idle background tabs">
   <div class="dx-card-head"><h3>Performance</h3><p>Memory Saver keeps Dexerion inside a memory budget by putting background tabs to sleep. A slept tab reloads when you click it.</p></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Memory Saver</b><small>Sleep background tabs while the browser is over its memory budget</small></div>
@@ -228,7 +241,7 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="location folder directory rules file type extension">
   <div class="dx-card-head"><h3>Downloads</h3></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b>Download location</b><small>Where files are saved on this device</small></div>
@@ -246,7 +259,7 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="system links HTTP HTTPS Windows Linux">
   <div class="dx-card-head"><h3>Default browser</h3></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><span class="dx-status"><span class="statusdot" id="defdot"></span></span><b id="defstate">Checking…</b><small id="defsub">Dexerion registers itself with Windows so you can pick it in Settings.</small></div>
@@ -255,7 +268,7 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="NVIDIA provider model base URL API key memory">
   <div class="dx-card-head"><h3>Dexerion Assistant</h3><p>Powered by NVIDIA NIM. Connect once with a free key, pick a model, and it remembers things across chats for this account.</p></div>
   <div class="dx-card-body">
     <div class="dx-row"><div class="tx"><b><span class="statusdot" id="aistat-dot"></span> <span id="aistate">Checking…</span></b><small id="aisub">Get a key in ~1 minute:<br>1. Open build.nvidia.com and sign in (free).<br>2. Generate an API key starting with <code>nvapi-</code>.<br>3. Paste it on the right, then Save &amp; test.</small></div>
@@ -271,20 +284,22 @@
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="data clear history tracking protection popup HTTPS-only autoplay">
   <div class="dx-card-head"><h3>Privacy</h3></div>
   <div class="dx-card-body">
+    <div class="dx-row"><div class="tx"><b>Site controls</b><small>Manage tracking protection, HTTPS-only browsing, autoplay and pop-ups</small></div>
+      <div class="ctl"><a href="dexerion://privacy">Open privacy controls</a></div></div>
     <div class="dx-row"><div class="tx"><b>Browsing history</b><small>Clear all visited pages and top sites for this profile</small></div>
       <div class="ctl"><button class="btn danger" id="clear">Clear history</button></div></div>
   </div>
 </div>
 
-<div class="dx-card">
+<div class="dx-card" data-settings-search="login credentials encrypted autofill save sign in">
   <div class="dx-card-head"><h3>Passwords</h3><p>Saved for this account only, encrypted on this device. Dexerion offers to save whenever you sign in to a website.</p></div>
   <div class="dx-card-body" id="logins"></div>
 </div>
 
-<div class="dx-card" id="about">
+<div class="dx-card" id="about" data-settings-search="version build profile storage">
   <div class="dx-card-head"><h3>About</h3></div>
   <div class="dx-card-body">
     <div class="about">
@@ -299,6 +314,7 @@
 <script src="dexerion://assets/page-theme.js"></script>
 <script src="dexerion://assets/sidebar-settings-page.js"></script>
 <script src="dexerion://assets/search-keywords-page.js"></script>
+<script src="dexerion://assets/settings-search-page.js"></script>
 <script>
 (() => {
   const buttons=['export','import'].map(action=>[action,document.getElementById('reader-settings-'+action)]);

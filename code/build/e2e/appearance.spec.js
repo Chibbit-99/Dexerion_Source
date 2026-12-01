@@ -33,6 +33,20 @@ test('Settings light mode and custom accent update live and survive restart', as
     await expect.poll(() => inPage('dexerion://bookmarks', 'document.documentElement.dataset.theme')).toBe('dark');
     await invoke('dex:new-tab', 'dexerion://settings', false);
     await expectReady();
+    const findSettings = query => atSettings(`(() => {
+      const input = document.getElementById('settings-search');
+      input.value = ${JSON.stringify(query)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return [...document.querySelectorAll('[data-settings-search]')]
+        .filter(card => getComputedStyle(card).display !== 'none').map(card => card.querySelector('h3').textContent);
+    })()`);
+    await expect.poll(() => atSettings('document.getElementById("settings-search-area").hidden')).toBe(false);
+    expect(await findSettings('siDE ani')).toEqual(['Sidebar']);
+    expect(await findSettings('not-a-real-setting')).toEqual([]);
+    expect(await atSettings('document.getElementById("settings-search-status").textContent')).toBe('No settings sections match.');
+    await atSettings('document.getElementById("clear-settings-search").click()');
+    expect(await atSettings('document.activeElement.id')).toBe('settings-search');
+    expect(await findSettings('accent')).toEqual(['Appearance']);
 
     await atSettings('document.querySelector("[data-theme-opt=light]").click()');
     await expect(run.win.locator('html')).toHaveAttribute('data-theme', 'light');
