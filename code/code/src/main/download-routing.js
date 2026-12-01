@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const MAX_RULES = 20;
+
 function extensionRule(value) {
   if (typeof value !== 'string' || value.length > 24) return null;
   const clean = value.trim().toLowerCase().replace(/^\./, '');
@@ -29,12 +31,42 @@ function storedRule(value) {
   return { extension, folder };
 }
 
-function routedDirectory(rule, safeFilename) {
-  if (!rule || path.extname(safeFilename).slice(1).toLowerCase() !== rule.extension) return null;
+// Accept the old single-rule record without changing its file on read.
+function storedRules(value) {
+  const source = Array.isArray(value) ? value.slice(0, MAX_RULES) : [value];
+  const rules = [];
+  const seen = new Set();
+  for (const entry of source) {
+    const rule = storedRule(entry);
+    if (rule && !seen.has(rule.extension)) {
+      rules.push(rule);
+      seen.add(rule.extension);
+    }
+  }
+  return rules;
+}
+
+function matchingRule(rules, safeFilename) {
+  const extension = path.extname(safeFilename).slice(1).toLowerCase();
+  return extension ? rules.find(rule => rule.extension === extension) : undefined;
+}
+
+function upsertRule(rules, rule) {
+  const existing = rules.findIndex(entry => entry.extension === rule.extension);
+  if (existing < 0) return rules.length < MAX_RULES ? [...rules, rule] : null;
+  return rules.map((entry, index) => index === existing ? rule : entry);
+}
+
+function approvedDirectory(rule) {
+  if (!rule) return null;
   const resolved = nativeDirectory(rule.folder);
   // Do not recreate a removed directory or follow a new symlink/junction to
   // somewhere the user did not select. Unmatched/unavailable uses the default.
   return resolved && pathKey(resolved) === pathKey(rule.folder) ? resolved : null;
+}
+
+function routedDirectory(rules, safeFilename) {
+  return approvedDirectory(matchingRule(rules, safeFilename));
 }
 
 function safeDownloadName(value) {
@@ -60,4 +92,4 @@ function uniqueSavePath(dir, safeFilename, running) {
   return null;
 }
 
-module.exports = { extensionRule, nativeDirectory, storedRule, routedDirectory, safeDownloadName, uniqueSavePath };
+module.exports = { MAX_RULES, extensionRule, nativeDirectory, storedRule, storedRules, upsertRule, approvedDirectory, routedDirectory, safeDownloadName, uniqueSavePath };

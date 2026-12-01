@@ -3457,10 +3457,10 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return configured || os.homedir();
   }
 
-  function downloadRuleFor(accountId) {
-    if (!getAccountMeta(accountId)) return null;
+  function downloadRulesFor(accountId) {
+    if (!getAccountMeta(accountId)) return [];
     if (!accountDownloadRules.has(accountId)) {
-      accountDownloadRules.set(accountId, downloadRouting.storedRule(profile.loadAccountDownloadRule(accountId)));
+      accountDownloadRules.set(accountId, downloadRouting.storedRules(profile.loadAccountDownloadRules(accountId)));
     }
     return accountDownloadRules.get(accountId);
   }
@@ -3469,7 +3469,7 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const s = targetSes || ses;
     s.on('will-download', (e, item, initiatingWebContents) => {
       const name = downloadRouting.safeDownloadName(item.getFilename());
-      const routed = downloadRouting.routedDirectory(downloadRuleFor(accountId), name);
+      const routed = downloadRouting.routedDirectory(downloadRulesFor(accountId), name);
       const running = S.downloads.filter(d => d && d.path && downloadItems.has(d.id)).map(d => d.path);
       const savePath = (routed && downloadRouting.uniqueSavePath(routed, name, running))
         || downloadRouting.uniqueSavePath(resolveDownloadDir(), name, running);
@@ -6493,14 +6493,19 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   });
   ipcMain.handle('dex:download-rule', (e) => {
     const { accountId } = parityPage(e, 'settings');
-    return downloadRuleFor(accountId);
+    return downloadRulesFor(accountId);
   });
-  ipcMain.handle('dex:download-rule-remove', (e) => {
+  ipcMain.handle('dex:download-rule-remove', (e, input) => {
     const { accountId } = parityPage(e, 'settings');
+    const extension = downloadRouting.extensionRule(input);
+    if (!extension) throw new Error('Invalid file extension.');
     if (choosingDownloadFolder.has(accountId)) throw new Error('Finish choosing a folder first.');
-    if (!profile.saveAccountDownloadRule(accountId, null)) throw new Error('Could not remove the download rule.');
-    accountDownloadRules.set(accountId, null);
-    return null;
+    const current = downloadRulesFor(accountId);
+    const next = current.filter(rule => rule.extension !== extension);
+    if (next.length === current.length) return current;
+    if (!profile.saveAccountDownloadRules(accountId, next)) throw new Error('Could not remove the download rule.');
+    accountDownloadRules.set(accountId, next);
+    return next;
   });
   ipcMain.handle('dex:download-rule-choose', async (e, input) => {
     const st = parityPage(e, 'settings');
@@ -6508,22 +6513,26 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const extension = downloadRouting.extensionRule(input);
     if (!extension) throw new Error('Enter one file extension, such as pdf.');
     if (choosingDownloadFolder.has(accountId)) throw new Error('A folder picker is already open.');
+    const current = downloadRulesFor(accountId);
+    const prior = current.find(rule => rule.extension === extension);
+    if (!prior && current.length >= downloadRouting.MAX_RULES) {
+      throw new Error('Remove a rule before adding another (limit: ' + downloadRouting.MAX_RULES + ').');
+    }
     choosingDownloadFolder.add(accountId);
     try {
-      const current = downloadRuleFor(accountId);
       const result = await dialog.showOpenDialog(st.win, {
         title: 'Choose a download folder for .' + extension,
-        defaultPath: (current && downloadRouting.routedDirectory(current, 'file.' + current.extension)) || app.getPath('downloads'),
+        defaultPath: downloadRouting.approvedDirectory(prior) || app.getPath('downloads'),
         properties: ['openDirectory'],
       });
       if (result.canceled || result.filePaths.length !== 1) return null;
       if (parityPage(e, 'settings') !== st || st.accountId !== accountId || !getAccountMeta(accountId)) throw new Error('Settings changed while the folder picker was open.');
       const folder = downloadRouting.nativeDirectory(result.filePaths[0]);
       if (!folder) throw new Error('Choose an existing, writable folder.');
-      const rule = { extension, folder };
-      if (!profile.saveAccountDownloadRule(accountId, rule)) throw new Error('Could not save the download rule.');
-      accountDownloadRules.set(accountId, rule);
-      return rule;
+      const next = downloadRouting.upsertRule(current, { extension, folder });
+      if (!next || !profile.saveAccountDownloadRules(accountId, next)) throw new Error('Could not save the download rule.');
+      accountDownloadRules.set(accountId, next);
+      return next;
     } finally {
       choosingDownloadFolder.delete(accountId);
     }

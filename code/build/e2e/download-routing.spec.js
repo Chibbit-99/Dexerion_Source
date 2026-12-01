@@ -7,15 +7,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { launchDexerion } = require('./app');
 
-test('file type routing uses only a native-picked folder, avoids collisions, and stays optional per account', async () => {
+test('multiple file type rules retain legacy choices, avoid collisions, and stay isolated per account', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dex-download-route-'));
   const profile = path.join(root, 'profile');
   const normal = path.join(root, 'Default downloads');
   const routed = path.join(root, 'Chosen destination');
   const moved = path.join(root, 'Moved folder');
+  const routedText = path.join(root, 'Text destination');
   const elsewhere = path.join(root, 'Not approved');
-  for (const folder of [profile, normal, routed, elsewhere]) fs.mkdirSync(folder);
+  for (const folder of [profile, normal, routed, routedText, elsewhere]) fs.mkdirSync(folder);
   const approved = fs.realpathSync.native(routed);
+  const approvedText = fs.realpathSync.native(routedText);
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
     downloadDir: normal, onboardingDecision: 'finished', restoreSession: true, welcomeDaily: false,
   }));
@@ -31,7 +33,7 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
       res.end('<!doctype html><title>Downloads fixture</title>');
       return;
     }
-    const filename = req.url === '/notes' ? 'notes.txt' : 'submitted.PDF';
+    const filename = req.url.startsWith('/notes') ? 'notes.txt' : 'submitted.PDF';
     const streaming = req.url.startsWith('/held');
     const body = streaming ? heldStart+heldEnd : 'file ' + req.url;
     res.writeHead(200, {
@@ -54,6 +56,10 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
   const invoke = (win, name, ...args) => win.evaluate(([n, a]) => window.dexerion.invoke(n, ...a), [name, args]);
   const state = win => invoke(win, 'dex:get-state');
   const file = id => path.join(profile, 'Accounts', id, 'download-rule.json');
+  const legacy = { extension: 'pdf', folder: approved };
+  const textRule = { extension: 'txt', folder: approvedText };
+  fs.mkdirSync(path.dirname(file('default')), { recursive: true });
+  fs.writeFileSync(file('default'), JSON.stringify(legacy));
   const page = (url, script, defaultAccount = true) => run.app.evaluate(({ webContents, session }, [url, script, defaultAccount]) => {
     const wc = webContents.getAllWebContents().find(wc => wc.getURL() === url && (wc.session === session.defaultSession) === defaultAccount);
     return wc ? wc.executeJavaScript(script) : null;
@@ -92,8 +98,9 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
     run = await launchDexerion({ attempts: 1, profile });
     const win = await accountWindow('default');
     await showSettings(win);
-    expect(await setting('document.querySelector("#download-rule-current").textContent')).toBe('No file type rule set.');
-    expect(fs.existsSync(file('default'))).toBe(false);
+    expect(await setting('window.dexerion.invoke("dex:download-rule")')).toEqual([legacy]);
+    expect(await setting('document.querySelector("#download-rule-current span").textContent')).toBe('.pdf → ' + approved);
+    expect(JSON.parse(fs.readFileSync(file('default'), 'utf8'))).toEqual(legacy);
 
     // Use the real app handler and native dialog contract on each OS. Only
     // selection is simulated; no API can pass a destination into the handler.
@@ -101,25 +108,27 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
       globalThis.routingFixtureDialogs = [];
       dialog.showOpenDialog = async (owner, options) => {
         globalThis.routingFixtureDialogs.push({ owner: owner.webContents.getURL(), options });
-        if (options.title.endsWith('.txt')) return { canceled: true, filePaths: [] };
+        if (options.title.endsWith('.csv')) return { canceled: true, filePaths: [] };
         return { canceled: false, filePaths: [location] };
       };
-    }, approved);
+    }, approvedText);
     expect(await setting('window.dexerion.invoke("dex:download-rule-choose",{extension:"pdf",folder:"/arbitrary"}).then(()=>false,()=>true)')).toBe(true);
     await setting(`(() => {
-      document.querySelector('#download-rule-ext').value = '.PDF';
+      document.querySelector('#download-rule-ext').value = '.TXT';
       document.querySelector('#download-rule-choose').click();
     })()`);
     await expect.poll(() => setting('document.querySelector("#download-rule-status").textContent')).toBe('Download rule saved.');
-    expect(JSON.parse(fs.readFileSync(file('default'), 'utf8'))).toEqual({ extension: 'pdf', folder: approved });
+    expect(JSON.parse(fs.readFileSync(file('default'), 'utf8'))).toEqual([legacy, textRule]);
+    expect(await setting('Array.from(document.querySelectorAll("#download-rule-current span"), n=>n.textContent)'))
+      .toEqual(['.pdf → '+approved, '.txt → '+approvedText]);
     await setting(`(() => {
-      document.querySelector('#download-rule-ext').value = 'txt';
+      document.querySelector('#download-rule-ext').value = 'csv';
       document.querySelector('#download-rule-choose').click();
     })()`);
     await expect.poll(() => setting('document.querySelector("#download-rule-status").textContent')).toBe('No change.');
-    expect(await setting('window.dexerion.invoke("dex:download-rule")')).toEqual({ extension: 'pdf', folder: approved });
+    expect(await setting('window.dexerion.invoke("dex:download-rule")')).toEqual([legacy, textRule]);
     const dialogs = await run.app.evaluate(() => globalThis.routingFixtureDialogs);
-    expect(dialogs.map(d => d.options.title)).toEqual(['Choose a download folder for .pdf', 'Choose a download folder for .txt']);
+    expect(dialogs.map(d => d.options.title)).toEqual(['Choose a download folder for .txt', 'Choose a download folder for .csv']);
     expect(dialogs.every(d => d.owner.includes('shell.html') && d.options.properties.join() === 'openDirectory')).toBe(true);
 
     await invoke(win, 'dex:new-tab', base + '/page', false);
@@ -137,13 +146,13 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
     expect(fs.readFileSync(pending[1].path, 'utf8')).toBe(heldStart+heldEnd);
     await download(win, '/notes');
     const [notes] = await records(win, ['/notes'], 'completed');
-    expect(notes.path).toBe(path.join(fs.realpathSync.native(normal), 'notes.txt'));
+    expect(notes.path).toBe(path.join(approvedText, 'notes.txt'));
 
     const other = await invoke(win, 'dex:account-create', { name: 'Download rule isolation fixture' });
     await invoke(win, 'dex:account-switch', other.id);
     const otherWindow = await accountWindow(other.id);
     await showSettings(otherWindow, false);
-    expect(await setting('window.dexerion.invoke("dex:download-rule")', false)).toBe(null);
+    expect(await setting('window.dexerion.invoke("dex:download-rule")', false)).toEqual([]);
     await download(otherWindow, '/second-account');
     const [second] = await records(otherWindow, ['/second-account'], 'completed');
     expect(second.path).toBe(path.join(fs.realpathSync.native(normal), 'submitted.PDF'));
@@ -157,7 +166,7 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
     run = await launchDexerion({ attempts: 2, profile });
     const restarted = await accountWindow('default');
     await showSettings(restarted);
-    expect(await setting('window.dexerion.invoke("dex:download-rule")')).toEqual({ extension: 'pdf', folder: approved });
+    expect(await setting('window.dexerion.invoke("dex:download-rule")')).toEqual([legacy, textRule]);
     fs.renameSync(routed, moved);
     fs.symlinkSync(elsewhere, routed, process.platform === 'win32' ? 'junction' : 'dir');
     await download(restarted, '/redirected-folder');
@@ -166,9 +175,12 @@ test('file type routing uses only a native-picked folder, avoids collisions, and
     expect(fs.readdirSync(elsewhere)).toEqual([]);
 
     await showSettings(restarted);
-    await setting('document.querySelector("#download-rule-remove").click()');
+    await setting(`document.querySelector('[aria-label="Remove .txt rule"]').click()`);
     await expect.poll(() => setting('document.querySelector("#download-rule-status").textContent')).toBe('Download rule removed.');
-    expect(JSON.parse(fs.readFileSync(file('default'), 'utf8'))).toBe(null);
+    expect(JSON.parse(fs.readFileSync(file('default'), 'utf8'))).toEqual([legacy]);
+    await download(restarted, '/notes-after-removal');
+    const [removed] = await records(restarted, ['/notes-after-removal'], 'completed');
+    expect(removed.path).toBe(path.join(fs.realpathSync.native(normal), 'notes.txt'));
   } finally {
     for (const res of held) res.destroy();
     try { if (run) await run.app.close(); }
