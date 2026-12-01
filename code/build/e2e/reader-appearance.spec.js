@@ -12,9 +12,16 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
   fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({
     onboardingDecision: 'finished', restoreSession: true, welcomeDaily: false, theme: 'dark',
   }));
+  let holdArticle = false, releaseArticle;
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end('<!doctype html><title>Reading field notes</title><script>window.fixtureScriptRan=true</script>' +
+    if (holdArticle && req.url === '/article') {
+      holdArticle = false;
+      res.write('<!doctype html><title>Held reading article</title><main><p>Short while loading.</p>' + '<!--' + ' '.repeat(4096) + '-->');
+      releaseArticle = () => res.end('<style>main{min-height:3700px}</style><p>Long only after input.</p></main>');
+      return;
+    }
+    res.end('<!doctype html><title>Reading field notes</title><style>main{min-height:3700px}</style><script>window.fixtureScriptRan=true</script>' +
       '<main><article><h1>Reading field notes</h1>' +
       '<p>The paper sample contains clear reading text, with a footpath between distant hills and a row of Victorian snow gums.</p>' +
       '<p>From the second footpath, several ridges and a lake are visible. This paragraph gives us enough readable content for the extractor.</p>' +
@@ -88,6 +95,18 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
     expect(await invoke(normal, 'dex:browser-command', 'save-reading')).toMatchObject({
       ok: true, message: 'Saved to reading list',
     });
+    const fraction = url => page(url, `(() => {
+      const root = document.scrollingElement;
+      return root.scrollTop / (root.scrollHeight - root.clientHeight);
+    })()`);
+    await page(base + '/article', `(() => {
+      const root = document.scrollingElement;
+      root.scrollTo({ top: (root.scrollHeight - root.clientHeight) / 2, behavior: 'instant' });
+    })()`);
+    await expect.poll(() => fraction(base + '/article')).toBeGreaterThan(0.49);
+    expect(await invoke(normal, 'dex:browser-command', 'save-reading')).toMatchObject({
+      ok: true, message: 'Reading position updated',
+    });
     const readingUrl = 'dexerion://reading';
     const readingTab = await invoke(normal, 'dex:new-tab', readingUrl, false);
     await expect.poll(() => active(normal)).toBe(readingUrl);
@@ -100,6 +119,8 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
     })()`);
     expect(await searchReading('not saved')).toContain('No pages match this search');
     expect(await searchReading('READING 127.0.0.1')).toContain('Reading field notes');
+    await expect.poll(() => page(readingUrl, 'document.querySelector("[aria-label^=\'Resume at 50%\']")?.textContent'))
+      .toBe('Resume at 50%');
     await invoke(normal, 'dex:close-tab', readingTab);
     await expect.poll(() => active(normal)).toBe(base + '/article');
     const tabs = (await state(normal)).tabs.length;
@@ -136,6 +157,9 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
     const separate = await invoke(normal, 'dex:account-create', { name: 'Reader isolation fixture' });
     await invoke(normal, 'dex:account-switch', separate.id);
     const isolated = await accountWindow(separate.id);
+    const otherList = await invoke(isolated, 'dex:new-tab', readingUrl, false);
+    await expect.poll(() => page(readingUrl, 'document.querySelector("#count")?.textContent')).toBe('0 saved · 0 unread');
+    await invoke(isolated, 'dex:close-tab', otherList);
     await invoke(isolated, 'dex:new-tab', reader, false);
     // The default account already has this URL open; inspect its matching
     // private partition explicitly to verify the text is not shared.
@@ -166,6 +190,65 @@ test('Reader appearance is live, scriptless and persisted per normal account', a
     await expect.poll(() => page(base + '/separate', 'document.readyState')).toBe('complete');
     expect(await appearance(await openReader(nextNormal))).toMatchObject(desired);
     expect(await appearance(await openReader(nextIsolated))).toMatchObject(second);
+
+    // Verify a genuine new document opened by the stored item after restart.
+    // The pre-existing article/Reader renderer must not satisfy this assertion.
+    const nextList = await invoke(nextNormal, 'dex:new-tab', readingUrl, false);
+    await expect.poll(() => page(readingUrl, 'document.querySelector("[aria-label^=\'Resume at 50%\']")?.textContent'))
+      .toBe('Resume at 50%');
+    const owningWindow = await run.app.browserWindow(nextNormal);
+    const lastView = () => owningWindow.evaluate(async (shell, article) => {
+        const target = shell.contentView.children.find(v => v.getVisible() && v.webContents?.getURL() === article);
+        if (!target) return null;
+        const wc = target.webContents;
+        return wc.executeJavaScript(`(() => {
+          const root = document.scrollingElement;
+          return root.scrollTop / (root.scrollHeight - root.clientHeight);
+        })()`);
+    }, base + '/article');
+    expect((await state(nextNormal)).active).toBe(nextList);
+    await page(readingUrl, 'document.querySelector("[aria-label^=\'Resume at 50%\']").click()');
+    await expect.poll(() => active(nextNormal)).toBe(base + '/article');
+    await expect.poll(lastView).toBeCloseTo(0.5, 2);
+    await invoke(nextNormal, 'dex:close-tab', (await state(nextNormal)).active);
+    await expect.poll(() => active(nextNormal)).toBe(readingUrl);
+
+    // Start the very same saved article again, but hold its ordinary main
+    // response short so a wheel gesture cannot actually scroll it yet.
+    holdArticle = true;
+    await page(readingUrl, 'document.querySelector("[aria-label^=\'Resume at 50%\']").click()');
+    await expect.poll(() => Boolean(releaseArticle)).toBe(true);
+    await expect.poll(() => owningWindow.evaluate((shell, article) =>
+      shell.contentView.children.some(v => v.getVisible() && v.webContents?.getURL() === article &&
+        v.webContents.isLoadingMainFrame() && v.webContents.getTitle() === 'Held reading article'), base + '/article')).toBe(true);
+    const observedWheel = await owningWindow.evaluate(async (shell, article) => {
+      const wc = shell.contentView.children.find(v => v.getVisible() && v.webContents?.getURL() === article)?.webContents;
+      if (!wc) return false;
+      shell.focus();
+      wc.focus();
+      return new Promise(resolve => {
+        const finish = result => {
+          clearTimeout(timer);
+          wc.removeListener('input-event', observed);
+          resolve(result);
+        };
+        const observed = (_event, mouse) => { if (mouse.type === 'mouseWheel') finish(true); };
+        const timer = setTimeout(() => finish(false), 2500);
+        wc.on('input-event', observed);
+        wc.sendInputEvent({ type: 'mouseWheel', x: 48, y: 62, deltaX: 0, deltaY: -110, canScroll: true });
+      });
+    }, base + '/article');
+    expect(observedWheel, 'native WebContents must receive wheel intent').toBe(true);
+    releaseArticle();
+    // The resume action does not run after this first load. CDP-ready
+    // computed geometry is now long enough for the distinct idle control.
+    await expect.poll(() => owningWindow.evaluate((shell, article) => {
+      const wc = shell.contentView.children.find(v => v.getVisible() && v.webContents?.getURL() === article)?.webContents;
+      return wc ? !wc.isLoading() : false;
+    }, base + '/article')).toBe(true);
+    await expect.poll(lastView).toBe(0);
+    // Opening or resuming leaves the explicit unread toggle alone.
+    await expect.poll(() => page(readingUrl, 'document.querySelector("#count")?.textContent')).toBe('1 saved · 1 unread');
   } finally {
     try { if (run) await run.app.close(); }
     finally {

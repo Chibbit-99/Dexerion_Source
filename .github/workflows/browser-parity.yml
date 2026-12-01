@@ -17,6 +17,7 @@ on:
       - 'code/build/scripts/test-download-routing.js'
       - 'code/build/scripts/test-search-keywords.js'
       - 'code/build/scripts/test-reader-appearance.js'
+      - 'code/build/scripts/test-reading-position.js'
       - 'code/build/scripts/test-reader-settings-file.js'
       - 'code/build/package*.json'
       - 'code/code/**'
@@ -45,7 +46,7 @@ jobs:
           cache: npm
           cache-dependency-path: code/build/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: node --test scripts/test-first-no-document.js scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js scripts/test-workspaces.js scripts/test-split-view.js scripts/test-tab-selection.js scripts/test-reader-appearance.js scripts/test-reader-settings-file.js scripts/test-json-view.js scripts/test-download-routing.js scripts/test-search-keywords.js
+      - run: node --test scripts/test-first-no-document.js scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js scripts/test-workspaces.js scripts/test-split-view.js scripts/test-tab-selection.js scripts/test-reader-appearance.js scripts/test-reading-position.js scripts/test-reader-settings-file.js scripts/test-json-view.js scripts/test-download-routing.js scripts/test-search-keywords.js
       - name: Install a window manager on Ubuntu
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openbox python3 dbus-x11 gnome-keyring libsecret-1-0
@@ -84,7 +85,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends xvfb xauth openbox python3 libgtk-3-0 libnss3 libasound2 libgbm1 libx11-xcb1 libxkbcommon0 libxss1 fonts-liberation dbus-x11 gnome-keyring libsecret-1-0
       - run: npm ci --no-audit --no-fund
-      - run: node --test scripts/test-first-no-document.js scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js scripts/test-workspaces.js scripts/test-split-view.js scripts/test-tab-selection.js scripts/test-reader-appearance.js scripts/test-reader-settings-file.js scripts/test-json-view.js scripts/test-download-routing.js scripts/test-search-keywords.js
+      - run: node --test scripts/test-first-no-document.js scripts/test-browser-parity.js scripts/test-browser-parity-pages.js scripts/test-browser-parity-autoplay.js scripts/test-adaptive-power.js scripts/test-appearance.js scripts/test-onboarding.js scripts/test-credential-fields.js scripts/test-credential-vault.js scripts/test-credential-navigation.js scripts/test-private-policy.js scripts/test-workspaces.js scripts/test-split-view.js scripts/test-tab-selection.js scripts/test-reader-appearance.js scripts/test-reading-position.js scripts/test-reader-settings-file.js scripts/test-json-view.js scripts/test-download-routing.js scripts/test-search-keywords.js
       - name: Exercise the desktop browser on Debian
         run: xvfb-run -a npx playwright test e2e/browser-parity.spec.js e2e/autoplay.spec.js e2e/appearance.spec.js e2e/onboarding.spec.js e2e/search-suggestions.spec.js e2e/tab-recovery.spec.js e2e/tab-stall.spec.js e2e/credential-profile.spec.js e2e/private-window.spec.js e2e/site-privacy.spec.js e2e/reader-appearance.spec.js e2e/reader-settings-file.spec.js e2e/json-view.spec.js e2e/download-routing.spec.js e2e/search-keywords.spec.js e2e/workspaces.spec.js e2e/tab-selection.spec.js
       - name: Verify real protected Linux credential storage
