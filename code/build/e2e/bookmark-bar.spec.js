@@ -9,12 +9,30 @@ const path = require('node:path');
 // Observe an actual native popup. Select MenuItems directly to avoid
 // platform-specific native key injection in the packaged-build suites.
 function watchBookmarkMenu(run) {
-  return run.app.evaluate(({ Menu }) => {
+  return run.app.evaluate(({ Menu, app }) => {
+    // Fixed labels only. On an unexpected disconnect Playwright includes the
+    // recent Electron stdio even if evaluate couldn't return an assertion.
+    const trace = step => process.stderr.write('[bookmark-popup-fixture] ' + step + '\n');
+    globalThis.dexBookmarkTrace = trace;
+    if (!globalThis.dexBookmarkTraceLifecycle) {
+      globalThis.dexBookmarkTraceLifecycle = true;
+      app.once('before-quit', () => trace('app-before-quit'));
+      app.once('quit', () => trace('app-quit'));
+      process.once('exit', () => trace('process-exit'));
+    }
     const popup = Menu.prototype.popup;
     Menu.prototype.popup = function (options) {
       if (this.items.some(item => /Bookmark Library|Manage this folder/.test(item.label || ''))) {
+        trace('popup-enter');
         globalThis.dexBookmarkPopup = { menu: this, options, open: true };
+        const owner = options.window;
+        if (owner && !owner.dexBookmarkTraceLifecycle) {
+          owner.dexBookmarkTraceLifecycle = true;
+          owner.once('closed', () => trace('window-closed'));
+          owner.webContents.once('render-process-gone', () => trace('shell-renderer-gone'));
+        }
         this.once('menu-will-close', () => {
+          trace('popup-menu-will-close');
           if (globalThis.dexBookmarkPopup?.menu === this) globalThis.dexBookmarkPopup.open = false;
         });
       }
@@ -32,6 +50,8 @@ function bookmarkPopup(run) {
 }
 function closeBookmarkPopup(run, trail = []) {
   return run.app.evaluate((_electron, labels) => {
+    const trace = globalThis.dexBookmarkTrace ?? (() => {});
+    trace('selection-evaluate-enter');
     const record = globalThis.dexBookmarkPopup;
     if (!record?.open) return false;
     let slot = record.menu, item;
@@ -40,8 +60,15 @@ function closeBookmarkPopup(run, trail = []) {
       slot = item?.submenu;
       if (!item?.enabled) return false;
     }
+    trace('native-close-enter');
     record.menu.closePopup(record.options.window);
-    item?.click({}, record.options.window, record.options.window.webContents);
+    trace('native-close-return');
+    if (item) {
+      trace('item-callback-enter');
+      item.click({}, record.options.window, record.options.window.webContents);
+      trace('item-callback-return');
+    }
+    trace('selection-evaluate-return');
     return true;
   }, trail);
 }
