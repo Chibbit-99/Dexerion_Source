@@ -53,7 +53,7 @@ test('resume applies once at the current unscrolled exact URL, or does nothing',
 test('loading resume cancels on wheel or pointer intent without swallowing the event', () => {
   const { EventEmitter } = require('node:events');
   const { watchResume } = require('../../code/src/main/reading-position');
-  function run(interleave, { loading = false, current = true } = {}) {
+  function run(interleave, { loading = false, current = true, beforeStop = () => {} } = {}) {
     const contents = new EventEmitter();
     const called = [];
     Object.assign(contents, {
@@ -67,12 +67,18 @@ test('loading resume cancels on wheel or pointer intent without swallowing the e
     assert.equal(called.length, 0, 'must not queue execution while Electron can defer it');
     interleave(contents, started);
     contents.emit('did-finish-load');
+    if (loading) assert.equal(called.length, 0, 'document completion while still loading must not queue a scroll');
+    beforeStop(contents);
+    loading = false;
+    contents.emit('did-stop-loading');
     contents.emit('did-finish-load');
     assert.deepEqual(contents.eventNames(), [], 'temporary listeners cleaned');
     return called.length;
   }
   assert.equal(run(() => {}), 1);
-  assert.equal(run(() => {}, { loading: true }), 0);
+  assert.equal(run(() => {}, { loading: true }), 1);
+  assert.equal(run(() => {}, { loading: true, beforeStop: wc => wc.emit('input-event', {}, { type: 'mouseWheel' }) }), 0);
+  assert.equal(run(() => {}, { loading: true, beforeStop: wc => wc.emit('did-fail-load', {}, -3, '', url, true) }), 0);
   assert.equal(run(() => {}, { current: false }), 0);
   const inputContinues = { preventDefault() { assert.fail('browser input must still reach the page'); } };
   assert.equal(run(wc => wc.emit('input-event', inputContinues, { type: 'mouseWheel' })), 0);
@@ -83,5 +89,6 @@ test('loading resume cancels on wheel or pointer intent without swallowing the e
   assert.equal(run(wc => wc.emit('did-start-navigation', { isMainFrame: false, url: url + '#nested' })), 1);
   assert.equal(run((wc, started) => wc.emit('did-start-navigation', started)), 0);
   assert.equal(run(wc => wc.emit('did-redirect-navigation', { isMainFrame: true })), 0);
-  assert.equal(run(wc => wc.emit('did-stop-loading')), 0);
+  assert.equal(run(wc => wc.emit('did-stop-loading')), 1);
+  assert.equal(run(wc => wc.emit('render-process-gone')), 0);
 });

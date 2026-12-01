@@ -51,18 +51,24 @@ function positionScript(raw, saved) {
   })()`;
 }
 
-// Arm this only for a new tab opened by the explicit Resume action. Use the
-// finished main-frame load rather than dom-ready: Electron can delay isolated
-// JavaScript while a main frame is loading, past those input listeners.
+// Arm only for an explicit Resume. Electron can signal document completion
+// while it still considers the main frame loading. Wait for both, keeping
+// input cancellation armed until the isolated script can run immediately.
 function watchResume(wc, url, saved, isCurrent) {
   const script = positionScript(url, saved);
   if (!script) return;
-  let initialStart = false;
+  let initialStart = false, finished = false, armed = true;
+  const timeout = setTimeout(() => cleanup(), 12000);
+  timeout.unref();
   const cleanup = () => {
+    armed = false;
+    clearTimeout(timeout);
     wc.removeListener('did-finish-load', ready);
     wc.removeListener('did-start-navigation', started);
     wc.removeListener('did-redirect-navigation', redirected);
-    wc.removeListener('did-stop-loading', cleanup);
+    wc.removeListener('did-stop-loading', applyIfReady);
+    wc.removeListener('did-fail-load', failed);
+    wc.removeListener('render-process-gone', cleanup);
     wc.removeListener('before-input-event', cleanup);
     wc.removeListener('before-mouse-event', mouseIntent);
     wc.removeListener('input-event', wheelIntent);
@@ -79,17 +85,22 @@ function watchResume(wc, url, saved, isCurrent) {
   };
   // Chromium forwards wheel events separately from its normal mouse callback.
   const wheelIntent = (_e, input) => { if (input?.type === 'mouseWheel') cleanup(); };
-  const ready = () => {
+  const failed = (_event, _code, _description, _url, mainFrame) => { if (mainFrame) cleanup(); };
+  const applyIfReady = () => {
+    if (!armed || !finished || wc.isLoadingMainFrame()) return;
     cleanup();
-    if (!initialStart || wc.isDestroyed() || wc.isLoadingMainFrame() || wc.getURL() !== url || !isCurrent()) return;
+    if (!initialStart || wc.isDestroyed() || wc.getURL() !== url || !isCurrent()) return;
     // The isolated script independently checks the exact current location,
     // visibility, geometry and any scroll already made in the document.
     void wc.executeJavaScriptInIsolatedWorld(792, [{ code: script }]).catch(() => {});
   };
+  const ready = () => { finished = true; applyIfReady(); };
   wc.once('did-finish-load', ready);
   wc.on('did-start-navigation', started);
   wc.on('did-redirect-navigation', redirected);
-  wc.once('did-stop-loading', cleanup);
+  wc.on('did-stop-loading', applyIfReady);
+  wc.on('did-fail-load', failed);
+  wc.once('render-process-gone', cleanup);
   wc.once('before-input-event', cleanup);
   wc.on('before-mouse-event', mouseIntent);
   wc.on('input-event', wheelIntent);
