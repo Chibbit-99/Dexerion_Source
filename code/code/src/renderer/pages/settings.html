@@ -91,7 +91,10 @@
 #reader-settings-status { min-height:1em; }
 #download-rule .ctl { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 #download-rule-ext { width:104px; }
-#download-rule-current { overflow-wrap:anywhere; }
+#download-rule-current { margin:4px 0; padding:0; list-style:none; }
+#download-rule-current li { display:flex; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; gap:6px; margin:4px 0; }
+#download-rule-current span { overflow-wrap:anywhere; min-width:0; }
 #search-shortcuts h4 {margin:1.2rem 0 .4rem}
 #keyword-fields {display:grid; grid-template-columns:minmax(95px, 1fr) minmax(110px, 1fr) minmax(200px, 3fr); gap:8px 12px; padding:0; margin:0; border:0}
 #keyword-fields label {display:grid; gap:4px; min-width:0}
@@ -247,14 +250,13 @@
     <div class="dx-row"><div class="tx"><b>Download location</b><small>Where files are saved on this device</small></div>
       <div class="ctl"><input type="text" id="dl" aria-label="Download location" style="width:290px"></div></div>
     <div class="dx-row" id="download-rule"><div class="tx">
-      <b>Route a file type to another folder</b>
-      <small>Optional. Applies only to this browser account. Other files, or files whose rule folder is unavailable, use the regular download location.</small>
-      <small id="download-rule-current"></small>
+      <b>Route file types to other folders</b>
+      <small>Optional. Each rule applies only to this browser account. To change a rule, enter its extension and choose a new folder. Other files use the regular download location, including when a rule folder is unavailable.</small>
+      <ul id="download-rule-current" aria-label="Saved file type rules"></ul>
       <small id="download-rule-status" role="status"></small>
     </div><form class="ctl" id="download-rule-form">
       <input type="text" id="download-rule-ext" placeholder="e.g. pdf" aria-label="File extension" spellcheck="false" maxlength="13" required disabled>
       <button type="submit" class="btn" id="download-rule-choose" disabled>Choose folder</button>
-      <button type="button" class="btn" id="download-rule-remove" hidden>Remove rule</button>
     </form></div>
   </div>
 </div>
@@ -436,26 +438,50 @@ async function initDownloadRule() {
   const form=document.getElementById('download-rule-form');
   const ext=document.getElementById('download-rule-ext');
   const choose=document.getElementById('download-rule-choose');
-  const remove=document.getElementById('download-rule-remove');
   const current=document.getElementById('download-rule-current');
   const status=document.getElementById('download-rule-status');
-  let rule;
-  function render(next, populate=true) {
-    rule=next;
-    if(populate) ext.value=rule?.extension||'';
-    current.textContent=rule ? '.'+rule.extension+' → '+rule.folder : 'No file type rule set.';
-    choose.textContent=rule ? 'Change rule' : 'Choose folder';
-    remove.hidden=!rule;
+  function render(rules) {
+    const rows=rules.map(({extension,folder})=>{
+      const row=document.createElement('li');
+      const label=document.createElement('span');
+      label.textContent='.'+extension+' → '+folder;
+      const remove=document.createElement('button');
+      remove.type='button';
+      remove.className='btn';
+      remove.textContent='Remove';
+      remove.setAttribute('aria-label','Remove .'+extension+' rule');
+      remove.onclick=()=>removeRule(extension,remove);
+      row.append(label,remove);
+      return row;
+    });
+    if(!rows.length){
+      const row=document.createElement('li');
+      row.textContent='No file type rules set.';
+      rows.push(row);
+    }
+    current.replaceChildren(...rows);
   }
-  function busy(active) { ext.disabled=choose.disabled=remove.disabled=active; }
+  function busy(active) {
+    ext.disabled=choose.disabled=active;
+    for(const button of current.querySelectorAll('button')) button.disabled=active;
+  }
   function say(text, error=false) {
     status.textContent=text;
     status.toggleAttribute('data-error',error);
   }
+  async function removeRule(extension,button) {
+    busy(true);
+    say('');
+    try{
+      render(await window.dexerion.invoke('dex:download-rule-remove',extension));
+      say('Download rule removed.');
+    }catch{say('Could not remove the download rule.',true);}
+    finally{busy(false);(button.isConnected?button:ext).focus();}
+  }
   try {
     render(await window.dexerion.invoke('dex:download-rule'));
     busy(false);
-  } catch { say('Could not load the download rule.',true); return; }
+  } catch { say('Could not load the download rules.',true); return; }
   form.onsubmit=async e=>{
     e.preventDefault();
     const input=ext.value.trim();
@@ -464,17 +490,10 @@ async function initDownloadRule() {
     say('');
     try{
       const next=await window.dexerion.invoke('dex:download-rule-choose',input);
-      if(next){render(next);say('Download rule saved.');}
+      if(next){render(next);ext.value='';say('Download rule saved.');}
       else {say('No change.');}
     }catch(err){say(String(err.message||err).replace(/^.*Error: /,''),true);}
-    finally{busy(false);choose.focus();}
-  };
-  remove.onclick=async()=>{
-    busy(true);
-    say('');
-    try{await window.dexerion.invoke('dex:download-rule-remove');render(null);say('Download rule removed.');}
-    catch{say('Could not remove the download rule.',true);}
-    finally{busy(false);(rule?remove:ext).focus();}
+    finally{busy(false);ext.focus();}
   };
 }
 initDownloadRule();

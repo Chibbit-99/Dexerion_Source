@@ -241,18 +241,18 @@ class ProfileStore {
     } catch { return false; }
   }
 
-  loadAccountDownloadRule(id) {
+  loadAccountDownloadRules(id) {
     try {
       const file = path.join(this.accountDir(id), 'download-rule.json');
-      return fs.statSync(file).size <= 32 * 1024 ? readJson(file) : null;
+      return fs.statSync(file).size <= 512 * 1024 ? readJson(file) : null;
     } catch { return null; }
   }
 
-  saveAccountDownloadRule(id, rule) {
+  saveAccountDownloadRules(id, rules) {
     try {
       const dir = this.accountDir(id);
       fs.mkdirSync(dir, { recursive: true });
-      writeJsonAtomic(path.join(dir, 'download-rule.json'), rule);
+      writeJsonAtomic(path.join(dir, 'download-rule.json'), rules);
       return true;
     } catch { return false; }
   }
