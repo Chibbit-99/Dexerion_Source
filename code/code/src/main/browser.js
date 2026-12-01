@@ -3150,7 +3150,16 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
         wc.loadURL(blockedUrl(target, pomodoro.blockInfo(target))).catch(() => {});
         return;
       }
-      if (code === -20) return; // an extension deliberately blocked the page
+      if (code === -20) {
+        // A browser policy or extension can block a top-level request
+        // before a document exists. Explain it without an offline probe or
+        // a Retry action that would turn a blocked form submission into GET.
+        if (safeTarget && /^https?:\/\//i.test(safeTarget)) {
+          // Neither split pane stopped rendering just because a request was blocked.
+          tabPatch(winId, tabId, { failure: { kind: 'blocked', target: null } });
+        }
+        return;
+      }
       const seen = navigation;
       const fail = () => {
         if (!safeTarget || navigation !== seen || !currentTab()) return;
