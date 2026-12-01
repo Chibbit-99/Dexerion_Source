@@ -7,7 +7,7 @@
 #count{margin-block:.75rem;color:var(--pfaint)}
 #status:empty{display:none}
 </style></head><body><main class="dx-page">
-<div class="dx-head"><div class="eyebrow">Library</div><h1>Reading list</h1><p>Use “Save to reading list” in the browser menu to keep a page for later. Lists are separate for each account.</p></div>
+<div class="dx-head"><div class="eyebrow">Library</div><h1>Reading list</h1><p>Use “Save to reading list” in the browser menu to keep a page for later. Lists are separate for each account. Save an article again while partway through to update its reading position.</p></div>
 <div class="reading-filters">
   <label>Search reading list <input id="query" type="search" placeholder="Title or address" maxlength="160" autocomplete="off"></label>
   <label>Show <select id="filter"><option value="all">All pages</option><option value="unread">Unread</option><option value="read">Read</option></select></label>
@@ -47,6 +47,16 @@ function render() {
     open.onclick = () => window.dexerion.invoke('dex:new-tab', item.url, false).catch(err => { status.textContent = err.message; });
     const host = document.createElement('small'); host.textContent = new URL(item.url).hostname;
     main.append(open, host);
+    const position = item.position?.at;
+    if (Number.isInteger(position) && position >= 50 && position < 950) {
+      const resume = document.createElement('button');
+      resume.type = 'button'; resume.className = 'btn ghost';
+      resume.textContent = 'Resume at ' + Math.floor(position / 10) + '%';
+      resume.setAttribute('aria-label', resume.textContent + ': ' + item.title);
+      resume.onclick = () => window.dexerion.invoke('dex:reading-list', 'resume', item.id)
+        .catch(err => { status.textContent = err.message; });
+      main.append(resume);
+    }
     const actions = document.createElement('div'); actions.className = 'actions';
     for (const [action, label] of [['toggle', item.read ? 'Mark unread' : 'Mark read'], ['remove', 'Remove']]) {
       const button = document.createElement('button'); button.className = 'btn ghost'; button.textContent = label;

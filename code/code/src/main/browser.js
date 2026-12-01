@@ -14,6 +14,7 @@ const { SEARCH_ENGINES } = require('./profile');
 const { BRAND } = require('./branding');
 const parity = require('./browser-parity');
 const readerStyle = require('./reader-appearance');
+const readingPosition = require('./reading-position');
 const downloadRouting = require('./download-routing');
 const autoplay = require('./autoplay');
 const pinnedTabs = require('./pinned-tabs');
@@ -1613,6 +1614,11 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     st.order.push(tabId);
     if (view) {
       view.setVisible(false);
+      if (opts.readingResume) {
+        const wc = view.webContents;
+        readingPosition.watchResume(wc, target, opts.readingResume,
+          () => !st.win.isDestroyed() && st.active === tabId && st.tabs.get(tabId)?.view?.webContents === wc);
+      }
       if (opts.explicitAddress) loadExplicitTabAddress(st, st.tabs.get(tabId), target);
       else view.webContents.loadURL(target).catch(() => {});
     }
@@ -4013,6 +4019,26 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     return st;
   }
 
+  async function sampleReadingPosition(st, wc, url) {
+    const script = readingPosition.positionScript(url);
+    if (!script || wc.isLoadingMainFrame() || st.private || st.preview || !getAccountMeta(st.accountId)) return null;
+    const tabId = st.active;
+    let stale = false, timer;
+    const moved = (e, _oldUrl, _oldSame, oldMain) => { if (e.isMainFrame ?? oldMain) stale = true; };
+    wc.on('did-start-navigation', moved);
+    try {
+      const sample = await Promise.race([
+        wc.executeJavaScriptInIsolatedWorld(792, [{ code: script }]).catch(() => null),
+        new Promise(resolve => { timer = setTimeout(resolve, 500, null); }),
+      ]);
+      return !stale && !st.win.isDestroyed() && !wc.isDestroyed() && wc.getURL() === url &&
+        st.active === tabId && st.tabs.get(tabId)?.view?.webContents === wc ? readingPosition.marker(sample) : null;
+    } finally {
+      clearTimeout(timer);
+      wc.removeListener('did-start-navigation', moved);
+    }
+  }
+
   async function openReader(st, wc) {
     const source = wc.getURL();
     if (source.startsWith('dexerion://reader/') && wc.navigationHistory.canGoBack()) {
@@ -4097,10 +4123,20 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     if (!wc || wc.isDestroyed()) return { ok: false, error: 'No active page.' };
     if (action === 'reader') return openReader(st, wc);
     if (action === 'save-reading') {
-      const data = accData(st.accountId);
+      const source = wc.getURL(), title = wc.getTitle(), accountId = st.accountId;
+      const sample = await sampleReadingPosition(st, wc, source);
+      if (st.win.isDestroyed() || st.accountId !== accountId || wc.isDestroyed() ||
+          wc.getURL() !== source || st.tabs.get(st.active)?.view?.webContents !== wc) {
+        return { ok: false, error: 'The active page changed. Try again.' };
+      }
+      const data = accData(accountId);
       const prev = data.readingList;
-      const next = parity.changeReadingList(prev, 'add', wc.getURL(), wc.getTitle());
+      let next = parity.changeReadingList(prev, 'add', source, title);
       if (!next) return { ok: false, error: 'Open a web page first or make room in your reading list.' };
+      const key = readingPosition.articleKey(source);
+      const item = key && next.find(entry => entry.url === key);
+      const marker = item && readingPosition.advance(item.position, sample);
+      if (marker) next = next.map(entry => entry === item ? { ...entry, position: marker } : entry);
       if (next !== prev) {
         data.readingList = next;
         if (!profile.saveAccountData(st.accountId, data)) {
@@ -4108,7 +4144,8 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
           throw new Error('Could not save the reading list.');
         }
       }
-      return { ok: true, message: next === prev ? 'Already in your reading list' : 'Saved to reading list' };
+      return { ok: true, message: marker && Array.isArray(prev) && prev.includes(item)
+        ? 'Reading position updated' : next === prev ? 'Already in your reading list' : 'Saved to reading list' };
     }
     if (action === 'json-view') {
       const tabId = st.active;
@@ -4296,6 +4333,14 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
     const data = accData(st.accountId);
     const prev = data.readingList;
     if (action === 'list') return Array.isArray(prev) ? prev : [];
+    if (action === 'resume') {
+      if (st.private || st.preview || !getAccountMeta(st.accountId)) throw new Error('denied');
+      const item = typeof value === 'string' && Array.isArray(prev) && prev.find(entry => entry.id === value);
+      const url = item && readingPosition.articleKey(item.url);
+      const marker = item && readingPosition.marker(item.position);
+      if (!url || !marker) throw new Error('No saved reading position for that page.');
+      return newTab(st.id, url, false, { readingResume: marker });
+    }
     if (!['toggle', 'remove'].includes(action)) throw new Error('Invalid reading-list action.');
     const next = parity.changeReadingList(prev, action, value);
     if (!next) throw new Error('That reading-list item no longer exists.');
