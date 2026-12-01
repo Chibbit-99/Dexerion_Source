@@ -168,9 +168,9 @@ test('live tabs remain visible through window resize, switching and close withou
         owner.focus();
       }, narrow);
       const settled = (route, id, other) => app.evaluate(({ BrowserWindow, webContents }, [origin, route, id, other]) => {
-        const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
-        const contents = webContents.getAllWebContents();
-        const wc = contents.find(page => page.getURL() === origin + route);
+        const wc = webContents.getAllWebContents().find(page => page.getURL() === origin + route);
+        const owner = BrowserWindow.getAllWindows().find(w => w.contentView.children.some(v => v.webContents === wc));
+        if (!owner) return null;
         const views = owner.contentView.children;
         const view = wc && views.find(v => v.webContents === wc);
         const box = view?.getBounds();
@@ -221,7 +221,7 @@ test('live tabs remain visible through window resize, switching and close withou
       await resize(true);
       await row(green).getByRole('button', { name: pages['/green'].title, exact: true }).click();
       await expect.poll(async () => (await state()).active).toBe(green);
-      await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue')).width).toBeLessThan(initial.width);
+      await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue'))?.width).toBeLessThan(initial.width);
       await expectPage('/green', '/blue', initial.rendererId, 'Green after narrow switch');
 
       await row(blue).getByRole('button', { name: pages['/blue'].title, exact: true }).click();
@@ -230,8 +230,34 @@ test('live tabs remain visible through window resize, switching and close withou
       await row(blue).hover();
       await row(blue).getByRole('button', { name: 'Close ' + pages['/blue'].title, exact: true }).click();
       await expect.poll(async () => (await state()).active).toBe(green);
-      await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue')).width).toBe(initial.width);
+      await expect.poll(async () => (await settled('/green', initial.rendererId, '/blue'))?.width).toBe(initial.width);
       await expectPage('/green', '/blue', initial.rendererId, 'Green after active tab closed and size restored');
+      const otherId = await invoke('dex:new-window', 'about:blank');
+      let peerShell;
+      await expect.poll(async () => {
+        for (const page of app.windows()) {
+          if (page === win || !page.url().includes('/shell.html')) continue;
+          const peer = await page.evaluate(() => window.dexerion.invoke('dex:get-state')).catch(() => null);
+          if (peer?.winId === otherId && peer.active) { peerShell = page; return true; }
+        }
+        return false;
+      }).toBe(true);
+      const owner = await app.browserWindow(win), peer = await app.browserWindow(peerShell);
+      await peer.evaluate(w => w.minimize());
+      await expect.poll(() => peer.evaluate(w => w.isMinimized())).toBe(true);
+      await owner.evaluate(w => w.focus());
+      const plan = async () => {
+        const { signals, plan } = await invoke('dex:power-state');
+        return { focused: signals.focused, minimized: signals.minimized, tier: plan?.gpuTier, sampleMetrics: plan?.sampleMetrics };
+      };
+      await expect.poll(plan).toMatchObject({ focused: true, minimized: false, sampleMetrics: true });
+      await expectPage('/green', '/blue', initial.rendererId, 'Green while the other browser window is minimized');
+      await owner.evaluate(w => w.minimize());
+      await expect.poll(plan).toMatchObject({ focused: false, minimized: true, tier: 'suspended', sampleMetrics: false });
+      await owner.evaluate(w => { w.restore(); w.focus(); });
+      await expect.poll(plan).toMatchObject({ focused: true, minimized: false, sampleMetrics: true });
+      await expectPage('/green', '/blue', initial.rendererId, 'Green after restoring one of two minimized windows');
+      await peer.evaluate(w => w.close());
       expect(hits).toEqual(['/green', '/blue']);
       await expect(win.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
     }, [], { gpu: 'adaptive' });
