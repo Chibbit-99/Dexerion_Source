@@ -14,12 +14,15 @@ async function compareDesktopPixel(app, url, cdpPixel, xFraction = 0.75) {
   if (!cdpPixel || cdpPixel[3] < 250) return { status: 'unavailable', reason: 'no opaque CDP sample' };
   try {
     const point = await app.evaluate(({ BrowserWindow, screen }, [url, edge, fraction]) => {
-      const owner = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('/shell.html'));
-      if (!owner?.isVisible() || owner.isMinimized() || !owner.isFocused()) return null;
-      const child = owner.contentView.children.find(v => v.webContents?.getURL() === url);
-      if (!child?.getVisible()) return null;
+      const owner = BrowserWindow.getFocusedWindow();
+      if (!owner?.isVisible() || owner.isMinimized() || !owner.isFocused() ||
+          !owner.webContents.getURL().includes('/shell.html')) {
+        return { reason: 'no focused visible browser shell' };
+      }
+      const child = owner.contentView.children.find(v => v.getVisible() && v.webContents?.getURL() === url);
+      if (!child) return { reason: 'focused shell has no matching visible fixture child' };
       const content = owner.getContentBounds(), view = child.getBounds();
-      if (view.width < 70 || view.height < 60) return null;
+      if (view.width < 70 || view.height < 60) return { reason: 'fixture child is too small to sample' };
       // Same solid-color HTML background as the independent CDP clip.
       // Keep the screen crop well inside the fixture, away from default H1.
       const point = {
@@ -27,16 +30,18 @@ async function compareDesktopPixel(app, url, cdpPixel, xFraction = 0.75) {
         y: content.y + view.y + Math.floor(view.height * 0.6),
       };
       const displays = screen.getAllDisplays();
-      if (displays.length !== 1) return null;
+      if (displays.length !== 1) return { reason: 'expected a single test display' };
       const display = displays[0];
       const { x, y, width, height } = display.bounds;
-      if (point.x < x || point.y < y || point.x + edge > x + width || point.y + edge > y + height) return null;
+      if (point.x < x || point.y < y || point.x + edge > x + width || point.y + edge > y + height) {
+        return { reason: 'fixture crop is outside the test display' };
+      }
       if (process.platform === 'win32') return screen.dipToScreenPoint(point);
       if (process.platform === 'linux' && display.scaleFactor === 1) return point;
-      return null;
+      return { reason: 'unsupported platform or test display scaling' };
     }, [url, EDGE, xFraction]);
     if (!point || !Number.isInteger(point.x) || !Number.isInteger(point.y)) {
-      return { status: 'unavailable', reason: 'foreground fixture crop does not fit one supported display' };
+      return { status: 'unavailable', reason: point?.reason || 'invalid fixture crop coordinates' };
     }
     let executable, args;
     if (process.platform === 'win32') {

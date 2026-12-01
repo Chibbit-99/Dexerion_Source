@@ -422,10 +422,15 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
   }
   function powerSignals() {
     const now = Date.now();
-    let focused = false, minimized = false, activeTabs = 0, visibleTabs = 0, audible = false, loading = false;
+    let focused = false, anyMinimized = false, anyNotMinimized = false;
+    let activeTabs = 0, visibleTabs = 0, audible = false, loading = false;
     for (const st of windows.values()) {
-      try { if (st.win.isMinimized()) minimized = true; } catch {}
-      try { if (BrowserWindow.getFocusedWindow() === st.win) focused = true; } catch {}
+      try {
+        if (st.win.isDestroyed()) continue;
+        if (st.win.isMinimized()) anyMinimized = true;
+        else anyNotMinimized = true;
+        if (BrowserWindow.getFocusedWindow() === st.win) focused = true;
+      } catch { anyNotMinimized = true; } // uncertain state is not enough to suspend
       for (const t of st.tabs.values()) {
         if (!t) continue;
         if (t.view) { visibleTabs += 1; if (t.id === st.active) activeTabs += 1; }
@@ -434,7 +439,9 @@ function createBrowser({ profile, extensions, permissions, sessionModule, ai }) 
       }
     }
     return {
-      focused, minimized, locked: power.locked, onBattery: power.onBattery,
+      // Minimize detaches each window independently. Only suspend the app
+      // for minimization when every live browser window is minimized.
+      focused, minimized: anyMinimized && !anyNotMinimized, locked: power.locked, onBattery: power.onBattery,
       idleMs: now - power.lastInteraction,
       freeMemMB: Math.round(os.freemem() / 1048576),
       cpuPct: mainCpuPct(),
