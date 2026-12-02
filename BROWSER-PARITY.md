@@ -42,6 +42,8 @@ Multiple extension-based download rules were verified on Windows, Ubuntu 24.04, 
 
 Website rules and user-controlled rule order were verified on Windows, Ubuntu 24.04, and Debian 12 in [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46768854690) and [installed](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46768854613) builds ([PR #129](https://github.com/Chibbit-99/Dexerion_Source/pull/129)).
 
+Keyboard selection remains stable through late additions to the address suggestions. [#131](https://github.com/Chibbit-99/Dexerion_Source/pull/131) verified the delayed-packet case with a loopback search sentinel in the [desktop](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46774093164) and [installed](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46774093178) apps on Windows, Ubuntu and Debian.
+
 ## Remaining gaps
 
 This is not full scTerra parity. Areas still needing implementation or behavior-by-behavior verification against the reference:
