@@ -107,8 +107,12 @@ window.DexerionSuggestions = (() => {
     }
     function receive(packet) {
       if (!packet || packet.token !== token || !active) return;
+      // Enrichment only appends within a request. A queued packet can carry
+      // the index from before an Arrow key reached main. Only initialize here;
+      // explicit native overlay commands still arrive on their own channel.
+      const selected = items.length ? index : packet.index;
       items = packet.items;
-      index = Math.min(packet.index, Math.max(0, items.length - 1));
+      index = Math.min(selected, Math.max(0, items.length - 1));
       paint(panel, items, index);
       paintInput();
     }

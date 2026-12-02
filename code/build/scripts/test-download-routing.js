@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { MAX_RULES, extensionRule, storedRule, storedRules, upsertRule, routedDirectory, nativeDirectory, safeDownloadName, uniqueSavePath } = require('../../code/src/main/download-routing');
+const { MAX_RULES, extensionRule, storedRule, storedRules, ruleMatch, matchingRule, upsertRule, moveRule, routedDirectory, nativeDirectory, safeDownloadName, uniqueSavePath } = require('../../code/src/main/download-routing');
 
 test('download rules accept one case-insensitive terminal extension and no path or wildcard', () => {
   assert.equal(extensionRule(' .PDF '), 'pdf');
@@ -46,6 +46,8 @@ test('approved download directories must still exist and resolve to the same loc
   assert.equal(routedDirectory(rules, 'reader.PDF'), rule.folder);
   assert.equal(routedDirectory(rules, 'reader.pdf.exe'), null);
   assert.equal(routedDirectory(rules, 'no-extension'), null);
+  assert.equal(routedDirectory([{ site: 'example.test', folder: folder + '-missing' }, rule],
+    'reader.pdf', 'https://example.test', 'https://other.test/file'), null);
   fs.rmdirSync(folder);
   assert.equal(routedDirectory(rules, 'reader.PDF'), null);
   const other = path.join(parent, 'elsewhere');
@@ -70,4 +72,31 @@ test('safe save paths strip path pieces and avoid files, links, and active downl
     assert.equal(uniqueSavePath(parent, 'report.pdf', running), path.join(parent, 'report (3).pdf'));
     assert.equal(fs.existsSync(path.join(parent, 'missing.pdf')), false);
   }
+});
+
+test('site matching uses the initiator and final HTTP host, actual subdomains, and one rule order', () => {
+  const folder = path.join(os.tmpdir(), 'rule-folder');
+  const pdf = { extension: 'pdf', folder };
+  const site = { site: 'example.test', folder: folder + '-site' };
+  assert.equal(ruleMatch('site', ' https://Example.Test.:443/files '), 'example.test');
+  assert.equal(ruleMatch('site', 'tést.example'), 'xn--tst-bma.example');
+  assert.equal(ruleMatch('site', '[::1]:8888'), '[::1]');
+  for (const input of ['*.example.test', 'https://a:b@example.test', '//example.test',
+    'file://example.test', 'example.test\\foo', 'example..test', 'wrong', 'foo example.test']) {
+    assert.equal(ruleMatch('site', input), null, input);
+  }
+  assert.deepEqual(storedRules([pdf, site, { site: 'EXAMPLE.test', folder }]), [pdf, site]);
+  const ordered = [pdf, site];
+  assert.equal(matchingRule(ordered, 'note.pdf', 'https://team.example.test', 'https://cdn.other.test/a'), pdf);
+  const moved = moveRule(ordered, 'site:example.test', -1);
+  assert.deepEqual(moved, [site, pdf]);
+  assert.deepEqual(ordered, [pdf, site]);
+  assert.equal(matchingRule(moved, 'note.pdf', 'https://team.example.test', 'https://cdn.other.test/a'), site);
+  assert.equal(matchingRule(moved, 'note.pdf', '', 'https://cdn.example.test/a'), site);
+  assert.equal(matchingRule(moved, 'note.pdf', 'https://notexample.test', 'https://example.test.other.test/a'), pdf);
+  assert.equal(matchingRule(moved, 'noextension', '', 'https://example.test/a'), site);
+  assert.equal(matchingRule([site], 'noextension', 'null', 'data:application/pdf,test'), undefined);
+  assert.equal(matchingRule([{ site: '127.0.0.1', folder }], 'file', '', 'http://sub.127.0.0.1/a'), undefined);
+  assert.equal(moveRule(moved, 'site:example.test', -1), moved);
+  assert.equal(moveRule(moved, 'site:absent.test', 1), moved);
 });

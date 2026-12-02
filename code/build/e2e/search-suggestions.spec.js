@@ -5,7 +5,9 @@ const http = require('node:http');
 const { launchDexerion } = require('./app');
 
 test('Search suggestions stay in-window and support keyboard, pointer, and dismissal', async () => {
+  let searchRequests = 0;
   const fixture = http.createServer((req, res) => {
+    if (req.url.startsWith('/fixture-search?')) searchRequests += 1;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><title>Local test page</title><button type="button">Page input</button>');
   });
@@ -55,7 +57,15 @@ test('Search suggestions stay in-window and support keyboard, pointer, and dismi
       const wc = webContents.getAllWebContents().find(w => w.getURL() === target);
       return wc?.executeJavaScript('document.readyState + ":" + document.title') ?? null;
     }, from)).toBe('complete:Local test page');
+    await invoke('dex:settings-save', { searchEngine: 'custom', customSearchUrl: url + '/fixture-search?q=%s' });
+    expect(await invoke('dex:settings')).toMatchObject({ searchEngine: 'custom', customSearchUrl: url + '/fixture-search?q=%s' });
     await invoke('dex:bookmark-add', { title: 'Dex-fixture entry', url: to });
+    await win.evaluate(() => {
+      window.dexerion.on('dex:suggest-data', packet => {
+        window.suggestionFixturePacket = packet;
+        if (packet.items.at(-1)?.label === 'Delayed fixture suggestion') window.suggestionFixtureReceivedLate = true;
+      });
+    });
     const address = win.locator('#omnibox');
     await address.click();
     await expect(address).toBeFocused();
@@ -87,8 +97,20 @@ test('Search suggestions stay in-window and support keyboard, pointer, and dismi
 
     await address.press('ArrowDown');
     await expect.poll(async () => (await overlay())?.selected).toBe('Dex-fixture entry');
+    await expect.poll(() => win.evaluate(() => window.suggestionFixturePacket?.items[1]?.label)).toBe('Dex-fixture entry');
+    const packet = await win.evaluate(() => window.suggestionFixturePacket);
+    const owner = await app.browserWindow(win);
+    // A queued enrichment packet can reach the shell with the old index
+    // while the native overlay already shows the keyboard-selected bookmark.
+    const late = { ...packet, index: 0, items: [...packet.items,
+      { ...packet.items[0], label: 'Delayed fixture suggestion' }] };
+    await owner.evaluate((window, data) => window.webContents.send('dex:suggest-data', data), late);
+    await expect.poll(() => win.evaluate(() => window.suggestionFixtureReceivedLate)).toBe(true);
+    await expect(address).toHaveAttribute('aria-activedescendant', /-1$/);
+    expect((await overlay()).selected).toBe('Dex-fixture entry');
     await address.press('Enter');
     await expect.poll(activeUrl).toBe(to);
+    expect(searchRequests).toBe(0);
     await expect.poll(overlay).toBeNull();
 
     await address.fill('dex-old');
