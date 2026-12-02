@@ -28,6 +28,8 @@ Verified in [PR #26](https://github.com/Chibbit-99/Dexerion_Source/pull/26) on W
 - [x] Add a clearly labeled Startup setting to disable the recurring Welcome page without disabling the first-run tour. Verify the preference after restarting on Windows, Ubuntu, and Debian.
 - [x] Make the enabled bookmarks bar discoverable even when empty, and put newly starred web pages on it while enabled without moving existing bookmarks.
 
+- [x] Keep the keyboard-selected address-bar result when late suggestions arrive. [#131](https://github.com/Chibbit-99/Dexerion_Source/pull/131) verified that Enter opened the selected bookmark, not a fallback search, after an older selection arrived with an added result. Verified on Windows, Ubuntu and Debian in [source](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46774093164) and [installed](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46774093178) builds.
+
 ## Next after the bug fixes
 
 - [x] Offer to save or update after a qualifying one-page sign-in, require consent, and use OS-protected storage within the active profile. Autofill only a single exact-origin match; do not autofill old entries using the legacy format. Verified in [desktop tests](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765333) and [installed packages](https://github.com/Chibbit-99/Dexerion_Source/actions/runs/46122765319) on Windows, Ubuntu and Debian, including refusal without a protected Linux keyring.
