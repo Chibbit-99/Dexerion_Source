@@ -139,19 +139,23 @@ test('Adaptive GPU paints a background document after minimizing and restoring i
   await checkBackgroundPaint({ minimize: true });
 });
 
-test('live tabs remain visible through window resize, switching and close without opening a menu', async () => {
+test('live tabs remain visible through window resize, switching, reload and close without opening a menu', async () => {
   test.skip(!['win32', 'linux'].includes(process.platform), 'Desktop paint matrix covers Windows and Linux.');
   const pages = {
     '/green': { title: 'Green resize fixture', rgb: [54, 178, 84] },
     '/blue': { title: 'Blue resize fixture', rgb: [58, 105, 207] },
   };
   const hits = [];
+  const reloadRgb = [206, 73, 93];
   const server = http.createServer((req, res) => {
     const page = Object.hasOwn(pages, req.url) ? pages[req.url] : null;
     if (!page) { res.writeHead(404); res.end(); return; }
     hits.push(req.url);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end('<!doctype html><title>' + page.title + '</title><style>html{background:rgb(' + page.rgb.join(',') + ')}</style>');
+    const reloaded = req.url === '/blue' && hits.filter(route => route === '/blue').length > 1;
+    const color = reloaded ? reloadRgb : page.rgb;
+    res.end('<!doctype html><html data-paint-generation="' + (reloaded ? 'second' : 'first') +
+      '"><title>' + page.title + '</title><style>html{background:rgb(' + color.join(',') + ')}</style>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -178,7 +182,7 @@ test('live tabs remain visible through window resize, switching and close withou
         return {
           rendererId: wc?.id, sameRenderer: id === null || wc?.id === id,
           loaded: Boolean(wc && !wc.isLoading()),
-          attached: Boolean(view?.getVisible()),
+          attached: Boolean(view), visible: Boolean(view?.getVisible()), bounds: box,
           otherAttached: views.some(v => v.webContents?.getURL() === origin + other),
           fillsWindow: Boolean(box && box.x >= 0 && box.y >= 0 && box.width > 80 && box.height > 80 &&
             box.x + box.width === content.width && box.y + box.height === content.height),
@@ -187,7 +191,7 @@ test('live tabs remain visible through window resize, switching and close withou
       }, [origin, route, id, other]);
       const capture = route => app.evaluate(async ({ webContents, nativeImage }, url) => {
         const wc = webContents.getAllWebContents().find(page => page.getURL() === url);
-        if (!wc) return null;
+        if (!wc) return { status: 'no-web-contents' };
         const debug = wc.debugger;
         let attached = false;
         try {
@@ -195,14 +199,15 @@ test('live tabs remain visible through window resize, switching and close withou
           const { data } = await debug.sendCommand('Page.captureScreenshot', {
             format: 'png', clip: { x: 12, y: 12, width: 6, height: 6, scale: 1 },
           });
-          return [...nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap().subarray(0, 4)];
-        } catch { return null; }
+          const pixel = [...nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap().subarray(0, 4)];
+          return { status: pixel.length === 4 ? 'captured' : 'empty-bitmap', pixel };
+        } catch { return { status: 'capture-failed' }; }
         finally { if (attached && debug.isAttached()) debug.detach(); }
       }, origin + route);
-      async function expectPage(route, other, sameRenderer, phase) {
+      async function expectPage(route, other, sameRenderer, phase, rgb = pages[route].rgb) {
         await expect.poll(() => settled(route, sameRenderer, other), { message: phase + ': attached live render view fills current bounds' })
-          .toMatchObject({ sameRenderer: true, loaded: true, attached: true, otherAttached: false, fillsWindow: true });
-        const [r, g, b] = pages[route].rgb;
+          .toMatchObject({ sameRenderer: true, loaded: true, attached: true, visible: true, otherAttached: false, fillsWindow: true });
+        const [r, g, b] = rgb;
         const expected = [b, g, r, 255];
         // Check the composed desktop BEFORE asking Chromium for a capture:
         // a screenshot request can itself cause a new frame to be painted.
@@ -210,7 +215,8 @@ test('live tabs remain visible through window resize, switching and close withou
           await expect.poll(() => compareDesktopPixel(app, origin + route, expected), { message: phase + ': composed desktop paint' })
             .toMatchObject({ status: 'matched' });
         }
-        await expect.poll(() => capture(route), { message: phase + ': Chromium surface paint' }).toEqual(expected);
+        await expect.poll(() => capture(route), { message: phase + ': Chromium surface paint' })
+          .toEqual({ status: 'captured', pixel: expected });
         return settled(route, sameRenderer, other);
       }
       await resize(false);
@@ -226,6 +232,21 @@ test('live tabs remain visible through window resize, switching and close withou
 
       await row(blue).getByRole('button', { name: pages['/blue'].title, exact: true }).click();
       await expectPage('/blue', '/green', second.rendererId, 'Blue after narrow switch');
+
+      // Exercise Reload on an already painted, switched-to tab with no menu
+      // opened. Different colors distinguish the new frame from stale pixels.
+      const reload = win.getByRole('button', { name: 'Reload page', exact: true });
+      await expect(reload).toBeEnabled();
+      await reload.click();
+      await expect.poll(() => hits.filter(route => route === '/blue').length, { message: 'Reload reached the local server' }).toBe(2);
+      await expect.poll(() => app.evaluate(async ({ webContents }, url) => {
+        const wc = webContents.getAllWebContents().find(page => page.getURL() === url);
+        if (!wc || wc.isLoadingMainFrame()) return 'not-committed';
+        try {
+          return (await wc.executeJavaScript('document.documentElement.dataset.paintGeneration')) || 'no-marker';
+        } catch { return 'marker-unavailable'; }
+      }, origin + '/blue'), { message: 'Reload committed the replacement document' }).toBe('second');
+      await expectPage('/blue', '/green', second.rendererId, 'After reload with no menu', reloadRgb);
       await resize(false);
       await row(blue).hover();
       await row(blue).getByRole('button', { name: 'Close ' + pages['/blue'].title, exact: true }).click();
@@ -258,7 +279,7 @@ test('live tabs remain visible through window resize, switching and close withou
       await expect.poll(plan).toMatchObject({ focused: true, minimized: false, sampleMetrics: true });
       await expectPage('/green', '/blue', initial.rendererId, 'Green after restoring one of two minimized windows');
       await peer.evaluate(w => w.close());
-      expect(hits).toEqual(['/green', '/blue']);
+      expect(hits).toEqual(['/green', '/blue', '/blue']);
       await expect(win.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
     }, [], { gpu: 'adaptive' });
   } finally {
